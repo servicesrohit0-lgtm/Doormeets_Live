@@ -6,7 +6,7 @@ const PaintingQuotation = require('../models/PaintingQuotation');
 const Vendor = require('../models/Vendor');
 const { createOrder, verifyPayment } = require('../services/razorpayService');
 const { getZoneMatchFilter } = require('../utils/adminFilterHelper');
-const { dayKeyOf, todayKey, dateOfKey, toDayKey, log, notify, emitToVendors, maskAadhaar } = require('../services/paintingJobService');
+const { dayKeyOf, todayKey, dateOfKey, toDayKey, log, notify, emitToVendors, maskAadhaar, settlementOf } = require('../services/paintingJobService');
 
 /**
  * The painting work after the customer accepted a quotation — see models/PaintingJob.js for the
@@ -220,6 +220,12 @@ exports.adminGet = async (req, res) => {
     ]);
     const data = shape(job, 'admin');
     data.workAreas = workAreasOf(job.quotationId);
+    try {
+      const vendor = job.vendorId?._id ? await Vendor.findById(job.vendorId._id).select('vendorType').lean() : null;
+      data.settlement = await settlementOf(job, { quotation: job.quotationId, vendor });
+    } catch (e) {
+      console.error('[PaintingJob] settlement failed:', e.message);
+    }
     res.json({ success: true, data });
   } catch (error) {
     console.error('[PaintingJob] adminGet error:', error);

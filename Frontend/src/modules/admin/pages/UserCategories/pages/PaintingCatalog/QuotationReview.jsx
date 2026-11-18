@@ -1225,7 +1225,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
                       <span className="font-semibold">Advance ({advancePercent}%)</span>
                       <span className="font-bold tabular-nums">₹{Math.round((Number(editState.summary?.grandTotal || 0) * advancePercent) / 100).toLocaleString('en-IN')}</span>
                     </div>
-                    <p className="text-[11px] text-blue-800/80">Paid by the customer in the app right after confirming. Change it in Quote Rates → Advance payment.</p>
+                    <p className="text-[11px] text-blue-800/80">Paid by the customer in the app right after confirming. Change it in Settings → Painting Settings.</p>
                   </div>
                 )}
 

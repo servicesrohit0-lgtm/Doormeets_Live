@@ -126,10 +126,74 @@ const applyDefaultAdvance = async (job) => {
   }
 };
 
+const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+/**
+ * Who gets what on a painting job (Admin > Settings > Painting Settings, painting only):
+ *   job total (GST-inclusive)
+ *     vendor share  = vendorProfitPercent % of the total
+ *        - vendor SGST + CGST   (by the vendor's registration type, Settings.vendorTaxRatesByType)
+ *        = vendor net payout
+ *     platform share = the rest of the total
+ *        - GST on it, taken out the inclusive way (net = x * 100 / (100 + GST))
+ *        = platform net profit
+ * plus the GST already inside the customer's bill, and who actually holds the money received
+ * (online = platform, cash = the vendor) so the net cash movement between them is clear.
+ * Computed from the job as it stands, so it is also a preview before the work is complete.
+ */
+const settlementOf = async (job, { quotation, vendor } = {}) => {
+  const PaintingRateCard = require('../models/PaintingRateCard');
+  const Settings = require('../models/Settings');
+  const { applyVendorDeductions, splitMarginGst, getVendorTaxPercents } = require('./commissionService');
+  const [card, settings] = await Promise.all([PaintingRateCard.getCard(), Settings.findOne({ type: 'global' }).lean()]);
+
+  const total = r2(job.totalAmount);
+  const billGst = r2(quotation?.summary?.gst ?? quotation?.gst?.totalGst ?? 0);
+  const gstPct = Number(quotation?.gst?.gstPercentage ?? card.gstPercentage ?? 18) || 0;
+  const vendorPct = card.vendorProfitPercent !== null && card.vendorProfitPercent !== undefined
+    ? Number(card.vendorProfitPercent)
+    : 100 - (settings?.commissionPercentage !== undefined ? Number(settings.commissionPercentage) : 20);
+
+  const vendorShare = r2((total * vendorPct) / 100);
+  const platformShare = r2(total - vendorShare);
+  const { gst: platformGst, net: platformNet } = splitMarginGst(platformShare, gstPct, true);
+  const { sgstPct, cgstPct, totalPct } = getVendorTaxPercents(vendor?.vendorType, settings);
+  const d = applyVendorDeductions(vendorShare, { sgstPct, cgstPct, platformCommPct: 0, levelCommPct: 0 });
+
+  const received = (p) => (p?.status === 'paid' ? r2(p.amount) : 0);
+  const adv = received(job.advance);
+  const bal = received(job.balance);
+  const heldBy = { platform: 0, vendor: 0 };
+  [[adv, job.advance], [bal, job.balance]].forEach(([amt, p]) => {
+    if (amt > 0) heldBy[p.method === 'online' ? 'platform' : 'vendor'] += amt;
+  });
+  const vendorNet = d.net;
+  // positive = the vendor holds more cash than their own payout, so they owe the platform;
+  // negative = the platform holds money that belongs to the vendor and has to pay it out.
+  const vendorOwesPlatform = r2(heldBy.vendor - vendorNet);
+
+  return {
+    total,
+    billGst: { amount: billGst, percentage: gstPct, note: 'GST included in the customer bill' },
+    customerPaid: { advance: adv, balance: bal, total: r2(adv + bal), pending: r2(Math.max(0, total - adv - bal)) },
+    heldBy: { platform: r2(heldBy.platform), vendor: r2(heldBy.vendor) },
+    platform: { percent: r2(100 - vendorPct), share: platformShare, gst: platformGst, netProfit: platformNet },
+    vendor: {
+      percent: vendorPct,
+      share: vendorShare,
+      sgstPercent: sgstPct, cgstPercent: cgstPct, taxPercent: totalPct,
+      sgst: d.sgst, cgst: d.cgst, taxableShare: d.taxableBase,
+      netPayout: vendorNet
+    },
+    vendorOwesPlatform,
+    complete: job.status === 'COMPLETED'
+  };
+};
+
 /** Mask an Aadhaar number for display: XXXX XXXX 1234. */
 const maskAadhaar = (n) => {
   const d = String(n || '').replace(/\D/g, '');
   return d.length >= 4 ? `XXXX XXXX ${d.slice(-4)}` : '';
 };
 
-module.exports = { applyDefaultAdvance, PaintingJob, dayKeyOf, todayKey, dateOfKey, toDayKey, log, notify, notifyAdmins, emitToVendors, openJobForAcceptedQuote, maskAadhaar };
+module.exports = { settlementOf, applyDefaultAdvance, PaintingJob, dayKeyOf, todayKey, dateOfKey, toDayKey, log, notify, notifyAdmins, emitToVendors, openJobForAcceptedQuote, maskAadhaar };

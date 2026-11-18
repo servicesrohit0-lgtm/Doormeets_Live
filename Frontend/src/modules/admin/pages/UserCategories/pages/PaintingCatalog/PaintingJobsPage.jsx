@@ -64,6 +64,67 @@ const previewDays = ({ planMode, startDate, numberOfVisits, skipSundays, picked 
 };
 
 
+
+/**
+ * Who got what on a painting job: what the customer paid and who is holding it, the GST in the
+ * bill, the platform's commission (with its GST) and profit, the vendor's SGST / CGST and net
+ * payout, and the cash that has to move between them.
+ */
+const SRow = ({ label, hint, value, strong, tone }) => (
+  <div className={`flex items-start justify-between gap-4 py-2 ${strong ? 'font-bold text-gray-900' : 'text-gray-600'}`}>
+    <span className="min-w-0 text-sm">{label}{hint && <span className="block text-[11px] font-normal text-gray-400">{hint}</span>}</span>
+    <span className={`tabular-nums whitespace-nowrap text-sm ${tone === 'green' ? 'text-emerald-700 font-bold' : tone === 'red' ? 'text-red-600 font-semibold' : strong ? '' : 'font-semibold text-gray-900'}`}>{value}</span>
+  </div>
+);
+const SBlock = ({ title, children, accent }) => (
+  <div className={`rounded-lg border ${accent || 'border-gray-200'} bg-white`}>
+    <p className="px-4 pt-3 text-[10px] font-bold uppercase tracking-wider text-gray-400">{title}</p>
+    <div className="px-4 pb-2 divide-y divide-gray-100">{children}</div>
+  </div>
+);
+export const JobSettlement = ({ settlement: st, jobStatus }) => {
+  if (!st) return null;
+  const owes = st.vendorOwesPlatform;
+  return (
+    <div className="space-y-3">
+      <SBlock title="Customer payment">
+        <SRow label="Job total" hint={`incl. GST ${st.billGst.percentage}% = ${inr(st.billGst.amount)}`} value={inr(st.total)} strong />
+        <SRow label="Advance" value={inr(st.customerPaid.advance)} />
+        <SRow label="Balance" value={inr(st.customerPaid.balance)} />
+        <SRow label="Total paid" value={inr(st.customerPaid.total)} strong />
+        {st.customerPaid.pending > 0 && <SRow label="Still to pay" value={inr(st.customerPaid.pending)} tone="red" />}
+        <SRow label="Held by platform (online)" value={inr(st.heldBy.platform)} />
+        <SRow label="Held by vendor (cash)" value={inr(st.heldBy.vendor)} />
+      </SBlock>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <SBlock title="Platform (admin)" accent="border-blue-200">
+          <SRow label={`Platform share (${st.platform.percent}%)`} hint="the rest of the job total" value={inr(st.platform.share)} />
+          <SRow label="GST" hint={`${st.billGst.percentage}% taken out of the platform share`} value={`− ${inr(st.platform.gst)}`} />
+          <SRow label="Platform net profit" value={inr(st.platform.netProfit)} strong tone="green" />
+        </SBlock>
+        <SBlock title="Vendor" accent="border-emerald-200">
+          <SRow label={`Vendor share (${st.vendor.percent}%)`} hint="of the job total" value={inr(st.vendor.share)} />
+          <SRow label={`SGST (${st.vendor.sgstPercent}%)`} value={`− ${inr(st.vendor.sgst)}`} />
+          <SRow label={`CGST (${st.vendor.cgstPercent}%)`} value={`− ${inr(st.vendor.cgst)}`} />
+          <SRow label="Vendor net payout" value={inr(st.vendor.netPayout)} strong tone="green" />
+        </SBlock>
+      </div>
+
+      {(st.heldBy.vendor > 0 || st.heldBy.platform > 0) && (
+        <div className={`rounded-lg border px-4 py-3 text-sm ${owes > 0 ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-blue-200 bg-blue-50 text-blue-900'}`}>
+          {owes > 0
+            ? <>Vendor holds <b>{inr(st.heldBy.vendor)}</b> in cash and their payout is <b>{inr(st.vendor.netPayout)}</b> — admin collects <b>{inr(owes)}</b> from the vendor.</>
+            : owes < 0
+              ? <>Platform pays the vendor <b>{inr(Math.abs(owes))}</b> (payout {inr(st.vendor.netPayout)}{st.heldBy.vendor > 0 ? ` − ${inr(st.heldBy.vendor)} already held in cash` : ''}).</>
+              : <>Vendor payout is already settled.</>}
+          {!st.complete && jobStatus !== 'COMPLETED' && <span className="block text-[11px] opacity-70 mt-1">Preview — the balance is still to come, so these figures change until the work is complete and fully paid.</span>}
+        </div>
+      )}
+    </div>
+  );
+};
+
 /** Statuses in which the work can be assigned (before the advance only with a confirmation). */
 const ASSIGNABLE = ['AWAITING_APPROVAL', 'ADVANCE_PENDING', 'READY_TO_ASSIGN', 'OFFERED'];
 
@@ -338,7 +399,7 @@ export const JobDrawer = ({ id, onClose, onChanged = () => {} }) => {
             <Card title="1 · Advance payment" icon={FiLock}>
               {(
                 <div className="space-y-3">
-                  <p className="text-xs text-gray-500">How much the customer pays in the app before the work is assigned. 0 = no advance. The default % is set in Quote Rates → Advance payment.</p>
+                  <p className="text-xs text-gray-500">How much the customer pays in the app before the work is assigned. 0 = no advance. The default % is set in Settings → Painting Settings.</p>
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="relative w-44">
                       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">₹</span>
@@ -475,6 +536,10 @@ export const JobDrawer = ({ id, onClose, onChanged = () => {} }) => {
                 </div>
               )}
             </Card>
+          )}
+
+          {job.settlement && (job.vendorId || job.advance?.status === 'paid' || job.balance?.status === 'paid') && (
+            <Card title="Payment & settlement" icon={FiLock}><JobSettlement settlement={job.settlement} jobStatus={job.status} /></Card>
           )}
 
           {/* timeline */}

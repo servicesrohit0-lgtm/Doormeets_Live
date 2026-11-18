@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { FiFileText, FiSend, FiArrowRight, FiClock } from 'react-icons/fi';
 import { getPaintingJobForBooking, getPaintingJob } from '../../services/paintingService';
-import { JobDrawer, AssignWorkCard } from '../UserCategories/pages/PaintingCatalog/PaintingJobsPage';
+import { JobDrawer, AssignWorkCard, JobSettlement } from '../UserCategories/pages/PaintingCatalog/PaintingJobsPage';
 
 /**
  * All Bookings → a painting survey booking: where its quotation stands, and (once the customer has
@@ -155,6 +155,13 @@ const PaintingJobPanel = ({ bookingId }) => {
               </ol>
             </div>
           )}
+        </div>
+      )}
+
+      {full?.settlement && (full.vendorId || full.advance?.status === 'paid' || full.balance?.status === 'paid') && (
+        <div>
+          <p className="text-xs font-bold text-gray-700 mb-2">Payment & settlement</p>
+          <JobSettlement settlement={full.settlement} jobStatus={full.status} />
         </div>
       )}
 

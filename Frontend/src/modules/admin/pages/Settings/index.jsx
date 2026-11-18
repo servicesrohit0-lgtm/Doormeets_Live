@@ -11,6 +11,7 @@ import ImageUploader from '../../components/ImageUploader';
 import CreateUserTicketModal from '../../components/support/CreateUserTicketModal';
 import DeletedAccountsDashboard from '../DeletedAccounts';
 import CreditPackages from './CreditPackages';
+import PaintingSettingsView from './PaintingSettingsView';
 import { toast } from 'react-hot-toast';
 import { FaRupeeSign } from 'react-icons/fa';
 
@@ -756,6 +757,18 @@ const AdminSettings = () => {
         </div>
       )}
 
+      {/* Painting Settings: advance payment and the vendor's profit % (painting only) */}
+      {(isSuperAdmin || canDo('settings', 'view')) && (
+        <div onClick={() => setActiveView('painting')}
+          className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow cursor-pointer group">
+          <div className="w-12 h-12 bg-rose-50 rounded-lg flex items-center justify-center mb-4 group-hover:bg-rose-100 transition-colors">
+            <FiLayers className="w-6 h-6 text-rose-600" />
+          </div>
+          <h3 className="text-lg font-bold text-gray-800 mb-2">Painting Settings</h3>
+          <p className="text-sm text-gray-500">Advance payment and the vendor's profit % for painting jobs</p>
+        </div>
+      )}
+
       {/* Zone Admin creation/management now lives in exactly one place — this card is just a
           shortcut there, not a duplicate UI (that duplicate has been removed). */}
       {isSuperAdmin && (
@@ -794,6 +807,8 @@ const AdminSettings = () => {
       )}
 
       {activeView === 'main' && renderMainMenu()}
+
+      {activeView === 'painting' && <PaintingSettingsView />}
 
       <AnimatePresence mode="wait">
 

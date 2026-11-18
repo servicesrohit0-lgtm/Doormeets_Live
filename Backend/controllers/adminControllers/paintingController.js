@@ -1273,7 +1273,7 @@ exports.updateRateCard = async (req, res) => {
   try {
     const PaintingRateCard = require('../../models/PaintingRateCard');
     const card = await PaintingRateCard.getCard();
-    const { gstPercentage, deliveryCharge, waterproofing, addOns, openingPaints, advancePercent } = req.body || {};
+    const { gstPercentage, deliveryCharge, waterproofing, addOns, openingPaints, advancePercent, vendorProfitPercent } = req.body || {};
 
     const num = (v, label) => {
       const n = Number(v);
@@ -1283,6 +1283,14 @@ exports.updateRateCard = async (req, res) => {
 
     if (gstPercentage !== undefined) card.gstPercentage = num(gstPercentage, 'GST');
     if (deliveryCharge !== undefined) card.deliveryCharge = num(deliveryCharge, 'Delivery charge');
+    if (vendorProfitPercent !== undefined) {
+      if (vendorProfitPercent === null || vendorProfitPercent === '') card.vendorProfitPercent = null;
+      else {
+        const v = num(vendorProfitPercent, 'Vendor profit %');
+        if (v > 100) throw new Error('Vendor profit % must be 0 or more (and at most 100).');
+        card.vendorProfitPercent = v;
+      }
+    }
     if (advancePercent !== undefined) {
       const pct = num(advancePercent, 'Advance %');
       if (pct > 100) throw new Error('Advance % must be 0 or more (and at most 100).');

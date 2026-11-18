@@ -15,6 +15,10 @@ const rateCardSchema = new mongoose.Schema({
   deliveryCharge: { type: Number, default: 0, min: 0 },
   // Advance the customer pays as soon as they confirm a quotation (% of its total). 0 = admin sets it per job.
   advancePercent: { type: Number, default: 0, min: 0, max: 100 },
+  // The vendor's profit on a painting job: % of the job total (GST-inclusive) that is the vendor's
+  // share. The vendor's SGST / CGST come out of it; the rest is the platform's, and the platform's
+  // GST comes out of that. Painting only. null = not set yet (falls back to 100 - the global commission).
+  vendorProfitPercent: { type: Number, default: null, min: 0, max: 100 },
   // Optional extras the customer ticks on the page shown before the final bill (Putty, Primer ...).
   // Admin owns the list and the price: each is charged per sq ft of the quotation's painted area.
   addOns: [{

@@ -191,54 +191,58 @@ const TicketWorkspaceView = ({
   return (
     <div className="flex flex-col h-full w-full overflow-hidden">
       {/* ───────────────── TOP BAR ───────────────── */}
-      <div className="p-4 border-b border-gray-200 bg-gray-50/70 shrink-0">
+      <div className="px-5 pt-4 pb-3 border-b border-gray-200 bg-white shrink-0">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2 mb-1.5">
-              <span
+            <div className="flex flex-wrap items-center gap-1.5 mb-2">
+              <button
+                type="button"
                 onClick={() => copyToClipboard(ticket.ticketNumber, 'Ticket #')}
-                className="font-mono text-xs font-black bg-[#eff6ff] text-[#1e40af] border border-[#bfdbfe] px-2.5 py-0.5 rounded cursor-pointer hover:bg-[#dbeafe] transition inline-flex items-center gap-1.5"
+                className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-md bg-slate-900 text-white font-mono text-[11px] font-bold tracking-wide hover:bg-slate-700 transition cursor-pointer"
                 title="Click to copy ticket number"
               >
                 #{ticket.ticketNumber}
-                <FiCopy className="w-3 h-3 text-[#2563eb]" />
-              </span>
+                <FiCopy className="w-3 h-3 opacity-70" />
+              </button>
 
-              <span className={`text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full flex items-center gap-1 border ${
+              <span className={`inline-flex items-center gap-1 h-6 px-2.5 rounded-md border text-[11px] font-semibold capitalize ${
                 ticket.creatorRole === 'vendor'
                   ? 'bg-purple-50 text-purple-700 border-purple-200'
                   : ticket.creatorRole === 'worker'
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]'
+                  : 'bg-sky-50 text-sky-700 border-sky-200'
               }`}>
                 {ticket.creatorRole === 'vendor' ? <FiBriefcase className="w-3 h-3" /> : ticket.creatorRole === 'worker' ? <FiTool className="w-3 h-3" /> : <FiUser className="w-3 h-3" />}
-                {ticket.creatorRole || 'User'}
+                {ticket.creatorRole || 'user'}
               </span>
 
-              {/* Source badge: user-raised vs admin-outreach */}
+              {/* Source: user-raised vs admin-outreach */}
               {ticket.createdByAdmin ? (
-                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full flex items-center gap-1 border bg-indigo-50 text-indigo-700 border-indigo-200" title="This ticket was opened by admin on behalf of the user">
-                  <FiShield className="w-3 h-3" /> Admin Outreach
+                <span className="inline-flex items-center gap-1 h-6 px-2.5 rounded-md border text-[11px] font-semibold bg-indigo-50 text-indigo-700 border-indigo-200" title="This ticket was opened by admin on behalf of the user">
+                  <FiShield className="w-3 h-3" /> Admin outreach
                 </span>
               ) : (
-                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full flex items-center gap-1 border bg-emerald-50 text-emerald-700 border-emerald-200" title="This ticket was raised by the user themselves">
-                  <FiAlertCircle className="w-3 h-3" /> User Raised
+                <span className="inline-flex items-center gap-1 h-6 px-2.5 rounded-md border text-[11px] font-semibold bg-teal-50 text-teal-700 border-teal-200" title="This ticket was raised by the user themselves">
+                  <FiAlertCircle className="w-3 h-3" /> User raised
                 </span>
               )}
 
-              <span className="text-[11px] font-semibold text-gray-600 uppercase tracking-wider bg-gray-100 border border-gray-200/80 px-2 py-0.5 rounded">
+              <span className="inline-flex items-center gap-1 h-6 px-2.5 rounded-md border text-[11px] font-semibold capitalize bg-slate-50 text-slate-600 border-slate-200">
+                <FiTag className="w-3 h-3" />
                 {ticket.category?.replace(/_/g, ' ') || 'General'}
               </span>
             </div>
 
-            <h2 className="text-base sm:text-lg font-bold text-gray-900 leading-snug truncate" title={ticket.subject}>
+            <h2 className="text-lg sm:text-xl font-extrabold text-gray-900 leading-snug truncate" title={ticket.subject}>
               {ticket.subject}
             </h2>
 
-            <div className="flex flex-wrap items-center gap-3 text-xs text-gray-600 mt-1">
-              <span className="font-bold text-gray-900 flex items-center gap-1">
-                <FiUser className="w-3.5 h-3.5 text-gray-400" />
-                {ticket.creator?.businessName || ticket.creator?.name || 'Customer'}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600 mt-1.5">
+              <span className="font-bold text-gray-900 flex items-center gap-2">
+                <span className="w-6 h-6 rounded-full bg-[#dbeafe] text-[#1d4ed8] flex items-center justify-center text-[10px] font-extrabold">
+                  {initials(ticket.creator?.businessName || ticket.creator?.name)}
+                </span>
+                {ticket.creator?.businessName || ticket.creator?.name || 'User'}
               </span>
               {ticket.creator?.phone && (
                 <span className="flex items-center gap-1 text-gray-500">
@@ -255,33 +259,33 @@ const TicketWorkspaceView = ({
 
           {/* Action Selectors + Close */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* Priority Selector */}
+            {/* Priority */}
             <div className="relative">
+              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full pointer-events-none" style={{ background: PRIORITY_CONFIG[ticket.priority]?.color || '#94a3b8' }} />
               <select
                 value={ticket.priority}
                 onChange={(e) => handlePriorityChange(e.target.value)}
                 disabled={!canEdit}
-                className={`text-xs font-bold px-2.5 py-1.5 rounded-lg border appearance-none pr-7 cursor-pointer uppercase ${
-                  PRIORITY_CONFIG[ticket.priority]?.bg || 'bg-gray-50 text-gray-700 border-gray-200'
-                }`}
+                aria-label="Priority"
+                className="h-8 text-xs font-bold pl-6 pr-7 rounded-lg border border-gray-200 bg-white text-gray-800 appearance-none cursor-pointer hover:border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20"
               >
                 <option value="urgent">Urgent</option>
                 <option value="high">High</option>
                 <option value="medium">Medium</option>
                 <option value="low">Low</option>
               </select>
-              <FiChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-500 pointer-events-none" />
+              <FiChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
             </div>
 
-            {/* Status Changer */}
+            {/* Status */}
             <div className="relative">
+              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full pointer-events-none" style={{ background: STATUS_COLORS[ticket.status]?.color || '#94a3b8' }} />
               <select
                 value={ticket.status}
                 onChange={(e) => handleStatusChange(e.target.value)}
                 disabled={!canEdit}
-                className={`text-xs font-bold px-3 py-1.5 rounded-lg border appearance-none pr-7 cursor-pointer uppercase ${
-                  STATUS_COLORS[ticket.status]?.bg || 'bg-gray-50 text-gray-700 border-gray-200'
-                }`}
+                aria-label="Status"
+                className="h-8 text-xs font-bold pl-6 pr-7 rounded-lg border border-gray-200 bg-white text-gray-800 appearance-none cursor-pointer hover:border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20"
               >
                 <option value="open">Open</option>
                 <option value="in_progress">In Progress</option>
@@ -289,20 +293,22 @@ const TicketWorkspaceView = ({
                 <option value="resolved">Resolved</option>
                 <option value="closed">Closed</option>
               </select>
-              <FiChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-500 pointer-events-none" />
+              <FiChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
             </div>
 
-            {/* Assign Agent Dropdown */}
+            {/* Assignee */}
             <div className="relative">
+              <FiUser className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
               <select
                 value={ticket.assignedTo?._id || ''}
                 onChange={(e) => handleAgentAssign(e.target.value || 'unassign')}
                 disabled={!canEdit}
-                className="text-xs font-semibold px-2.5 py-1.5 bg-white border border-gray-200 rounded-lg text-gray-800 appearance-none pr-7 cursor-pointer hover:border-gray-300"
+                aria-label="Assignee"
+                className="h-8 text-xs font-semibold pl-7 pr-7 bg-white border border-gray-200 rounded-lg text-gray-800 appearance-none cursor-pointer hover:border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20"
               >
                 <option value="">Unassigned</option>
                 {agents.map(ag => (
-                  <option key={ag._id} value={ag._id}>Assign: {ag.name}</option>
+                  <option key={ag._id} value={ag._id}>{ag.name}</option>
                 ))}
               </select>
               <FiChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
@@ -311,7 +317,7 @@ const TicketWorkspaceView = ({
             {/* Export Conversation Button */}
             <button
               onClick={() => setShowExportModal(true)}
-              className="px-2.5 py-1.5 bg-white hover:bg-gray-50 border border-gray-200 rounded-lg text-gray-700 text-xs font-bold flex items-center gap-1 shadow-xs cursor-pointer"
+              className="h-8 px-3 bg-white hover:bg-gray-50 border border-gray-200 rounded-lg text-gray-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               title="Export Conversation"
             >
               <FiDownload className="w-3.5 h-3.5 text-[#2563eb]" />
@@ -332,51 +338,47 @@ const TicketWorkspaceView = ({
           </div>
         </div>
 
-        {/* Track Ticket Stepper */}
-        <div className="mt-3 pt-2.5 border-t border-gray-200/60">
-          <div className="flex items-center justify-between max-w-xl mx-auto px-1">
+        {/* Progress tracker */}
+        <div className="mt-3 pt-3 border-t border-gray-100">
+          <ol className="flex items-start max-w-2xl mx-auto">
             {STATUS_PROGRESS_STEPS.map((st) => {
               const currentMilestone = getTicketMilestone(ticket);
               const isCompleted = st.step < currentMilestone;
               const isCurrent = st.step === currentMilestone;
+              const last = st.step === STATUS_PROGRESS_STEPS.length;
 
               return (
-                <div key={st.id} className="flex items-center flex-1 last:flex-none">
-                  <div className="flex flex-col items-center">
+                <li key={st.id} className={`relative flex flex-col items-center ${last ? '' : 'flex-1'}`}>
+                  <div className="flex items-center w-full">
                     <span
-                      className={`h-5 w-5 rounded-full flex items-center justify-center text-[10px] font-black transition-all ${
+                      className={`z-10 h-7 w-7 shrink-0 rounded-full flex items-center justify-center text-[11px] font-extrabold border-2 transition-all ${
                         isCompleted
-                          ? 'bg-emerald-600 text-white'
+                          ? 'bg-emerald-500 border-emerald-500 text-white'
                           : isCurrent
-                          ? 'bg-[#2563eb] text-white ring-2 ring-[#93c5fd]'
-                          : 'bg-gray-200 text-gray-500'
+                          ? 'bg-white border-[#2563eb] text-[#2563eb] shadow-[0_0_0_4px_rgba(37,99,235,0.12)]'
+                          : 'bg-white border-gray-200 text-gray-400'
                       }`}
                     >
-                      {isCompleted ? <FiCheck className="w-3 h-3" /> : st.step}
+                      {isCompleted ? <FiCheck className="w-3.5 h-3.5" /> : st.step}
                     </span>
-                    <span className={`text-[10px] font-bold mt-1 whitespace-nowrap ${
-                      isCurrent ? 'text-[#2563eb]' : isCompleted ? 'text-emerald-700' : 'text-gray-400'
-                    }`}>
-                      {st.label.replace(/^\d+\.\s*/, '')}
-                    </span>
+                    {!last && (
+                      <span className={`flex-1 h-1 mx-1 rounded-full transition-all ${isCompleted ? 'bg-emerald-500' : 'bg-gray-200'}`} />
+                    )}
                   </div>
-
-                  {st.step < 5 && (
-                    <div
-                      className={`flex-1 h-0.5 mx-2 -mt-4 transition-all ${
-                        st.step < currentMilestone ? 'bg-emerald-500' : 'bg-gray-200'
-                      }`}
-                    />
-                  )}
-                </div>
+                  <span className={`mt-1.5 self-start -ml-1 text-[10px] font-bold whitespace-nowrap ${
+                    isCurrent ? 'text-[#2563eb]' : isCompleted ? 'text-emerald-700' : 'text-gray-400'
+                  }`}>
+                    {st.label.replace(/^\d+\.\s*/, '')}
+                  </span>
+                </li>
               );
             })}
-          </div>
+          </ol>
         </div>
       </div>
 
       {/* ───────────────── WORKSPACE TABS ───────────────── */}
-      <div className="px-4 border-b border-gray-200 bg-white flex items-center gap-2 overflow-x-auto shrink-0">
+      <div className="px-5 border-b border-gray-200 bg-white flex items-center gap-1 overflow-x-auto shrink-0">
         {[
           { id: 'conversation', label: 'Conversation', icon: FiMessageSquare, badge: ticket.messages?.length || 0 },
           { id: 'notes', label: 'Internal Notes', icon: FiFileText, badge: ticket.internalNotes?.length || 0 },
@@ -411,7 +413,7 @@ const TicketWorkspaceView = ({
       </div>
 
       {/* ───────────────── WORKSPACE CONTENT ───────────────── */}
-      <div className="flex-1 overflow-y-auto p-4 bg-gray-50/40 min-h-0">
+      <div className={`flex-1 min-h-0 bg-slate-50 ${activeTab === 'conversation' && !detailLoading ? 'flex flex-col overflow-hidden' : 'overflow-y-auto p-4'}`}>
         {detailLoading ? (
           <div className="flex items-center justify-center py-20 text-gray-400">
             <FiRefreshCw className="w-8 h-8 animate-spin text-[#2563eb] mr-2" />
@@ -421,142 +423,131 @@ const TicketWorkspaceView = ({
           <>
             {/* TAB 1: CONVERSATION */}
             {activeTab === 'conversation' && (
-              <div className="flex flex-col h-full justify-between space-y-4">
-                <div className="space-y-3 overflow-y-auto pr-1">
-                  {ticket.messages?.map((msg, idx) => {
+              <>
+                {/* Messages */}
+                <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
+                  {(ticket.messages || []).map((msg, idx) => {
                     const isAdmin = msg.sender === 'admin';
+                    const day = formatDate(msg.createdAt);
+                    const prevDay = idx > 0 ? formatDate(ticket.messages[idx - 1].createdAt) : null;
+                    const name = isAdmin ? 'Support Agent' : (ticket.creator?.businessName || ticket.creator?.name || 'User');
                     return (
-                      <div key={idx} className={`flex ${isAdmin ? 'justify-end' : 'justify-start'}`}>
-                        <div className={`max-w-[82%] rounded-2xl p-3.5 shadow-xs ${
-                          isAdmin
-                            ? 'bg-[#2563eb] text-white rounded-tr-xs'
-                            : 'bg-white text-gray-800 border border-gray-200/90 rounded-tl-xs'
-                        }`}>
-                          <div className="flex items-center justify-between gap-4 mb-1">
-                            <span className={`text-[10px] font-bold flex items-center gap-1.5 ${
-                              isAdmin ? 'text-[#dbeafe]' : 'text-gray-600'
-                            }`}>
-                              {isAdmin ? <FiShield className="w-3.5 h-3.5 text-[#bfdbfe]" /> : <FiUser className="w-3.5 h-3.5 text-[#2563eb]" />}
-                              {isAdmin ? 'Support Agent (Admin)' : (ticket.creator?.name || 'Customer')}
-                            </span>
-                            <span className={`text-[9px] ${isAdmin ? 'text-[#bfdbfe]' : 'text-gray-400'}`}>
-                              {formatTime(msg.createdAt)} · {formatDate(msg.createdAt)}
-                            </span>
+                      <React.Fragment key={idx}>
+                        {day !== prevDay && (
+                          <div className="flex items-center gap-3 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                            <span className="flex-1 h-px bg-gray-200" />{day}<span className="flex-1 h-px bg-gray-200" />
                           </div>
-
-                          <p className={`text-xs leading-relaxed whitespace-pre-wrap ${isAdmin ? 'text-white' : 'text-gray-800'}`}>{msg.message}</p>
-
-                          {msg.attachment && (
-                            <div className={`mt-2 pt-2 border-t ${isAdmin ? 'border-white/20' : 'border-gray-100'}`}>
-                              <div
-                                onClick={() => setZoomImage(msg.attachment)}
-                                className="group relative rounded-lg overflow-hidden border border-black/10 cursor-pointer inline-block max-w-[200px]"
-                              >
-                                <img
-                                  src={msg.attachment}
-                                  alt="attachment"
-                                  className="w-full max-h-36 object-cover group-hover:scale-105 transition-transform"
-                                />
-                                <span className="absolute bottom-1 right-1 bg-black/60 text-white text-[9px] px-1.5 py-0.5 rounded font-mono flex items-center gap-1">
-                                  <FiEye className="w-2.5 h-2.5" /> View
-                                </span>
-                              </div>
+                        )}
+                        <div className={`flex items-end gap-2.5 ${isAdmin ? 'flex-row-reverse' : ''}`}>
+                          <span className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-[11px] font-extrabold ${
+                            isAdmin ? 'bg-[#1e3a8a] text-white' : 'bg-white text-[#1d4ed8] border border-[#bfdbfe]'
+                          }`}>
+                            {isAdmin ? <FiShield className="w-4 h-4" /> : initials(name)}
+                          </span>
+                          <div className={`max-w-[75%] flex flex-col ${isAdmin ? 'items-end' : 'items-start'}`}>
+                            <span className="text-[11px] text-gray-500 mb-1 px-1">
+                              <b className="text-gray-700">{name}</b> · {formatTime(msg.createdAt)}
+                            </span>
+                            <div className={`px-4 py-2.5 text-[13px] leading-relaxed shadow-sm ${
+                              isAdmin
+                                ? 'bg-[#2563eb] text-white rounded-2xl rounded-br-md'
+                                : 'bg-white text-gray-800 border border-gray-200 rounded-2xl rounded-bl-md'
+                            }`}>
+                              <p className="whitespace-pre-wrap break-words">{msg.message}</p>
+                              {msg.attachment && (
+                                <div
+                                  onClick={() => setZoomImage(msg.attachment)}
+                                  className="group relative mt-2 rounded-lg overflow-hidden border border-black/10 cursor-pointer inline-block max-w-[220px]"
+                                >
+                                  <img src={msg.attachment} alt="attachment" className="w-full max-h-40 object-cover group-hover:scale-105 transition-transform" />
+                                  <span className="absolute bottom-1 right-1 bg-black/60 text-white text-[9px] px-1.5 py-0.5 rounded flex items-center gap-1">
+                                    <FiEye className="w-2.5 h-2.5" /> View
+                                  </span>
+                                </div>
+                              )}
                             </div>
-                          )}
+                          </div>
                         </div>
-                      </div>
+                      </React.Fragment>
                     );
                   })}
+                  {(!ticket.messages || ticket.messages.length === 0) && (
+                    <p className="text-center text-xs text-gray-400 py-10">No messages yet.</p>
+                  )}
                   <div ref={messagesEndRef} />
                 </div>
 
-                {/* Reply Controls */}
+                {/* Composer (always visible below the messages) */}
                 {ticket.status !== 'closed' ? (
-                  <div className="bg-white rounded-xl p-3 border border-gray-200 shadow-sm space-y-2.5 mt-auto">
-                    {/* Canned Templates */}
-                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-[11px]">
-                      <span className="text-gray-400 font-bold uppercase text-[9px] whitespace-nowrap">Templates:</span>
+                  <div className="shrink-0 bg-white border-t border-gray-200 px-5 pt-3 pb-4">
+                    <div className="flex items-center gap-2 overflow-x-auto pb-2.5">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 whitespace-nowrap">Quick replies</span>
                       {CANNED_RESPONSES.map((tmpl, i) => (
                         <button
                           key={i}
                           type="button"
+                          title={tmpl}
                           onClick={() => setReplyMessage(prev => prev ? `${prev}\n${tmpl}` : tmpl)}
-                          className="px-2.5 py-1 bg-gray-100 hover:bg-[#eff6ff] hover:text-[#1d4ed8] text-gray-700 border border-gray-200/70 rounded-md text-[11px] whitespace-nowrap cursor-pointer transition font-medium shrink-0"
+                          className="px-3 py-1 bg-slate-50 hover:bg-[#eff6ff] hover:text-[#1d4ed8] hover:border-[#bfdbfe] text-gray-600 border border-gray-200 rounded-full text-[11px] whitespace-nowrap cursor-pointer transition font-medium shrink-0"
                         >
-                          {tmpl.slice(0, 30)}...
+                          {tmpl.length > 34 ? `${tmpl.slice(0, 34)}…` : tmpl}
                         </button>
                       ))}
                     </div>
 
-                    {/* Attachment preview */}
                     {replyAttachment && (
-                      <div className="flex items-center justify-between bg-[#eff6ff] border border-[#bfdbfe] rounded-lg p-2 text-xs text-[#1e40af]">
-                        <span className="flex items-center gap-1.5 truncate">
-                          <FiPaperclip className="w-3.5 h-3.5 text-[#2563eb]" /> Attachment attached
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setReplyAttachment('')}
-                          className="text-rose-600 hover:text-rose-800 text-xs font-bold cursor-pointer"
-                        >
-                          Remove
-                        </button>
+                      <div className="mb-2 flex items-center justify-between bg-[#eff6ff] border border-[#bfdbfe] rounded-lg px-3 py-2 text-xs text-[#1e40af]">
+                        <span className="flex items-center gap-1.5 truncate"><FiPaperclip className="w-3.5 h-3.5" /> Attachment ready to send</span>
+                        <button type="button" onClick={() => setReplyAttachment('')} className="text-rose-600 hover:text-rose-800 font-bold cursor-pointer">Remove</button>
                       </div>
                     )}
 
-                    <form onSubmit={handleSendReply} className="space-y-2">
-                      <textarea
-                        rows={2}
-                        placeholder="Type reply to customer / vendor..."
-                        value={replyMessage}
-                        onChange={(e) => setReplyMessage(e.target.value)}
-                        className="w-full p-2.5 text-xs bg-gray-50/80 focus:bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563eb]/20 focus:border-[#2563eb] transition resize-none"
-                      />
-
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <div className="flex items-center gap-2">
-                          <label className="p-1.5 bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-600 text-xs font-bold flex items-center gap-1 cursor-pointer transition">
-                            <FiPaperclip className="w-3.5 h-3.5 text-[#2563eb]" />
-                            <span className="hidden sm:inline">Attach</span>
-                            <input
-                              type="file"
-                              accept="image/*,application/pdf"
-                              onChange={handleFileUpload}
-                              className="hidden"
-                              disabled={uploadingAttachment}
-                            />
-                          </label>
-
-                          <select
-                            value={autoStatusOnReply}
-                            onChange={(e) => setAutoStatusOnReply(e.target.value)}
-                            className="text-xs px-2.5 py-1.5 bg-gray-100 border border-gray-200 rounded-lg text-gray-700 font-semibold cursor-pointer"
+                    <form onSubmit={handleSendReply}>
+                      <div className="rounded-xl border border-gray-200 bg-slate-50 focus-within:bg-white focus-within:border-[#2563eb] focus-within:ring-2 focus-within:ring-[#2563eb]/15 transition">
+                        <textarea
+                          rows={2}
+                          placeholder="Write a reply…"
+                          value={replyMessage}
+                          onChange={(e) => setReplyMessage(e.target.value)}
+                          className="w-full px-3.5 pt-3 pb-1 text-[13px] bg-transparent focus:outline-none resize-none"
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 pb-2.5">
+                          <div className="flex items-center gap-2">
+                            <label className="px-2.5 py-1.5 bg-white hover:bg-gray-50 border border-gray-200 rounded-lg text-gray-600 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition">
+                              <FiPaperclip className="w-3.5 h-3.5 text-[#2563eb]" />
+                              {uploadingAttachment ? 'Uploading…' : 'Attach'}
+                              <input type="file" accept="image/*,application/pdf" onChange={handleFileUpload} className="hidden" disabled={uploadingAttachment} />
+                            </label>
+                            <select
+                              value={autoStatusOnReply}
+                              onChange={(e) => setAutoStatusOnReply(e.target.value)}
+                              className="text-xs px-2.5 py-1.5 bg-white border border-gray-200 rounded-lg text-gray-700 font-semibold cursor-pointer"
+                            >
+                              <option value="">Status: keep current</option>
+                              <option value="in_progress">Set In Progress</option>
+                              <option value="waiting_on_user">Set Waiting on User</option>
+                              <option value="resolved">Set Resolved</option>
+                              <option value="closed">Set Closed</option>
+                            </select>
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={sending || uploadingAttachment || (!replyMessage.trim() && !replyAttachment)}
+                            className="px-5 py-2 bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer"
                           >
-                            <option value="">Status: Keep Current</option>
-                            <option value="in_progress">Set In Progress</option>
-                            <option value="waiting_on_user">Set Waiting on User</option>
-                            <option value="resolved">Set Resolved</option>
-                            <option value="closed">Set Closed</option>
-                          </select>
+                            <FiSend className="w-3.5 h-3.5" />
+                            {sending ? 'Sending…' : 'Send reply'}
+                          </button>
                         </div>
-
-                        <button
-                          type="submit"
-                          disabled={sending || uploadingAttachment || (!replyMessage.trim() && !replyAttachment)}
-                          className="px-4 py-2 bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer"
-                        >
-                          <FiSend className="w-3.5 h-3.5" />
-                          {sending ? 'Sending...' : 'Send Reply'}
-                        </button>
                       </div>
                     </form>
                   </div>
                 ) : (
-                  <div className="bg-gray-100 rounded-xl p-3 text-center text-xs text-gray-500 font-bold border border-gray-200">
-                    This ticket is closed. Re-open ticket status to send new replies.
+                  <div className="shrink-0 bg-gray-100 border-t border-gray-200 px-5 py-3 text-center text-xs text-gray-500 font-semibold">
+                    This ticket is closed. Re-open it (change status) to send new replies.
                   </div>
                 )}
-              </div>
+              </>
             )}
 
             {/* TAB 2: INTERNAL NOTES */}

@@ -56,6 +56,14 @@ const createTicket = async (req, res) => {
       const relatedBooking = await Booking.findById(relatedBookingId).select('zoneId').lean();
       ticketZoneId = relatedBooking?.zoneId || null;
     }
+    // A user who has not booked yet has no booking zone: use the zone support set on them, so the
+    // zone admin still sees their ticket.
+    if (!ticketZoneId) {
+      const User = require('../../models/User');
+      const Booking = require('../../models/Booking');
+      const last = await Booking.findOne({ userId, zoneId: { $ne: null } }).sort({ createdAt: -1 }).select('zoneId').lean();
+      ticketZoneId = last?.zoneId || (await User.findById(userId).select('crm.zoneId').lean())?.crm?.zoneId || null;
+    }
 
     const ticket = new Ticket({
       creatorRole: 'user',

@@ -1235,7 +1235,7 @@ const AdminSupport = () => {
       <CardShell
         icon={FiMessageSquare}
         title="Support & Helpdesk"
-        subtitle="Centralized ticket tracking and live helpdesk for customers, vendors & workers"
+        subtitle="Centralized ticket tracking and live helpdesk for users, vendors & workers"
         action={
           <div className="flex flex-wrap items-center gap-2">
             {/* View Mode Switcher */}
@@ -1408,8 +1408,12 @@ const AdminSupport = () => {
                 <p className="text-xs font-bold text-gray-700 mb-2">Origin & Audience Breakdown</p>
                 <div className="space-y-2 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-gray-600"><FiUser className="w-3.5 h-3.5 text-[#2563eb]" /> Customers (Users)</span>
+                    <span className="flex items-center gap-1.5 text-gray-600"><FiUser className="w-3.5 h-3.5 text-[#2563eb]" /> Users</span>
                     <span className="font-bold text-gray-900">{stats?.byRole?.user || 0}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 text-gray-600"><FiUser className="w-3.5 h-3.5 text-emerald-600" /> Customers</span>
+                    <span className="font-bold text-gray-900">{stats?.byRole?.customer || 0}</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="flex items-center gap-1.5 text-gray-600"><FiBriefcase className="w-3.5 h-3.5 text-purple-600" /> Vendors / Pros</span>
@@ -1465,7 +1469,8 @@ const AdminSupport = () => {
           <div className="flex gap-1.5 overflow-x-auto pb-1 lg:pb-0">
             {[
               { id: 'all', label: 'All', icon: FiUsers },
-              { id: 'user', label: 'Customers', icon: FiUser },
+              { id: 'user', label: 'Users', icon: FiUser },
+              { id: 'customer', label: 'Customers', icon: FiUser },
               { id: 'vendor', label: 'Vendors', icon: FiBriefcase },
               { id: 'worker', label: 'Workers', icon: FiTool }
             ].map(tab => {

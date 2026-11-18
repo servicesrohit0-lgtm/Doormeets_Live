@@ -82,7 +82,46 @@ const resolveZonesForUsers = async (userIds) => {
     { $group: { _id: '$userId', zoneId: { $first: '$zoneId' } } }
   ]).allowDiskUse(true);
 
-  return new Map(rows.map((r) => [String(r._id), r.zoneId]));
+  const map = new Map(rows.map((r) => [String(r._id), r.zoneId]));
+  // users with no booking yet: the zone support set on them
+  const missing = userIds.filter((id) => !map.has(String(id)));
+  if (missing.length) {
+    const crmUsers = await User.find({ _id: { $in: missing }, 'crm.zoneId': { $ne: null } }).select('crm.zoneId').lean();
+    crmUsers.forEach((u) => map.set(String(u._id), u.crm.zoneId));
+  }
+  return map;
+};
+
+/**
+ * "Customers" = users with at least one completed booking; "Users" = people who have not completed one yet.
+ * Both raise tickets as creatorRole 'user'.
+ */
+const completedUserIds = async () => Booking.distinct('userId', { status: 'completed' });
+const applyRole = async (query, role) => {
+  if (role === 'customer') {
+    query.creatorRole = 'user';
+    query.creatorId = { $in: await completedUserIds() };
+  } else if (role === 'user') {
+    query.creatorRole = 'user';
+    query.creatorId = { $nin: await completedUserIds() };
+  } else if (role && role !== 'all') {
+    query.creatorRole = role;
+  }
+};
+
+/**
+ * Ticket scope for a zone admin: tickets of their zones, plus tickets with no zone whose user is
+ * in their scope (users who have not booked yet have no booking zone). Super Admin: no limit.
+ */
+const ticketScopeFilter = async (user) => {
+  const zoneFilter = await getZoneMatchFilter(user, 'zoneId');
+  if (!Object.keys(zoneFilter).length) return {};
+  if (zoneFilter._id === null) return zoneFilter;
+  const userScope = await getCityOnlyFilter(user);
+  const ids = Object.keys(userScope).length
+    ? (await User.find(userScope).select('_id').lean()).map((u) => u._id)
+    : [];
+  return { $or: [zoneFilter, ...(ids.length ? [{ zoneId: null, creatorRole: 'user', creatorId: { $in: ids } }] : [])] };
 };
 
 const chunk = (items, size) => {
@@ -101,9 +140,7 @@ const getDashboardStats = async (req, res) => {
     const { timeRange = 'all', startDate, endDate, role } = req.query;
     const query = {};
 
-    if (role && role !== 'all') {
-      query.creatorRole = role;
-    }
+    await applyRole(query, role);
 
     // Time filter
     const now = new Date();
@@ -127,15 +164,16 @@ const getDashboardStats = async (req, res) => {
     }
 
     // Zone scoping
-    const zoneFilter = await getZoneMatchFilter(req.user, 'zoneId');
+    const zoneFilter = await ticketScopeFilter(req.user);
     if (Object.keys(zoneFilter).length > 0) {
       Object.assign(query, zoneFilter.$or ? { $and: [zoneFilter] } : zoneFilter);
     }
 
     const tickets = await Ticket.find(query)
-      .select('status priority creatorRole origin assignedTo rating createdAt updatedAt category createdByAdmin')
+      .select('status priority creatorRole creatorId origin assignedTo rating createdAt updatedAt category createdByAdmin')
       .lean();
 
+    const customerIds = new Set((await completedUserIds()).map(String));
     const stats = {
       totalTickets: tickets.length,
       openTickets: 0,
@@ -146,7 +184,7 @@ const getDashboardStats = async (req, res) => {
       assignedTickets: 0,
       unassignedTickets: 0,
       urgentTickets: 0,
-      byRole: { user: 0, vendor: 0, worker: 0 },
+      byRole: { user: 0, customer: 0, vendor: 0, worker: 0 },
       byPriority: { urgent: 0, high: 0, medium: 0, low: 0 },
       byOrigin: { app: 0, web: 0, admin: 0, phone: 0, booking: 0, email: 0, other: 0 },
       bySource: { userRaised: 0, adminOutreach: 0 },
@@ -181,7 +219,7 @@ const getDashboardStats = async (req, res) => {
       else if (t.priority === 'low') stats.byPriority.low++;
 
       // Role
-      if (t.creatorRole === 'user') stats.byRole.user++;
+      if (t.creatorRole === 'user') { stats.byRole[customerIds.has(String(t.creatorId)) ? 'customer' : 'user']++; }
       else if (t.creatorRole === 'vendor') stats.byRole.vendor++;
       else if (t.creatorRole === 'worker') stats.byRole.worker++;
 
@@ -251,7 +289,7 @@ const getAllTickets = async (req, res) => {
     const query = {};
 
     if (status && status !== 'all') query.status = status;
-    if (role && role !== 'all') query.creatorRole = role;
+    await applyRole(query, role);
     if (priority && priority !== 'all') query.priority = priority;
     if (category && category !== 'all') query.category = category;
     if (origin && origin !== 'all') query.origin = origin;
@@ -321,10 +359,10 @@ const getAllTickets = async (req, res) => {
     }
 
     // Zone scoping
-    const zoneFilter = await getZoneMatchFilter(req.user, 'zoneId');
+    const zoneFilter = await ticketScopeFilter(req.user);
     if (Object.keys(zoneFilter).length > 0) {
       if (query.$or) {
-        query.$and = [{ $or: query.$or }, zoneFilter.$or ? zoneFilter : { zoneId: zoneFilter.zoneId }];
+        query.$and = [{ $or: query.$or }, zoneFilter];
         delete query.$or;
       } else {
         Object.assign(query, zoneFilter.$or ? { $and: [zoneFilter] } : zoneFilter);

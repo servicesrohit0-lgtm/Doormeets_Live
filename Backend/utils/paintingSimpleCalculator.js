@@ -37,6 +37,10 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}) => {
   const brandMap = new Map(brands.map((b) => [String(b._id), b]));
 
   const wpRate = new Map((rateCard?.waterproofing || []).map((w) => [w.type, { rate: Number(w.pricePerSqft) || 0, label: w.label || w.type }]));
+  // paints for doors / windows (admin's list); an inactive or deleted one is not charged
+  const openingPaint = new Map((rateCard?.openingPaints || []).filter((p) => p.isActive !== false).map((p) => [String(p._id), p]));
+  const openingBuckets = new Map(); // paint id -> { name, rate, area, cost, doors, windows }
+  let openingTotal = 0;
 
   let interiorArea = 0;
   let exteriorArea = 0;
@@ -72,8 +76,30 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}) => {
         return { ...wp, area, ratePerSqft: info.rate, cost };
       });
 
+      // the paint put on each deducted door / window: its area x that paint's rate
+      const deductions = { ...(wall.deductions || {}) };
+      ['doors', 'windows'].forEach((kind) => {
+        deductions[kind] = (wall.deductions?.[kind] || []).map((d) => {
+          const itemArea = round2((Number(d.width) || 0) * (Number(d.height) || 0));
+          const paint = d.paintId ? openingPaint.get(String(d.paintId)) : null;
+          if (!paint || itemArea <= 0) {
+            return { width: d.width, height: d.height, area: itemArea, paintId: null, paintName: '', paintRate: 0, paintCost: 0 };
+          }
+          const rate = Number(paint.pricePerSqft) || 0;
+          const cost = round2(itemArea * rate);
+          openingTotal += cost;
+          const b = openingBuckets.get(String(paint._id)) || { name: paint.name, rate, area: 0, cost: 0, doors: 0, windows: 0 };
+          b.area = round2(b.area + itemArea);
+          b.cost = round2(b.cost + cost);
+          b[kind] += 1;
+          openingBuckets.set(String(paint._id), b);
+          return { width: d.width, height: d.height, area: itemArea, paintId: paint._id, paintName: paint.name, paintRate: rate, paintCost: cost };
+        });
+      });
+
       return {
         ...wall,
+        deductions,
         grossArea: gross,
         deductionArea,
         netArea,
@@ -139,6 +165,11 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}) => {
     additionalChargesInput.push({ title: b.label, amount: b.cost, remarks: `${b.area} sqft @ ₹${b.rate}/sqft` });
   }
 
+  for (const b of openingBuckets.values()) {
+    const what = [b.doors ? `${b.doors} door${b.doors === 1 ? '' : 's'}` : '', b.windows ? `${b.windows} window${b.windows === 1 ? '' : 's'}` : ''].filter(Boolean).join(' + ');
+    additionalChargesInput.push({ title: `${b.name} – doors & windows`, amount: b.cost, remarks: `${what}: ${b.area} sqft @ ₹${b.rate}/sqft` });
+  }
+
   const deliveryCharge = round2(Number(rateCard?.deliveryCharge) || 0);
   if (deliveryCharge > 0) {
     additionalChargesInput.push({ title: 'Project Delivery Charges', amount: deliveryCharge, remarks: '' });
@@ -159,10 +190,10 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}) => {
     categoryBreakdown: {
       interiors: round2(interiorCost),
       exteriors: round2(exteriorCost),
-      others: round2(waterproofingTotal),
+      others: round2(waterproofingTotal + openingTotal),
       delivery: deliveryCharge
     },
-    totals: { labourCost: 0, waterproofingCost: round2(waterproofingTotal) },
+    totals: { labourCost: 0, waterproofingCost: round2(waterproofingTotal), openingPaintCost: round2(openingTotal) },
     unpricedRooms
   };
 };

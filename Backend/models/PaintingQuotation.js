@@ -34,8 +34,13 @@ const paintItemSchema = new mongoose.Schema({
 const deductionItemSchema = new mongoose.Schema({
   width: { type: Number, default: 0 },
   height: { type: Number, default: 0 },
-  area: { type: Number, default: 0 } // width * height, kept explicit so the stored record never
+  area: { type: Number, default: 0 }, // width * height, kept explicit so the stored record never
   // needs to re-derive it — matches how every other computed field in this schema is stored.
+  // Doors / windows only: the paint put ON this opening (rate card openingPaints), priced server-side.
+  paintId: { type: mongoose.Schema.Types.ObjectId, default: null },
+  paintName: { type: String, default: '' },
+  paintRate: { type: Number, default: 0 },
+  paintCost: { type: Number, default: 0 }
 }, { _id: false });
 
 // One waterproofing treatment applied to a wall, priced by its own sqft rate (see

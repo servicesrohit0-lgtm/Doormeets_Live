@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import QuoteApproval from './QuoteApproval';
-import { getMyConsultations } from '../../services/paintingConsultationService';
+import PaintingJobCard from './PaintingJobCard';
+import { getMyConsultations, getMyPaintingJobs } from '../../services/paintingConsultationService';
 import { motion } from 'framer-motion';
 import { FiZap, FiCalendar, FiNavigation, FiTool, FiCheck, FiClock } from 'react-icons/fi';
 
@@ -124,15 +125,17 @@ const TrackingCard = ({ consultation }) => {
 
 const PaintingConsultation = () => {
   const [consultations, setConsultations] = useState([]);
+  const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const fetchConsultations = async () => {
     try {
       setLoading(true);
-      const data = await getMyConsultations();
+      const [data, jobRes] = await Promise.all([getMyConsultations(), getMyPaintingJobs().catch(() => null)]);
       if (data.success) {
         setConsultations(data.data || []);
       }
+      if (jobRes?.success) setJobs(jobRes.data || []);
     } catch (error) {
       console.error('Error fetching consultations:', error);
     } finally {
@@ -169,7 +172,15 @@ const PaintingConsultation = () => {
         </div>
       )}
 
-      {!loading && pendingQuotes.length === 0 && (
+      {/* The painting work after a quote is accepted */}
+      {jobs.length > 0 && (
+        <div className="px-4 mb-6 max-w-5xl mx-auto space-y-3">
+          <h2 className="text-lg font-bold">Your Painting Work</h2>
+          {jobs.map((job) => <PaintingJobCard key={job._id} job={job} onChanged={fetchConsultations} />)}
+        </div>
+      )}
+
+      {!loading && pendingQuotes.length === 0 && jobs.length === 0 && (
         <div className="px-4 max-w-5xl mx-auto text-center py-16">
           <p className="text-sm font-semibold text-[var(--text-secondary)]">No painting quotes waiting. Open the Painting category on Home and pick your property to book a survey.</p>
         </div>

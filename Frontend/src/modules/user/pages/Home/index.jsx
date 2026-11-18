@@ -40,7 +40,8 @@ import FeaturedSection from '../../components/premium/FeaturedSection';
 import PromoTicker from './components/PromoTicker';
 import promoService from '../../../../services/promoService';
 import QuoteApproval from '../PaintingConsultation/QuoteApproval';
-import { getMyConsultations } from '../../services/paintingConsultationService';
+import { getMyConsultations, getMyPaintingJobs } from '../../services/paintingConsultationService';
+import PaintingJobCard from '../PaintingConsultation/PaintingJobCard';
 import { apiCache } from '../../../../utils/apiCache';
 import { useSocket } from '../../../../context/SocketContext';
 import { userAuthService } from '../../../../services/authService';
@@ -82,6 +83,7 @@ const Home = () => {
   }, []);
 
   const [pendingQuotes, setPendingQuotes] = useState([]);
+  const [jobsToPay, setJobsToPay] = useState([]); // painting jobs waiting for the advance / balance
   const [fetchingQuotes, setFetchingQuotes] = useState(true);
   const [activeBooking, setActiveBooking] = useState(null);
 
@@ -97,6 +99,8 @@ const Home = () => {
         const quotes = response.data.filter(c => c.status === 'QUOTE_GENERATED');
         setPendingQuotes(quotes);
       }
+      const jobRes = await getMyPaintingJobs().catch(() => null);
+      setJobsToPay((jobRes?.data || []).filter((j) => (j.advance?.amount > 0 && j.advance?.status !== 'paid' && !['COMPLETED', 'CANCELLED'].includes(j.status)) || j.status === 'COMPLETION_PENDING' || (j.status === 'COMPLETED' && j.balance?.status === 'pending')));
     } catch (err) {
       console.error('Error fetching pending quotes on home:', err);
     } finally {
@@ -1287,6 +1291,14 @@ const Home = () => {
                     >
                       View Bookings
                     </button>
+                  </motion.div>
+                )}
+
+                {/* Painting work waiting on the customer: pay the advance / give the completion code / pay the balance */}
+                {jobsToPay.length > 0 && (
+                  <motion.div variants={itemVariants} className="px-3 md:px-5 max-w-lg lg:max-w-2xl mx-auto w-full space-y-3">
+                    <h3 className="text-sm font-bold flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>🎨 Your Painting Work</h3>
+                    {jobsToPay.map((job) => <PaintingJobCard key={job._id} job={job} onChanged={fetchPendingQuotes} />)}
                   </motion.div>
                 )}
 

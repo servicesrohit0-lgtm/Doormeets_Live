@@ -4,6 +4,7 @@ import { FiBriefcase, FiMapPin, FiClock, FiUser, FiFilter, FiSearch, FiLoader } 
 import { toast } from 'react-hot-toast';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
+import PaintingJobsBanner from '../../components/painting/PaintingJobsBanner';
 import BottomNav from '../../components/layout/BottomNav';
 import LogoLoader from '../../../../components/common/LogoLoader';
 
@@ -171,6 +172,7 @@ const ActiveJobs = memo(() => {
       <Header title="Active Jobs" showSearch={false} />
 
       <main className="px-4 pt-1.5 pb-6">
+        <PaintingJobsBanner className="mb-3" />
 
         {/* Filter Buttons */}
         <div className="flex gap-2 mb-4 overflow-x-auto pb-2 scrollbar-hide">

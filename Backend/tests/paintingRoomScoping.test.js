@@ -458,7 +458,7 @@ test('the full pipeline: scope -> submit to customer -> customer picks add-ons a
   const tooEarly = await call(quoteAction, {
     params: { id: consultation._id },
     user: { id: customer._id },
-    body: { action: 'ACCEPT' }
+    body: { action: 'ACCEPT', expectedStartDate: '2099-01-01' }
   });
   assert.strictEqual(tooEarly.statusCode, 400, 'a draft, unsubmitted quote must not be actionable by the customer');
 
@@ -473,7 +473,7 @@ test('the full pipeline: scope -> submit to customer -> customer picks add-ons a
   const accepted = await call(quoteAction, {
     params: { id: consultation._id },
     user: { id: customer._id },
-    body: { action: 'ACCEPT' }
+    body: { action: 'ACCEPT', expectedStartDate: '2099-01-01' }
   });
   assert.strictEqual(accepted.statusCode, 200, JSON.stringify(accepted.body));
   assert.strictEqual(accepted.body.data.status, 'QUOTE_ACCEPTED');
@@ -530,7 +530,7 @@ test('add-ons: admin prices them per sq ft, the customer ticks some, and the fin
 
   const accepted = await call(quoteAction, {
     params: { id: consultation._id }, user: { id: customer._id },
-    body: { action: 'ACCEPT', addOnIds: [putty, primer] }
+    body: { action: 'ACCEPT', addOnIds: [putty, primer], expectedStartDate: '2099-01-01' }
   });
   assert.strictEqual(accepted.statusCode, 200, JSON.stringify(accepted.body));
   const saved = await PaintingQuotation.findById(quotationId);
@@ -629,7 +629,7 @@ test('the literal customer entry point: book a consultation, then run it through
   const accepted = await call(quoteAction, {
     params: { id: consultationId },
     user: { id: customer._id },
-    body: { action: 'ACCEPT' }
+    body: { action: 'ACCEPT', expectedStartDate: '2099-01-01' }
   });
   assert.strictEqual(accepted.statusCode, 200, JSON.stringify(accepted.body));
   assert.strictEqual(accepted.body.data.status, 'QUOTE_ACCEPTED');
@@ -667,7 +667,7 @@ test('a quotation admin rejects is pulled back from the customer even though the
   const blocked = await call(quoteAction, {
     params: { id: consultation._id },
     user: { id: customer._id },
-    body: { action: 'ACCEPT' }
+    body: { action: 'ACCEPT', expectedStartDate: '2099-01-01' }
   });
   assert.strictEqual(blocked.statusCode, 400);
 });

@@ -74,6 +74,12 @@ export const getTemplateForConsultation = async (consultationId) => {
   return response.data;
 };
 
+// Paints admin priced for doors / windows (Enamel, PU …) — picked per deducted door / window.
+export const getOpeningPaints = async () => {
+  const response = await api.get('/vendor/painting/opening-paints');
+  return response.data;
+};
+
 export const getSettingsForVendor = async () => {
   const response = await api.get('/vendor/painting/settings');
   return response.data;

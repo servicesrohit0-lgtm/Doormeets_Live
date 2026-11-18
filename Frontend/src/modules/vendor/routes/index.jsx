@@ -99,6 +99,8 @@ const Categories = lazyLoad(() => import('../pages/Categories'));
 const Products = lazyLoad(() => import('../pages/Products'));
 const CategoryDetail = lazyLoad(() => import('../pages/Categories/CategoryDetail'));
 const PaintingConsultations = lazyLoad(() => import('../pages/PaintingConsultation'));
+const PaintingJobs = lazyLoad(() => import('../pages/PaintingJobs'));
+import PaintingJobAlert from '../components/painting/PaintingJobAlert';
 const OfflineSchedule = lazyLoad(() => import('../pages/OfflineSchedule'));
 const PrivacyPolicy = lazyLoad(() => import('../../user/pages/PrivacyPolicy'));
 const PublicSupport = lazyLoad(() => import('../../../components/common/PublicSupport'));
@@ -209,6 +211,7 @@ const VendorRoutes = () => {
               <Route path="/support" element={hasVendorToken() ? <ProtectedRoute userType="vendor"><SupportList /></ProtectedRoute> : <PublicSupport app="vendor" />} />
               <Route path="/support/:id" element={<ProtectedRoute userType="vendor"><TicketDetails /></ProtectedRoute>} />
               <Route path="/painting-consultations" element={<ProtectedRoute userType="vendor"><PaintingConsultations /></ProtectedRoute>} />
+              <Route path="/painting-jobs" element={<ProtectedRoute userType="vendor"><PaintingJobs /></ProtectedRoute>} />
 
               {/* Training Routes */}
               <Route path="/training" element={<ProtectedRoute userType="vendor"><Training /></ProtectedRoute>} />
@@ -229,6 +232,9 @@ const VendorRoutes = () => {
 
       {/* Global New Booking Alert Modal */}
       <GlobalBookingAlert />
+
+      {/* Painting job assigned / broadcast by admin: same ringing popup as a booking request */}
+      {hasVendorToken() && <PaintingJobAlert />}
     </ErrorBoundary>
   );
 };

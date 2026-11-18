@@ -26,7 +26,8 @@ import { FaRupeeSign } from 'react-icons/fa';
 import useOnlinePaymentDisabled from '../../../../hooks/useOnlinePaymentDisabled';
 import QuoteApproval from '../PaintingConsultation/QuoteApproval';
 import QuotationDetails from '../PaintingConsultation/QuotationDetails';
-import { getMyConsultations } from '../../services/paintingConsultationService';
+import { getMyConsultations, getMyPaintingJobs } from '../../services/paintingConsultationService';
+import PaintingJobCard from '../PaintingConsultation/PaintingJobCard';
 import { callBookingParty } from '../../../../services/callMaskingService';
 
 
@@ -370,6 +371,7 @@ const BookingDetails = () => {
 
   // Painting: the quotation the partner made after the survey (shown once the admin has approved it)
   const [paintingConsult, setPaintingConsult] = useState(null);
+  const [paintingJob, setPaintingJob] = useState(null);
   const bookingIdForQuote = booking?._id || booking?.id;
   const isPaintingBooking = /paint/i.test(booking?.serviceCategory || '');
   const loadPaintingConsult = React.useCallback(async () => {
@@ -377,6 +379,13 @@ const BookingDetails = () => {
       const res = await getMyConsultations();
       const mine = (res?.data || []).find((c) => String(c.bookingId?._id || c.bookingId) === String(bookingIdForQuote));
       setPaintingConsult(mine || null);
+      // the painting work opened when the quotation was accepted (advance, days, daily updates)
+      if (mine?.status === 'QUOTE_ACCEPTED') {
+        const jobRes = await getMyPaintingJobs().catch(() => null);
+        setPaintingJob((jobRes?.data || []).find((j) => String(j.consultationId) === String(mine._id)) || null);
+      } else {
+        setPaintingJob(null);
+      }
     } catch { setPaintingConsult(null); }
   }, [bookingIdForQuote]);
   useEffect(() => {
@@ -1803,6 +1812,7 @@ const BookingDetails = () => {
                   : `You accepted the painting quotation${paintingConsult.quotationId?.summary?.grandTotal ? ` of ₹${paintingConsult.quotationId.summary.grandTotal}` : ''}.`}
               </div>
             )}
+            {paintingJob && <PaintingJobCard job={paintingJob} onChanged={loadPaintingConsult} />}
             {paintingConsult?.status === 'QUOTE_ACCEPTED' && <QuotationDetails consultation={paintingConsult} />}
             {isPaintingBooking && paintingConsult?.quotationId && ['SUBMITTED_TO_ADMIN', 'UNDER_REVIEW'].includes(paintingConsult.quotationId.status) && !paintingConsult.quotationId.customerConfirmedAt && (
               <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-800">

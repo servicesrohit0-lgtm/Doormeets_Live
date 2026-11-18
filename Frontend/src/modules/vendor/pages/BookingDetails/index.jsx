@@ -47,6 +47,7 @@ import ConsultantProductRecommendation from '../../components/bookings/Consultan
 import { useAppNotifications } from '../../../../hooks/useAppNotifications';
 import { useLocationTracking } from '../../../../hooks/useLocationTracking';
 import { getWorkers } from '../../services/workerService';
+import { getAvailableConsultations } from '../../services/paintingConsultationService';
 
 // The cart gives a line the placeholder label "Service" when it has no category title; it is not a real category.
 const realCats = (b) => (Array.isArray(b?.allServiceCategories) ? b.allServiceCategories : []).filter((c) => c && !/^service$/i.test(String(c).trim()));
@@ -195,6 +196,22 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
   const [paySubmitting, setPaySubmitting] = useState(false);
   const [isVisitModalOpen, setIsVisitModalOpen] = useState(false);
   const [isWorkDoneModalOpen, setIsWorkDoneModalOpen] = useState(false);
+  // Painting survey: status of its consultation — "Survey Done" only once the customer accepted (or declined) the quote
+  const [surveyStatus, setSurveyStatus] = useState(null);
+  useEffect(() => {
+    const consultationId = booking?.isConsultation ? booking?.consultationId : null;
+    if (!consultationId) { setSurveyStatus(null); return undefined; }
+    let alive = true;
+    const load = () => getAvailableConsultations()
+      .then((res) => {
+        const c = (res?.data || []).find((x) => String(x._id) === String(consultationId?._id || consultationId));
+        if (alive) setSurveyStatus(c ? { status: c.status, quoteStatus: c.quotationId?.status || '' } : null);
+      })
+      .catch(() => {});
+    load();
+    const t = setInterval(load, 30000); // picks up the customer's accept while the page is open
+    return () => { alive = false; clearInterval(t); };
+  }, [booking?.isConsultation, booking?.consultationId, booking?.status]);
   const [isOtpModalOpen, setIsOtpModalOpen] = useState(false);
   const [otpAction, setOtpAction] = useState('cash');
   const [isCashModalOpen, setIsCashModalOpen] = useState(false);
@@ -3091,6 +3108,18 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                   </div>
                                 )}
 
+                                {/* Painting survey after the visit: the quotation can still be fixed until the customer accepts it */}
+                                {!adminMode && booking.isConsultation && booking.consultationId && ['work_done', 'completed', 'payment_collected'].includes(booking.status) && (
+                                  <button
+                                    onClick={() => navigate(`/vendor/painting-consultations?consultationId=${booking.consultationId}`)}
+                                    className="w-full py-2 px-2 rounded-lg font-semibold text-[11px] flex items-center justify-center gap-1.5 border transition-all active:scale-95 leading-none"
+                                    style={{ color: '#B33A35', borderColor: '#B33A35', background: '#FBEEED' }}
+                                  >
+                                    <FiFileText className="w-3.5 h-3.5 shrink-0" />
+                                    View / Edit Quotation
+                                  </button>
+                                )}
+
                                 {/* MINUTE_BASED: live service timer — Work Done unlocks once it has been ended */}
                                 {booking.isMinuteBased && isSelfJobBooking(booking) && ['visited', 'in_progress', 'work_done', 'completed', 'payment_collected'].includes(booking.status) && (
                                   <MinuteTimerCard
@@ -3119,14 +3148,22 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                         <FiFileText className="w-3.5 h-3.5 shrink-0" />
                                         Measure &amp; Make Quotation
                                       </button>
-                                      <button
-                                        onClick={() => setIsWorkDoneModalOpen(true)}
-                                        className="w-full py-2 px-2 rounded-lg font-semibold text-[11px] text-white flex items-center justify-center gap-1.5 transition-all active:scale-95 shadow-sm hover:brightness-105 leading-none"
-                                        style={{ background: 'linear-gradient(135deg, #10B981, #059669)' }}
-                                      >
-                                        <FiCheckCircle className="w-3.5 h-3.5 shrink-0" />
-                                        <span>Survey Done</span>
-                                      </button>
+                                      {['QUOTE_ACCEPTED', 'QUOTE_DECLINED', 'COMPLETED'].includes(surveyStatus?.status) ? (
+                                        <button
+                                          onClick={() => setIsWorkDoneModalOpen(true)}
+                                          className="w-full py-2 px-2 rounded-lg font-semibold text-[11px] text-white flex items-center justify-center gap-1.5 transition-all active:scale-95 shadow-sm hover:brightness-105 leading-none"
+                                          style={{ background: 'linear-gradient(135deg, #10B981, #059669)' }}
+                                        >
+                                          <FiCheckCircle className="w-3.5 h-3.5 shrink-0" />
+                                          <span>Survey Done</span>
+                                        </button>
+                                      ) : (
+                                        <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] font-semibold text-amber-800 text-center leading-snug">
+                                          {surveyStatus?.status === 'QUOTE_GENERATED'
+                                            ? 'Quotation sent — waiting for the customer to accept it. Survey Done unlocks after that.'
+                                            : 'Make and send the quotation. Survey Done unlocks once the customer accepts it.'}
+                                        </p>
+                                      )}
                                     </div>
                                   ) : (
                                     <div className="flex gap-1.5 pt-1">

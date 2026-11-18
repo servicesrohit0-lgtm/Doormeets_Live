@@ -2430,6 +2430,22 @@ const completeSelfJob = async (req, res) => {
     const booking = await Booking.findOne(query);
     if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
 
+    // Painting site survey: the survey is done only once the customer has decided on the quotation
+    // (accepted it, or declined it). Until then the vendor may still have to fix and resend it.
+    if (booking.isConsultation && booking.consultationId) {
+      const PaintingConsultation = require('../../models/PaintingConsultation');
+      const consultation = await PaintingConsultation.findById(booking.consultationId).select('status').lean();
+      if (consultation && !['QUOTE_ACCEPTED', 'QUOTE_DECLINED', 'COMPLETED'].includes(consultation.status)) {
+        return res.status(409).json({
+          success: false,
+          code: 'QUOTE_NOT_ACCEPTED',
+          message: consultation.status === 'QUOTE_GENERATED'
+            ? 'The customer has not accepted the quotation yet. Survey Done unlocks once they accept it.'
+            : 'Make and send the quotation first. Survey Done unlocks once the customer accepts it.'
+        });
+      }
+    }
+
     // Revisits have no bill and no customer charge. They still keep both normal OTP checkpoints:
     // arrival above this stage, then this completion OTP after work photos are submitted.
     if (booking.bookingKind === 'revisit') {

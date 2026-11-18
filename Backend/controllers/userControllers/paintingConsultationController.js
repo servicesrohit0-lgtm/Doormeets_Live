@@ -4,6 +4,12 @@ const PaintingRateCard = require('../../models/PaintingRateCard');
 const Settings = require('../../models/Settings');
 const { addOnAreaOf, activeAddOns, selectAddOns, priceWithAddOns, buildAreaSummary } = require('../../utils/paintingAddOns');
 
+// Number masking on: the partner's phone is never shown to the customer (calls go through the IVR).
+const numberMaskingEnabled = async () => {
+  const settings = await Settings.findOne({ type: 'global' }).select('numberMaskingEnabled').lean();
+  return Boolean(settings?.numberMaskingEnabled);
+};
+
 const canRevealConsultationPhone = (status, maskingEnabled) =>
   !maskingEnabled && ['VENDOR_EN_ROUTE', 'INSPECTION_IN_PROGRESS'].includes(String(status || '').toUpperCase());
 
@@ -32,12 +38,6 @@ exports.requestConsultation = async (req, res) => {
     if (!hasRealAddress || !Number.isFinite(lat) || !Number.isFinite(lng)) {
       try {
         const User = require('../../models/User');
-const Settings = require('../../models/Settings');
-
-const numberMaskingEnabled = async () => {
-  const settings = await Settings.findOne({ type: 'global' }).select('numberMaskingEnabled').lean();
-  return Boolean(settings?.numberMaskingEnabled);
-};
         const u = await User.findById(userId).select('addresses').lean();
         const saved = (u?.addresses || []).find((a) => a.isDefault) || (u?.addresses || [])[0];
         if (saved) {
@@ -136,6 +136,8 @@ exports.getMyConsultations = async (req, res) => {
       .populate('quotationId')
       .sort({ createdAt: -1 });
     const maskingEnabled = await numberMaskingEnabled();
+    // the advance the customer pays right after confirming a quote (shown on the quote)
+    const advancePercent = Number((await PaintingRateCard.getCard()).advancePercent) || 0;
 
     // Categorize for the frontend
     const pending = consultations.filter(c => c.status === 'PENDING');
@@ -154,6 +156,7 @@ exports.getMyConsultations = async (req, res) => {
         o.vendorId.email = undefined;
       }
       if (o.quotationId && typeof o.quotationId === 'object') o.quotationId.areaSummary = buildAreaSummary(o.quotationId);
+      o.advancePercent = advancePercent;
       return o;
     });
 
@@ -227,6 +230,27 @@ exports.quoteAction = async (req, res) => {
     }
 
     if (action === 'ACCEPT') {
+      // When the customer wants the work to start (shown to admin, who plans the visits from it)
+      const { toDayKey, todayKey, dateOfKey, openJobForAcceptedQuote } = require('../../services/paintingJobService');
+      const startKey = toDayKey(req.body.expectedStartDate);
+      if (!startKey) {
+        return res.status(400).json({ success: false, message: 'Choose the date you want the painting work to start.' });
+      }
+      if (startKey < todayKey()) {
+        return res.status(400).json({ success: false, message: 'The start date cannot be in the past.' });
+      }
+      const expectedStartDate = dateOfKey(startKey);
+      const customerNote = String(req.body.note || '').trim().slice(0, 500);
+      const User = require('../../models/User');
+      const me = await User.findById(userId).select('name phone').lean();
+      const openJob = async (quotationDoc) => {
+        try {
+          if (quotationDoc) await openJobForAcceptedQuote({ consultation, quotation: quotationDoc, expectedStartDate, note: customerNote, userName: me?.name, userPhone: me?.phone });
+        } catch (jobErr) {
+          console.error('[PaintingJob] could not open the job:', jobErr.message);
+        }
+      };
+
       // A quote the vendor just sent: the customer picks add-ons and confirms the final bill, and the
       // confirmed bill then goes to admin. (A quote admin already approved, from before this order
       // existed, falls through to the original accept below.)
@@ -282,6 +306,7 @@ exports.quoteAction = async (req, res) => {
 
         consultation.status = 'QUOTE_ACCEPTED';
         await consultation.save();
+        await openJob(waiting);
 
         // Tell the admins the final bill is waiting (non-blocking)
         (async () => {
@@ -383,6 +408,7 @@ exports.quoteAction = async (req, res) => {
           } else {
             console.error('Failed to recalculate quote on customer acceptance:', calculations.validationErrors);
           }
+          await openJob(quotationObj);
         }
       }
 
@@ -393,6 +419,16 @@ exports.quoteAction = async (req, res) => {
 
       if (consultation.quotationId) {
         await PaintingQuotation.findByIdAndUpdate(consultation.quotationId, { status: 'CUSTOMER_REJECTED' });
+      }
+      // a job opened for an earlier accepted version that has not started is closed with it
+      try {
+        const PaintingJob = require('../../models/PaintingJob');
+        await PaintingJob.updateOne(
+          { consultationId: consultation._id, status: { $in: ['AWAITING_APPROVAL', 'ADVANCE_PENDING'] } },
+          { $set: { status: 'CANCELLED' }, $push: { timeline: { at: new Date(), byType: 'USER', action: 'Customer declined the quotation' } } }
+        );
+      } catch (jobErr) {
+        console.error('[PaintingJob] could not close the job:', jobErr.message);
       }
       
       res.status(200).json({ success: true, message: 'Quote declined', data: consultation });

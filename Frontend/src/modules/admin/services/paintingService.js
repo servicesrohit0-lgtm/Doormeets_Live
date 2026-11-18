@@ -184,3 +184,16 @@ export const getConsultationOverview = async () => {
   const response = await api.get('/admin/painting/consultation-overview');
   return response.data;
 };
+
+// ==========================================
+// PAINTING JOBS (the work after the customer accepted a quotation)
+// ==========================================
+export const getPaintingJobs = async (params = {}) => (await api.get('/admin/painting/jobs', { params })).data;
+export const getPaintingJob = async (id) => (await api.get(`/admin/painting/jobs/${id}`)).data;
+export const getPaintingJobVendors = async (id) => (await api.get(`/admin/painting/jobs/${id}/vendors`)).data;
+export const setPaintingJobAdvance = async (id, amount) => (await api.put(`/admin/painting/jobs/${id}/advance`, { amount })).data;
+export const markPaintingJobPaid = async (id, kind, payload) => (await api.post(`/admin/painting/jobs/${id}/payments/${kind}/mark-paid`, payload)).data;
+export const dispatchPaintingJob = async (id, payload) => (await api.post(`/admin/painting/jobs/${id}/dispatch`, payload)).data;
+export const withdrawPaintingJob = async (id) => (await api.post(`/admin/painting/jobs/${id}/withdraw`)).data;
+export const reschedulePaintingJob = async (id, payload) => (await api.put(`/admin/painting/jobs/${id}/schedule`, payload)).data;
+export const getPaintingJobForBooking = async (bookingId) => (await api.get(`/admin/painting/jobs/for-booking/${bookingId}`)).data;

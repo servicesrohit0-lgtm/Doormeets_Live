@@ -112,6 +112,18 @@ router.route('/painting/labour-rates/:id')
   .delete(deleteLabourRate);
 
 // Painting Quotations
+// Painting work after the customer accepted (advance, assign / broadcast, schedule, progress)
+const paintingJobs = require('../../controllers/paintingJobController');
+router.get('/painting/jobs', paintingJobs.adminList);
+router.get('/painting/jobs/for-booking/:bookingId', paintingJobs.adminForBooking);
+router.get('/painting/jobs/:id', paintingJobs.adminGet);
+router.get('/painting/jobs/:id/vendors', paintingJobs.adminEligibleVendors);
+router.put('/painting/jobs/:id/advance', paintingJobs.adminSetAdvance);
+router.post('/painting/jobs/:id/payments/:kind/mark-paid', paintingJobs.adminMarkPaid);
+router.post('/painting/jobs/:id/dispatch', paintingJobs.adminDispatch);
+router.post('/painting/jobs/:id/withdraw', paintingJobs.adminWithdraw);
+router.put('/painting/jobs/:id/schedule', paintingJobs.adminReschedule);
+
 router.route('/painting/quotations')
   .get(getQuotations);
 

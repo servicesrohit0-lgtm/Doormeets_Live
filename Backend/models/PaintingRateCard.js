@@ -13,9 +13,19 @@ const rateCardSchema = new mongoose.Schema({
   key: { type: String, default: 'default', unique: true },
   gstPercentage: { type: Number, default: 18, min: 0 },
   deliveryCharge: { type: Number, default: 0, min: 0 },
+  // Advance the customer pays as soon as they confirm a quotation (% of its total). 0 = admin sets it per job.
+  advancePercent: { type: Number, default: 0, min: 0, max: 100 },
   // Optional extras the customer ticks on the page shown before the final bill (Putty, Primer ...).
   // Admin owns the list and the price: each is charged per sq ft of the quotation's painted area.
   addOns: [{
+    name: { type: String, required: true, trim: true },
+    description: { type: String, default: '', trim: true },
+    pricePerSqft: { type: Number, default: 0, min: 0 },
+    isActive: { type: Boolean, default: true }
+  }],
+  // Paint for the doors / windows the vendor deducted from a wall (Enamel, PU ...): admin's list,
+  // each charged per sq ft of the door / window area it is put on.
+  openingPaints: [{
     name: { type: String, required: true, trim: true },
     description: { type: String, default: '', trim: true },
     pricePerSqft: { type: Number, default: 0, min: 0 },

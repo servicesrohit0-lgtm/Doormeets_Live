@@ -51,6 +51,20 @@ const deriveInputs = async (body, settingsSnapshot, propertyType = '') => {
   };
 };
 
+// The vendor may change and resend the quotation until the customer accepts it.
+const EDITABLE = ['DRAFT', 'ADMIN_REJECTED', 'REVISION_REQUESTED', 'SENT_TO_CUSTOMER'];
+
+// GET /api/vendor/painting/opening-paints — the paints a door / window can be given
+exports.getOpeningPaints = async (req, res) => {
+  try {
+    const card = await PaintingRateCard.getCard();
+    res.json({ success: true, data: (card.openingPaints || []).filter((p) => p.isActive !== false) });
+  } catch (error) {
+    console.error('Error fetching door/window paints:', error);
+    res.status(500).json({ success: false, message: 'Failed to load the door / window paints' });
+  }
+};
+
 // Helper to log version snapshot from vendor actions
 const logVersionSnapshot = async (quotation, changedById, changeSummary) => {
   const vendor = await Vendor.findById(changedById);
@@ -238,12 +252,23 @@ exports.updateQuotation = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Quotation not found.' });
     }
 
-    // Check if quotation is read-only
-    if (quotation.status !== 'DRAFT' && quotation.status !== 'ADMIN_REJECTED' && quotation.status !== 'REVISION_REQUESTED') {
+    // Editable until the customer accepts it (SENT_TO_CUSTOMER = the customer has it but has not decided)
+    if (!EDITABLE.includes(quotation.status)) {
       return res.status(400).json({
         success: false,
         message: `Quotation is in ${quotation.status} status and cannot be edited.`
       });
+    }
+
+    // Changing a quote the customer already has takes it back from them until the vendor resends it,
+    // so the customer can never accept a half-edited quote.
+    if (quotation.status === 'SENT_TO_CUSTOMER') {
+      quotation.status = 'DRAFT';
+      quotation.review = quotation.review || {};
+      quotation.review.status = 'DRAFT';
+      if (quotation.consultationId) {
+        await PaintingConsultation.updateOne({ _id: quotation.consultationId, status: 'QUOTE_GENERATED' }, { $set: { status: 'INSPECTION_IN_PROGRESS' } });
+      }
     }
 
     // Fetch snapshot dynamically if not present
@@ -357,14 +382,17 @@ exports.submitQuotation = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Quotation not found.' });
     }
 
-    if (quotation.status !== 'DRAFT' && quotation.status !== 'ADMIN_REJECTED' && quotation.status !== 'REVISION_REQUESTED') {
+    if (!EDITABLE.includes(quotation.status)) {
       return res.status(400).json({
         success: false,
-        message: `Quotation cannot be submitted as it is currently in ${quotation.status} status.`
+        message: quotation.status === 'SUBMITTED_TO_ADMIN' || quotation.status === 'CUSTOMER_ACCEPTED' || quotation.status === 'ADMIN_APPROVED'
+          ? 'The customer has already accepted this quotation, so it can no longer be changed.'
+          : `Quotation cannot be submitted as it is currently in ${quotation.status} status.`
       });
     }
 
-     const isRevision = quotation.status === 'REVISION_REQUESTED' || quotation.status === 'ADMIN_REJECTED';
+     // a quote that was sent before and is being sent again (after an edit / admin rejection) is a new version
+     const isRevision = ['REVISION_REQUESTED', 'ADMIN_REJECTED', 'SENT_TO_CUSTOMER'].includes(quotation.status) || !!quotation.customerSharedAt;
 
      // A resubmitted quote starts the customer's add-on choice afresh: drop the old ticks and
      // re-price without them, so a stale selection never rides along on the revised bill.
@@ -418,7 +446,7 @@ exports.submitQuotation = async (req, res) => {
           await createNotification({
             userId: recipientUserId,
             type: 'general',
-            title: 'Your Painting Quotation is Ready',
+            title: isRevision ? 'Your Painting Quotation was Updated' : 'Your Painting Quotation is Ready',
             message: `Your painting quotation of ₹${quotation.summary?.grandTotal || quotation.calculation?.grandTotal} is ready. Choose add-ons and confirm your final bill.`,
             relatedId: quotation.consultationId,
             relatedType: 'booking',

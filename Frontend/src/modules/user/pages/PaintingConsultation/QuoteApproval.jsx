@@ -7,6 +7,10 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
   const [processing, setProcessing] = useState(false);
   const [picked, setPicked] = useState([]);
   const [preview, setPreview] = useState(null);
+  // when the customer wants the work to start (admin plans the visits from it)
+  const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+  const [startDate, setStartDate] = useState('');
+  const [note, setNote] = useState('');
 
   const quotation = consultation?.quotationId || {};
   const vendor = consultation?.vendorId || {};
@@ -43,12 +47,18 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
   const toggle = (id) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
 
   const handleAction = async (action) => {
+    if (action === 'ACCEPT' && !startDate) {
+      toast.error('Choose when you want the painting work to start');
+      return;
+    }
     try {
       setProcessing(true);
-      await quoteAction(consultation._id, action, action === 'ACCEPT' && chooseAddOns ? { addOnIds: picked } : {});
+      await quoteAction(consultation._id, action, action === 'ACCEPT'
+        ? { ...(chooseAddOns ? { addOnIds: picked } : {}), expectedStartDate: startDate, note: note.trim() }
+        : {});
       toast.success(
         action === 'ACCEPT'
-          ? (chooseAddOns ? 'Final bill confirmed and sent for approval' : 'Quotation accepted')
+          ? (Number(consultation.advancePercent) > 0 ? 'Confirmed! Pay the advance to book your painting.' : (chooseAddOns ? 'Final bill confirmed and sent for approval' : 'Quotation accepted'))
           : 'Quotation declined'
       );
       if (onActionComplete) onActionComplete();
@@ -157,6 +167,33 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
             <span className="font-bold text-dark-text">Painter's note: </span>{quotation.vendorNotes}
           </p>
         )}
+
+        {Number(consultation.advancePercent) > 0 && (
+          <div className="rounded-md border border-brand/30 bg-brand/5 px-3 py-2.5 space-y-1">
+            <Row label={`Advance to pay after you confirm (${consultation.advancePercent}%)`} value={money(Math.round((grandTotal * consultation.advancePercent) / 100))} strong />
+            <Row label="Balance after the work is done" value={money(grandTotal - Math.round((grandTotal * consultation.advancePercent) / 100))} />
+          </div>
+        )}
+
+        <div className="bg-white rounded-md border border-border-color p-3 space-y-2">
+          <p className="text-xs font-bold text-dark-text">When should the work start? <span className="text-red-500">*</span></p>
+          <input
+            type="date"
+            min={todayStr}
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            className="w-full border border-border-color rounded-md px-3 py-2 text-xs font-semibold text-dark-text bg-white focus:outline-none focus:border-brand"
+          />
+          <textarea
+            rows={2}
+            maxLength={500}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Anything we should know? (optional — e.g. work only after 10 AM)"
+            className="w-full border border-border-color rounded-md px-3 py-2 text-xs text-dark-text bg-white focus:outline-none focus:border-brand resize-none"
+          />
+          <p className="text-[10px] text-gray-500">We confirm the exact painting days after {Number(consultation.advancePercent) > 0 ? 'you pay the advance' : 'reviewing your order'}.</p>
+        </div>
 
         <div className="space-y-2 pt-1">
           <button

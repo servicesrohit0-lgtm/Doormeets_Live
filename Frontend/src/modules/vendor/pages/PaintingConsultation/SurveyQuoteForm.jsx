@@ -8,7 +8,8 @@ import {
   updateQuotationDraft,
   submitQuotationToAdmin,
   getPaintingBrands,
-  getTemplateForConsultation
+  getTemplateForConsultation,
+  getOpeningPaints
 } from '../../services/paintingConsultationService';
 
 // The vendor's whole site survey on ONE page, built from the property template admin made
@@ -59,7 +60,10 @@ const DEDUCTIONS = [
   { key: 'cupboards', label: 'Cupboard' }
 ];
 
-const WallRow = ({ wall, onChange, onRemove, canRemove }) => {
+// statuses in which the vendor may still change the quotation (until the customer accepts it)
+const EDITABLE = ['DRAFT', 'ADMIN_REJECTED', 'REVISION_REQUESTED', 'SENT_TO_CUSTOMER'];
+
+const WallRow = ({ wall, onChange, onRemove, canRemove, paints = [], readOnly }) => {
   const [open, setOpen] = useState(false);
   const deducted = sumDeductions(wall);
   const net = wallNet(wall);
@@ -99,21 +103,45 @@ const WallRow = ({ wall, onChange, onRemove, canRemove }) => {
               <div key={key}>
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-[11px] font-bold text-gray-500">{label}s</span>
-                  <button type="button" onClick={() => setDed(key, [...items, { width: 0, height: 0 }])} className="text-[11px] font-bold flex items-center gap-1" style={{ color: RED }}>
+                  <button type="button" disabled={readOnly} onClick={() => setDed(key, [...items, { width: 0, height: 0 }])} className="text-[11px] font-bold flex items-center gap-1 disabled:opacity-30" style={{ color: RED }}>
                     <FiPlus className="w-3 h-3" /> Add {label.toLowerCase()}
                   </button>
                 </div>
-                {items.map((d, i) => (
-                  <div key={i} className="flex items-center gap-2 mb-1">
-                    <Input value={d.width} onChange={(v) => setDed(key, items.map((x, j) => (j === i ? { ...x, width: v } : x)))} placeholder="Width" />
-                    <span className="text-gray-300 text-xs">×</span>
-                    <Input value={d.height} onChange={(v) => setDed(key, items.map((x, j) => (j === i ? { ...x, height: v } : x)))} placeholder="Height" />
-                    <span className="text-[11px] text-gray-400 w-16 text-right shrink-0">−{area(d.width, d.height)}</span>
-                    <button type="button" onClick={() => setDed(key, items.filter((_, j) => j !== i))} className="p-1.5 text-gray-300 hover:text-red-500">
-                      <FiTrash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
+                {items.map((d, i) => {
+                  const paint = paints.find((p) => String(p._id) === String(d.paintId || ''));
+                  const canPaint = key !== 'cupboards' && paints.length > 0;
+                  return (
+                    <div key={i} className="mb-2">
+                      <div className="flex items-center gap-2">
+                        <Input value={d.width} onChange={(v) => setDed(key, items.map((x, j) => (j === i ? { ...x, width: v } : x)))} placeholder="Width" />
+                        <span className="text-gray-300 text-xs">×</span>
+                        <Input value={d.height} onChange={(v) => setDed(key, items.map((x, j) => (j === i ? { ...x, height: v } : x)))} placeholder="Height" />
+                        <span className="text-[11px] text-gray-400 w-16 text-right shrink-0">−{area(d.width, d.height)}</span>
+                        {!readOnly && (
+                          <button type="button" onClick={() => setDed(key, items.filter((_, j) => j !== i))} className="p-1.5 text-gray-300 hover:text-red-500">
+                            <FiTrash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      {canPaint && (
+                        <div className="mt-1.5 flex items-center gap-2">
+                          <select
+                            value={d.paintId || ''}
+                            disabled={readOnly}
+                            onChange={(e) => setDed(key, items.map((x, j) => (j === i ? { ...x, paintId: e.target.value || null } : x)))}
+                            className="flex-1 border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-gray-700 bg-white focus:outline-none focus:border-[#B33A35]"
+                          >
+                            <option value="">No paint on this {label.toLowerCase()}</option>
+                            {paints.map((p) => <option key={p._id} value={p._id}>{p.name} · ₹{p.pricePerSqft}/sq ft</option>)}
+                          </select>
+                          {paint && (
+                            <span className="text-[11px] font-bold text-gray-600 shrink-0">+{money(area(d.width, d.height) * (Number(paint.pricePerSqft) || 0))}</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             );
           })}
@@ -123,7 +151,7 @@ const WallRow = ({ wall, onChange, onRemove, canRemove }) => {
   );
 };
 
-const RoomCard = ({ room, onChange, onRemove }) => {
+const RoomCard = ({ room, onChange, onRemove, paints, readOnly }) => {
   const total = roomArea(room);
   const setWall = (id, next) => onChange({ ...room, walls: room.walls.map((w) => (w._localId === id ? next : w)) });
   const removeWall = (id) => onChange({ ...room, walls: room.walls.filter((w) => w._localId !== id) });
@@ -152,9 +180,9 @@ const RoomCard = ({ room, onChange, onRemove }) => {
 
       <div className="mt-3 space-y-2">
         {room.walls.map((w) => (
-          <WallRow key={w._localId} wall={w} onChange={(next) => setWall(w._localId, next)} onRemove={() => removeWall(w._localId)} canRemove={room.walls.length > 1} />
+          <WallRow key={w._localId} wall={w} paints={paints} readOnly={readOnly} onChange={(next) => setWall(w._localId, next)} onRemove={() => removeWall(w._localId)} canRemove={!readOnly && room.walls.length > 1} />
         ))}
-        <button type="button" onClick={addWall} className="text-xs font-bold flex items-center gap-1 px-1" style={{ color: RED }}>
+        <button type="button" disabled={readOnly} onClick={addWall} className="text-xs font-bold flex items-center gap-1 px-1 disabled:opacity-30" style={{ color: RED }}>
           <FiPlus className="w-3.5 h-3.5" /> Add wall
         </button>
       </div>
@@ -191,6 +219,8 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [extraName, setExtraName] = useState('');
+  const [paints, setPaints] = useState([]); // admin's door / window paints
+  const [quoteStatus, setQuoteStatus] = useState(''); // status of the saved quotation, '' = none yet
   const quoteIdRef = useRef(null);
   const ready = useRef(false);
 
@@ -203,15 +233,22 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
     let cancelled = false;
     (async () => {
       try {
-        const [existing, brandRes] = await Promise.all([getQuotationByConsultationId(consultation._id), getPaintingBrands()]);
+        const [existing, brandRes, paintRes] = await Promise.all([
+          getQuotationByConsultationId(consultation._id),
+          getPaintingBrands(),
+          getOpeningPaints().catch(() => null)
+        ]);
         if (cancelled) return;
+        setPaints(paintRes?.success ? (paintRes.data || []) : []);
         const list = brandRes?.success ? (brandRes.data || []).filter((b) => (b.tiers || []).length > 0) : [];
         setBrands(list);
 
         const q = existing?.success ? existing.data : null;
-        if (q && ['DRAFT', 'ADMIN_REJECTED', 'REVISION_REQUESTED'].includes(q.status)) {
+        if (q && q.status) {
+          // an existing quotation: editable until the customer accepts it, read-only after that
           quoteIdRef.current = q._id;
           setQuote(q);
+          setQuoteStatus(q.status);
           const loaded = (q.rooms || []).map((r) => ({
             ...r,
             _localId: `r_${Math.random()}`,
@@ -247,6 +284,9 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
     return () => { cancelled = true; };
   }, [consultation._id]);
 
+  const readOnly = !!quoteStatus && !EDITABLE.includes(quoteStatus);
+  const alreadySent = quoteStatus === 'SENT_TO_CUSTOMER' || (!!quote?.customerSharedAt && !readOnly);
+
   const chosenBrand = brands.find((b) => String(b._id) === String(brandId));
   const chosenTier = chosenBrand?.tiers.find((t) => String(t._id) === String(tierId));
 
@@ -271,6 +311,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
       if (!res.success) { toast.error(res.message || 'Could not price the quote'); return null; }
       quoteIdRef.current = res.data._id;
       setQuote(res.data);
+      setQuoteStatus(res.data.status);
       setUnpriced(res.unpricedRooms || []);
       return res.data;
     } catch (e) {
@@ -283,7 +324,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
 
   // live price: re-calculated shortly after any change, once there is something measured
   useEffect(() => {
-    if (!ready.current || loading || totalArea <= 0) return undefined;
+    if (!ready.current || loading || totalArea <= 0 || readOnly) return undefined;
     const t = setTimeout(() => { priceNow(); }, 700);
     return () => clearTimeout(t);
   }, [rooms, brandId, tierId, details, totalArea, loading, priceNow]);
@@ -306,7 +347,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
       if (!priced) return;
       const res = await submitQuotationToAdmin(priced._id);
       if (res.success) {
-        toast.success('Quote sent to the customer');
+        toast.success(alreadySent ? 'Updated quote sent to the customer' : 'Quote sent to the customer');
         onComplete?.();
       } else {
         toast.error(res.message || 'Could not submit the quote');
@@ -331,7 +372,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
   const rows = [
     ['Interiors', breakdown.interiors],
     ['Exteriors', breakdown.exteriors],
-    ['Others', breakdown.others],
+    ['Doors, windows & others', breakdown.others],
     ['Delivery', breakdown.delivery]
   ].filter(([, v]) => Number(v) > 0);
 
@@ -351,6 +392,19 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
       </header>
 
       <main className="max-w-2xl mx-auto px-4 pt-4 space-y-4">
+        {readOnly && (
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
+            <p className="font-black text-sm">The customer accepted this quotation</p>
+            <p className="mt-0.5">It can no longer be changed. Your part of this job is complete — admin now assigns the painting work.</p>
+          </div>
+        )}
+        {!readOnly && alreadySent && (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+            <p className="font-black text-sm">Already sent to the customer</p>
+            <p className="mt-0.5">You can still fix it until they accept. While you edit, the customer will not see the quote — tap <b>Update &amp; Resend</b> to send the corrected one.</p>
+          </div>
+        )}
+
         {/* Customer */}
         <section className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-1.5">
           <div className="flex items-center gap-2 text-sm font-black text-gray-900"><FiHome style={{ color: RED }} /> {customerName}{consultation.propertyType ? ` · ${consultation.propertyType}` : ''}</div>
@@ -420,10 +474,10 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
           <h2 className="text-xs font-black text-gray-400 uppercase tracking-wider px-1 mb-2">Rooms to measure</h2>
           <div className="space-y-3">
             {rooms.map((r) => (
-              <RoomCard key={r._localId} room={r} onChange={(next) => updateRoom(r._localId, next)} onRemove={rooms.length > 1 ? () => removeRoom(r._localId) : null} />
+              <RoomCard key={r._localId} room={r} paints={paints} readOnly={readOnly} onChange={(next) => { if (!readOnly) updateRoom(r._localId, next); }} onRemove={!readOnly && rooms.length > 1 ? () => removeRoom(r._localId) : null} />
             ))}
           </div>
-          <div className="mt-3 flex items-center gap-2">
+          <div className={`mt-3 flex items-center gap-2 ${readOnly ? 'hidden' : ''}`}>
             <input
               value={extraName}
               onChange={(e) => setExtraName(e.target.value)}
@@ -484,11 +538,11 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
           <button
             type="button"
             onClick={submit}
-            disabled={submitting || pricing || totalArea <= 0 || !chosenTier}
+            disabled={readOnly || submitting || pricing || totalArea <= 0 || !chosenTier}
             className="ml-auto px-6 py-3 rounded-xl text-white text-sm font-black disabled:opacity-40 flex items-center gap-2"
             style={{ background: RED }}
           >
-            {submitting ? 'Sending…' : 'Submit Quote'}
+            {readOnly ? 'Accepted' : submitting ? 'Sending…' : (alreadySent ? 'Update & Resend' : 'Submit Quote')}
           </button>
         </div>
       </div>

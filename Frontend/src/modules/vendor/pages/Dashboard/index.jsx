@@ -5,6 +5,7 @@ import { FaWallet } from 'react-icons/fa';
 import { motion, AnimatePresence } from 'framer-motion';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
+import PaintingJobsBanner from '../../components/painting/PaintingJobsBanner';
 import BottomNav from '../../components/layout/BottomNav';
 import { vendorDashboardService } from '../../services/dashboardService';
 import { acceptBooking, rejectBooking, assignWorker } from '../../services/bookingService';
@@ -900,6 +901,9 @@ const Dashboard = memo(() => {
           <DashboardSkeleton />
         ) : (
           <>
+            <div className="px-4 pt-3">
+              <PaintingJobsBanner />
+            </div>
             {/* Incomplete Profile Prompt */}
         {(!vendorProfile.service || vendorProfile.service.length === 0) && (
           <div className="px-4 pt-2 -mb-2">

@@ -1,0 +1,143 @@
+const mongoose = require('mongoose');
+
+/**
+ * The painting WORK, after the customer has accepted a quotation.
+ *
+ * The survey vendor's part ends when the customer accepts their quotation. From there the job runs
+ * here:
+ *
+ *   AWAITING_APPROVAL  customer accepted (and gave an expected start date) — admin reviews the quote
+ *   ADVANCE_PENDING    admin set the advance; the customer pays it in the app
+ *   READY_TO_ASSIGN    advance paid (or none needed) — admin assigns a vendor or broadcasts the job
+ *   OFFERED            sent to one vendor (assign) or every vendor of the zone (broadcast); waiting for an accept
+ *   SCHEDULED          a vendor accepted; the visit days are fixed
+ *   IN_PROGRESS        the first day's work report is in
+ *   COMPLETION_PENDING the vendor marked the work complete; the customer gives them the OTP
+ *   COMPLETED          the customer confirmed; the balance is collected
+ *   CANCELLED
+ */
+
+const STATUSES = ['AWAITING_APPROVAL', 'ADVANCE_PENDING', 'READY_TO_ASSIGN', 'OFFERED', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETION_PENDING', 'COMPLETED', 'CANCELLED'];
+
+// What a painter can tick on the "Today's work done" form.
+const WORK_TASKS = [
+  'Surface cleaning & sanding',
+  'Crack filling / repair',
+  'Putty – 1st coat',
+  'Putty – 2nd coat',
+  'Primer coat',
+  'Paint – 1st coat',
+  'Paint – 2nd coat',
+  'Paint – final / touch-up',
+  'Door / window enamel',
+  'Waterproofing',
+  'Masking & covering',
+  'Cleanup'
+];
+
+const paymentSchema = new mongoose.Schema({
+  amount: { type: Number, default: 0, min: 0 },
+  status: { type: String, enum: ['none', 'pending', 'paid'], default: 'none' },
+  method: { type: String, enum: ['', 'online', 'cash', 'offline'], default: '' },
+  razorpayOrderId: { type: String, default: null },
+  razorpayPaymentId: { type: String, default: null },
+  paidAt: { type: Date, default: null },
+  note: { type: String, default: '' },
+  markedBy: { type: String, default: '' } // who recorded an offline / cash payment
+}, { _id: false });
+
+const painterSchema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true, maxlength: 80 },
+  phone: { type: String, required: true, trim: true },
+  aadhaarNumber: { type: String, required: true, trim: true }, // 12 digits; never sent to the customer
+  aadhaarPhoto: { type: String, default: '' },
+  addedAt: { type: Date, default: Date.now }
+});
+
+const workAreaSchema = new mongoose.Schema({
+  room: { type: String, default: '' },
+  wall: { type: String, default: '' } // '' = the whole room; 'Ceiling' for the ceiling
+}, { _id: false });
+
+const visitSchema = new mongoose.Schema({
+  date: { type: Date, required: true }, // the day (00:00 IST)
+  dayKey: { type: String, required: true }, // YYYY-MM-DD (IST)
+  status: { type: String, enum: ['scheduled', 'done'], default: 'scheduled' },
+  report: {
+    tasks: [{ type: String }],
+    areas: [workAreaSchema],
+    progressPercent: { type: Number, default: 0, min: 0, max: 100 }, // overall job progress after this day
+    paintersPresent: { type: Number, default: 0, min: 0 },
+    note: { type: String, default: '', maxlength: 1000 },
+    photos: [{ type: String }],
+    submittedAt: { type: Date, default: null }
+  }
+});
+
+const timelineSchema = new mongoose.Schema({
+  at: { type: Date, default: Date.now },
+  byType: { type: String, enum: ['ADMIN', 'VENDOR', 'USER', 'SYSTEM'], default: 'SYSTEM' },
+  byName: { type: String, default: '' },
+  action: { type: String, required: true },
+  note: { type: String, default: '' }
+}, { _id: false });
+
+const paintingJobSchema = new mongoose.Schema({
+  consultationId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaintingConsultation', required: true, unique: true },
+  quotationId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaintingQuotation', required: true },
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', default: null, index: true },
+  surveyVendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', default: null },
+  jobNumber: { type: String, unique: true },
+
+  propertyType: { type: String, default: '' },
+  address: { type: Object, default: {} },
+  customerName: { type: String, default: '' },
+  customerPhone: { type: String, default: '' },
+
+  totalAmount: { type: Number, default: 0 },
+  expectedStartDate: { type: Date, default: null }, // what the customer asked for
+  customerNote: { type: String, default: '' },
+
+  status: { type: String, enum: STATUSES, default: 'AWAITING_APPROVAL', index: true },
+
+  advance: { type: paymentSchema, default: () => ({}) },
+  balance: { type: paymentSchema, default: () => ({}) },
+
+  // who does the work
+  assignMode: { type: String, enum: ['', 'assign', 'broadcast'], default: '' },
+  offeredVendorIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Vendor' }], // assign: the one; broadcast: the zone's vendors
+  declinedVendorIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Vendor' }],
+  vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', default: null, index: true },
+  offeredAt: { type: Date, default: null },
+  acceptedAt: { type: Date, default: null },
+
+  // the plan admin set
+  startDate: { type: Date, default: null },
+  paintersPlanned: { type: Number, default: 0, min: 0 },
+  visits: [visitSchema],
+
+  painters: [painterSchema],
+
+  completion: {
+    otp: { type: String, default: null },
+    otpExpiresAt: { type: Date, default: null },
+    requestedAt: { type: Date, default: null },
+    completedAt: { type: Date, default: null }
+  },
+
+  timeline: [timelineSchema]
+}, { timestamps: true });
+
+paintingJobSchema.pre('validate', function setNumber(next) {
+  if (!this.jobNumber) {
+    const d = new Date();
+    const stamp = `${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    this.jobNumber = `PJ-${stamp}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+  }
+  next();
+});
+
+module.exports = mongoose.model('PaintingJob', paintingJobSchema);
+module.exports.STATUSES = STATUSES;
+module.exports.WORK_TASKS = WORK_TASKS;

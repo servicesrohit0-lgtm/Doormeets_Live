@@ -1273,7 +1273,7 @@ exports.updateRateCard = async (req, res) => {
   try {
     const PaintingRateCard = require('../../models/PaintingRateCard');
     const card = await PaintingRateCard.getCard();
-    const { gstPercentage, deliveryCharge, waterproofing, addOns } = req.body || {};
+    const { gstPercentage, deliveryCharge, waterproofing, addOns, openingPaints, advancePercent } = req.body || {};
 
     const num = (v, label) => {
       const n = Number(v);
@@ -1283,6 +1283,11 @@ exports.updateRateCard = async (req, res) => {
 
     if (gstPercentage !== undefined) card.gstPercentage = num(gstPercentage, 'GST');
     if (deliveryCharge !== undefined) card.deliveryCharge = num(deliveryCharge, 'Delivery charge');
+    if (advancePercent !== undefined) {
+      const pct = num(advancePercent, 'Advance %');
+      if (pct > 100) throw new Error('Advance % must be 0 or more (and at most 100).');
+      card.advancePercent = pct;
+    }
     if (Array.isArray(waterproofing)) {
       for (const w of waterproofing) {
         const row = card.waterproofing.find((x) => x.type === w.type);
@@ -1300,6 +1305,17 @@ exports.updateRateCard = async (req, res) => {
           isActive: a.isActive !== false
         }));
       card.addOns = cleaned;
+    }
+    if (Array.isArray(openingPaints)) {
+      card.openingPaints = openingPaints
+        .filter((a) => String(a?.name || '').trim())
+        .map((a) => ({
+          ...(a._id ? { _id: a._id } : {}),
+          name: String(a.name).trim(),
+          description: String(a.description || '').trim(),
+          pricePerSqft: num(a.pricePerSqft, `${String(a.name).trim()} price`),
+          isActive: a.isActive !== false
+        }));
     }
     await card.save();
     res.status(200).json({ success: true, message: 'Rates saved', data: card });

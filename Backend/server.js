@@ -296,6 +296,7 @@ app.use('/api/users', require('./routes/user-routes/cart.routes'));
 app.use('/api/users/fcm-tokens', require('./routes/user-routes/fcmToken.routes'));
 app.use('/api/users', require('./routes/user-routes/sos.routes'));
 app.use('/api/users/painting-consultations', require('./routes/user-routes/painting-consultation.routes'));
+app.use('/api/users/painting-jobs', require('./routes/user-routes/painting-job.routes'));
 app.use('/api/user/support', require('./routes/user-routes/support.routes'));
 
 
@@ -331,6 +332,7 @@ app.use('/api/vendors/category-requests', checkSubscription, require('./routes/v
 app.use('/api/vendors/products', checkSubscription, require('./routes/vendor-routes/product.routes'));
 app.use('/api/vendors/support', checkSubscription, require('./routes/vendor-routes/support.routes'));
 app.use('/api/vendors/painting-consultations', checkSubscription, require('./routes/vendor-routes/painting-consultation.routes'));
+app.use('/api/vendor/painting-jobs', checkSubscription, require('./routes/vendor-routes/painting-job.routes'));
 app.use('/api/vendor/painting', checkSubscription, require('./routes/vendor-routes/painting-quotation.routes'));
 
 // Worker routes

@@ -14,6 +14,7 @@ import EstimateTab from "./PaintingCatalog/EstimateTab";
 import BrandRatesPage from "./PaintingCatalog/BrandRatesPage";
 import PaintingConsultationFeeTab from "./PaintingCatalog/PaintingConsultationFeeTab";
 import PaintingQuotationsPage from "./PaintingCatalog/PaintingQuotationsPage";
+import PaintingJobsPage from "./PaintingCatalog/PaintingJobsPage";
 
 const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) => {
   const { code } = useParams();
@@ -153,7 +154,8 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
       { id: "estimate", label: "Estimate", icon: FiLayers },
       { id: "rates", label: "Quote Rates", icon: FaRupeeSign },
       { id: "fee", label: "Consultation Fee", icon: FiClock },
-      { id: "quotations", label: "Quotations", icon: FiFileText }
+      { id: "quotations", label: "Quotations", icon: FiFileText },
+      { id: "jobs", label: "Painting Jobs", icon: FiPackage }
     ]
     : [
       { id: "categories", label: "Categories", icon: FiGrid },
@@ -274,6 +276,7 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
         {isPainting && activeTab === "rates" && <BrandRatesPage />}
         {isPainting && activeTab === "fee" && <PaintingConsultationFeeTab templateId={template._id} />}
         {isPainting && activeTab === "quotations" && <PaintingQuotationsPage />}
+        {isPainting && activeTab === "jobs" && <PaintingJobsPage />}
         {activeTab === "layout" && template.code === "SERVICE_PAGE" && (
           <div className="bg-white rounded-2xl border border-gray-150 shadow-sm p-6 space-y-6">
             <div className="flex items-center justify-between border-b border-gray-100 pb-4">

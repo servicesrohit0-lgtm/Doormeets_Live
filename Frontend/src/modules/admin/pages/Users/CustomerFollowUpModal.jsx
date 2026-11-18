@@ -127,8 +127,8 @@ const CustomerFollowUpModal = ({ person, zoneNames = [], labels, callStartedAt =
         {/* header */}
         <div className="flex flex-wrap items-start justify-between gap-3 px-6 py-4 border-b border-gray-100">
           <div>
-            <p className="text-[11px] font-extrabold tracking-wider text-blue-700 uppercase">DoorMeets CRM · Customer Relationship</p>
-            <h3 className="text-2xl font-extrabold text-gray-900 leading-tight">Customer Follow-up</h3>
+            <p className="text-[11px] font-extrabold tracking-wider text-blue-700 uppercase">DoorMeets CRM · User Relationship</p>
+            <h3 className="text-2xl font-extrabold text-gray-900 leading-tight">User Follow-up</h3>
             <p className="text-xs text-gray-500">Update the conversation, service interest and next action.</p>
           </div>
           <div className="flex items-center gap-2">
@@ -155,7 +155,7 @@ const CustomerFollowUpModal = ({ person, zoneNames = [], labels, callStartedAt =
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-lg font-extrabold text-gray-900">{person.name || '—'}</span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[11px] font-bold">Customer ID: {customerId}</span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[11px] font-bold">User ID: {customerId}</span>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-600">
                   <span className="inline-flex items-center gap-1.5"><FiPhone className="w-3.5 h-3.5" />{phoneShown}</span>
@@ -189,8 +189,8 @@ const CustomerFollowUpModal = ({ person, zoneNames = [], labels, callStartedAt =
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <section className={SECTION}>
               <div className="flex items-center justify-between gap-2">
-                <p className={HEAD}><FiStar className="w-3.5 h-3.5" />Customer Service Interest</p>
-                <span className="text-[11px] text-gray-400">Select all services customer discussed</span>
+                <p className={HEAD}><FiStar className="w-3.5 h-3.5" />User Service Interest</p>
+                <span className="text-[11px] text-gray-400">Select all services the user discussed</span>
               </div>
               {loadingServices ? (
                 <p className="text-sm text-gray-400 py-4 inline-flex items-center gap-2"><FiLoader className="w-4 h-4 animate-spin" />Loading services…</p>
@@ -220,7 +220,7 @@ const CustomerFollowUpModal = ({ person, zoneNames = [], labels, callStartedAt =
               <section className={SECTION}>
                 <p className={HEAD}><FiMessageSquare className="w-3.5 h-3.5" />Current Call Discussion <span className="text-red-500">*</span></p>
                 <textarea rows={3} maxLength={500} value={form.note} onChange={set('note')}
-                  placeholder="What did the customer say? Capture requirements, questions, price discussion…" className={`${FIELD} mt-2 resize-y`} />
+                  placeholder="What did the user say? Capture requirements, questions, price discussion…" className={`${FIELD} mt-2 resize-y`} />
                 <p className="text-right text-[11px] text-gray-400">{form.note.length} / 500</p>
               </section>
               <section className={SECTION}>

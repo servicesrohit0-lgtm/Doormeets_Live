@@ -54,6 +54,21 @@ const deriveInputs = async (body, settingsSnapshot, propertyType = '') => {
 // The vendor may change and resend the quotation until the customer accepts it.
 const EDITABLE = ['DRAFT', 'ADMIN_REJECTED', 'REVISION_REQUESTED', 'SENT_TO_CUSTOMER'];
 
+// GET /api/vendor/painting/colors?brandId= — the colours admin added for a brand (image / swatch, code, extra ₹/sq ft)
+exports.getColors = async (req, res) => {
+  try {
+    const PaintColor = require('../../models/PaintColor');
+    const q = { isDeleted: false, status: true };
+    if (req.query.brandId) q.brandId = req.query.brandId;
+    const colors = await PaintColor.find(q).sort({ displayOrder: 1, name: 1 }).select('brandId name code hex image ratePerSqft').lean();
+    const card = await PaintingRateCard.getCard();
+    res.json({ success: true, data: colors, putty: { single: card.puttySingleRate || 0, double: card.puttyDoubleRate || 0 } });
+  } catch (error) {
+    console.error('Error fetching paint colours for vendor:', error);
+    res.status(500).json({ success: false, message: 'Failed to load colours' });
+  }
+};
+
 // GET /api/vendor/painting/opening-paints — the paints a door / window can be given
 exports.getOpeningPaints = async (req, res) => {
   try {

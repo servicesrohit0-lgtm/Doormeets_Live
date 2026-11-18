@@ -78,6 +78,18 @@ const wallSchema = new mongoose.Schema({
   // NONE = repaint only, PUTTY = fresh-paint prep, PRIMER = repaint with a primer coat first.
   repairType: { type: String, enum: ['NONE', 'PUTTY', 'PRIMER'], default: 'NONE' },
   paintingRequired: { type: Boolean, default: true },
+  // ── Finish chosen in step 2 (putty hath, paint hath, colour) — priced server-side ──────────
+  puttyCoats: { type: Number, enum: [0, 1, 2], default: 0 },   // 0 = no putty, 1 = single, 2 = double hath
+  paintCoats: { type: Number, enum: [1, 2], default: 2 },
+  colorId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaintColor', default: null },
+  colorName: { type: String, default: '' },
+  colorCode: { type: String, default: '' },
+  colorHex: { type: String, default: '' },
+  colorImage: { type: String, default: '' },
+  colorRate: { type: Number, default: 0 },
+  colorCost: { type: Number, default: 0 },
+  puttyRate: { type: Number, default: 0 },
+  puttyCost: { type: Number, default: 0 },
   deductions: {
     doors: [deductionItemSchema],
     windows: [deductionItemSchema],
@@ -113,6 +125,18 @@ const roomQuoteSchema = new mongoose.Schema({
     shade: { type: String, enum: ['LIGHT', 'DARK'], default: 'LIGHT' },
     repairType: { type: String, enum: ['NONE', 'PUTTY', 'PRIMER'], default: 'NONE' },
     paintingRequired: { type: Boolean, default: true },
+    // ── Finish chosen in step 2 (putty hath, paint hath, colour), priced server-side ──
+    puttyCoats: { type: Number, enum: [0, 1, 2], default: 0 }, // 0 = no putty, 1 = single, 2 = double hath
+    paintCoats: { type: Number, enum: [1, 2], default: 2 },
+    colorId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaintColor', default: null },
+    colorName: { type: String, default: '' },
+    colorCode: { type: String, default: '' },
+    colorHex: { type: String, default: '' },
+    colorImage: { type: String, default: '' },
+    colorRate: { type: Number, default: 0 },
+    colorCost: { type: Number, default: 0 },
+    puttyRate: { type: Number, default: 0 },
+    puttyCost: { type: Number, default: 0 },
     area: { type: Number, default: 0 },
     paintCost: { type: Number, default: 0 },
     labourCost: { type: Number, default: 0 }

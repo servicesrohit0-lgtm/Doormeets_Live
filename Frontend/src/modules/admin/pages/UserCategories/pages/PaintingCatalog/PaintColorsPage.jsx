@@ -1,0 +1,213 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { toast } from 'react-hot-toast';
+import { FiPlus, FiEdit2, FiTrash2, FiX, FiSearch, FiUpload, FiImage, FiSave } from 'react-icons/fi';
+import * as paintingService from '../../../../services/paintingService';
+import uploadToCloudinary from '../../../../../../utils/cloudinaryUpload';
+
+/**
+ * Catalog > Painting > Colours. The shades a vendor can pick for a wall or ceiling, per brand:
+ * name, colour code, a swatch colour and / or a photo, and an extra ₹ per sq ft for special shades
+ * (0 for ordinary ones — it is added to the quotation as its own line).
+ */
+
+const inr = (n) => `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const empty = (brandId = '') => ({ _id: null, brandId, name: '', code: '', hex: '', image: '', ratePerSqft: '', status: true });
+const swatchStyle = (c) => (c.image ? { backgroundImage: `url(${c.image})`, backgroundSize: 'cover', backgroundPosition: 'center' } : { background: c.hex || '#e5e7eb' });
+
+const ColorForm = ({ form, brands, onClose, onSaved }) => {
+  const [f, setF] = useState(form);
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+
+  const upload = async (file) => {
+    if (!file) return;
+    try {
+      setUploading(true);
+      const url = await uploadToCloudinary(file, 'painting_colors');
+      setF((x) => ({ ...x, image: url }));
+    } catch {
+      toast.error('Could not upload the image');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const save = async (e) => {
+    e.preventDefault();
+    if (!f.brandId) return toast.error('Pick the brand');
+    if (!f.name.trim()) return toast.error('Enter the colour name');
+    if (!f.code.trim()) return toast.error('Enter the colour code');
+    const payload = { brandId: f.brandId, name: f.name.trim(), code: f.code.trim(), hex: f.hex.trim(), image: f.image, ratePerSqft: f.ratePerSqft === '' ? 0 : Number(f.ratePerSqft), status: f.status };
+    try {
+      setSaving(true);
+      const res = f._id ? await paintingService.updatePaintColor(f._id, payload) : await paintingService.createPaintColor(payload);
+      if (res.success) { toast.success(res.message || 'Saved'); onSaved(); }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not save');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const FIELD = 'w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-blue-500';
+  const LABEL = 'block text-[11px] font-bold text-gray-500 mb-1';
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }}>
+      <form onSubmit={save} className="bg-white rounded-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-bold text-gray-900">{f._id ? 'Edit colour' : 'Add colour'}</h3>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400"><FiX /></button>
+        </div>
+
+        <label className="block"><span className={LABEL}>Brand *</span>
+          <select className={FIELD} value={f.brandId} onChange={set('brandId')}>
+            <option value="">Pick a brand</option>
+            {brands.map((b) => <option key={b._id} value={b._id}>{b.name}</option>)}
+          </select>
+        </label>
+
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block"><span className={LABEL}>Colour name *</span><input className={FIELD} value={f.name} onChange={set('name')} placeholder="Desert Sand" maxLength={80} /></label>
+          <label className="block"><span className={LABEL}>Colour code *</span><input className={FIELD} value={f.code} onChange={set('code')} placeholder="L123 or #D7C4B0" maxLength={40} /></label>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <span className={LABEL}>Swatch colour</span>
+            <div className="flex items-center gap-2">
+              <input type="color" value={/^#[0-9a-f]{6}$/i.test(f.hex) ? f.hex : '#cccccc'} onChange={(e) => setF((x) => ({ ...x, hex: e.target.value }))} className="w-11 h-11 rounded-lg border border-gray-200 p-1 bg-white cursor-pointer" />
+              <input className={FIELD} value={f.hex} onChange={set('hex')} placeholder="#D7C4B0" maxLength={9} />
+            </div>
+          </div>
+          <label className="block"><span className={LABEL}>Extra ₹ per sq ft</span>
+            <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">₹</span>
+              <input type="number" min="0" step="0.5" className={`${FIELD} pl-7`} value={f.ratePerSqft} onChange={set('ratePerSqft')} placeholder="0" /></div>
+            <span className="block text-[10px] text-gray-400 mt-1">0 for an ordinary shade</span>
+          </label>
+        </div>
+
+        <div>
+          <span className={LABEL}>Colour image (optional)</span>
+          <label className="flex items-center gap-3 border-2 border-dashed border-gray-200 rounded-xl p-3 cursor-pointer hover:border-blue-400">
+            <span className="w-16 h-16 rounded-lg border border-gray-200 flex items-center justify-center text-gray-300 shrink-0" style={swatchStyle(f)}>{!f.image && !f.hex && <FiImage />}</span>
+            <span className="text-sm font-semibold text-gray-600 flex items-center gap-1.5"><FiUpload /> {uploading ? 'Uploading…' : f.image ? 'Change image' : 'Upload image'}</span>
+            <input type="file" accept="image/*" className="hidden" onChange={(e) => upload(e.target.files?.[0])} />
+          </label>
+          {f.image && <button type="button" onClick={() => setF((x) => ({ ...x, image: '' }))} className="mt-1.5 text-[11px] font-bold text-red-500">Remove image</button>}
+        </div>
+
+        <label className="flex items-center gap-2 text-sm font-semibold text-gray-700 cursor-pointer">
+          <input type="checkbox" className="w-4 h-4 accent-blue-600" checked={f.status} onChange={(e) => setF((x) => ({ ...x, status: e.target.checked }))} /> Show to vendors
+        </label>
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-600">Cancel</button>
+          <button type="submit" disabled={saving || uploading} className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold disabled:opacity-60"><FiSave /> {saving ? 'Saving…' : 'Save colour'}</button>
+        </div>
+      </form>
+    </div>
+  );
+};
+
+const PaintColorsPage = () => {
+  const [brands, setBrands] = useState([]);
+  const [colors, setColors] = useState([]);
+  const [brandId, setBrandId] = useState('');
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [form, setForm] = useState(null);
+
+  useEffect(() => {
+    paintingService.getBrands({ limit: 200 }).then((r) => setBrands(r.data || r.brands || [])).catch(() => {});
+  }, []);
+
+  const load = useCallback(async () => {
+    try {
+      setLoading(true);
+      const res = await paintingService.getPaintColors({ brandId: brandId || undefined, search: search.trim() || undefined });
+      if (res.success) setColors(res.data || []);
+    } catch (e) {
+      toast.error(e?.response?.data?.message || 'Could not load colours');
+    } finally {
+      setLoading(false);
+    }
+  }, [brandId, search]);
+  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
+
+  const remove = async (c) => {
+    if (!window.confirm(`Remove "${c.name}"? Quotations that already used it keep it.`)) return;
+    try { const r = await paintingService.deletePaintColor(c._id); if (r.success) { toast.success(r.message); load(); } }
+    catch (e) { toast.error(e?.response?.data?.message || 'Could not remove'); }
+  };
+  const toggle = async (c) => {
+    try { await paintingService.updatePaintColor(c._id, { status: !c.status }); load(); }
+    catch (e) { toast.error(e?.response?.data?.message || 'Could not update'); }
+  };
+
+  const grouped = useMemo(() => {
+    const m = new Map();
+    colors.forEach((c) => { const k = c.brandId?._id || 'x'; if (!m.has(k)) m.set(k, { name: c.brandId?.name || 'Brand', items: [] }); m.get(k).items.push(c); });
+    return [...m.values()];
+  }, [colors]);
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-base font-bold text-gray-900">Paint colours</h3>
+            <p className="text-xs text-gray-400 mt-0.5">The shades a vendor can pick for each wall, per brand. The extra rate (if any) is added to the quotation.</p>
+          </div>
+          <button type="button" onClick={() => setForm(empty(brandId))} className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold"><FiPlus /> Add colour</button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 mt-4">
+          <select value={brandId} onChange={(e) => setBrandId(e.target.value)} className="border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold text-gray-700 outline-none focus:border-blue-500">
+            <option value="">All brands</option>
+            {brands.map((b) => <option key={b._id} value={b._id}>{b.name}</option>)}
+          </select>
+          <div className="relative">
+            <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or code" className="pl-9 pr-3 py-2 w-56 border border-gray-200 rounded-lg text-sm outline-none focus:border-blue-500" />
+          </div>
+          <span className="text-xs text-gray-400">{colors.length} colour{colors.length === 1 ? '' : 's'}</span>
+        </div>
+      </div>
+
+      {!loading && colors.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-gray-100 p-14 text-center">
+          <FiImage className="w-8 h-8 mx-auto text-gray-300" />
+          <p className="mt-2 text-sm font-semibold text-gray-500">No colours yet.</p>
+          <p className="text-xs text-gray-400">Click "Add colour" — name, code and a swatch or photo.</p>
+        </div>
+      ) : grouped.map((g) => (
+        <div key={g.name} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+          <p className="text-sm font-bold text-gray-900 mb-3">{g.name} <span className="text-xs font-medium text-gray-400">· {g.items.length}</span></p>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+            {g.items.map((c) => (
+              <div key={c._id} className={`rounded-xl border overflow-hidden ${c.status ? 'border-gray-200' : 'border-gray-100 opacity-60'}`}>
+                <div className="h-20" style={swatchStyle(c)} />
+                <div className="p-3">
+                  <p className="text-sm font-bold text-gray-900 truncate">{c.name}</p>
+                  <p className="text-[11px] font-mono text-gray-500 truncate">{c.code}</p>
+                  <p className="text-[11px] mt-1 font-semibold text-gray-700">{Number(c.ratePerSqft) > 0 ? `+${inr(c.ratePerSqft)}/sq ft` : 'No extra charge'}</p>
+                  <div className="flex items-center justify-between mt-2">
+                    <button type="button" onClick={() => toggle(c)} className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${c.status ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>{c.status ? 'Shown' : 'Hidden'}</button>
+                    <span className="flex items-center gap-1">
+                      <button type="button" onClick={() => setForm({ ...empty(), ...c, brandId: c.brandId?._id || c.brandId, ratePerSqft: c.ratePerSqft ?? '' })} className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-50 hover:text-blue-600"><FiEdit2 className="w-3.5 h-3.5" /></button>
+                      <button type="button" onClick={() => remove(c)} className="p-1.5 rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-500"><FiTrash2 className="w-3.5 h-3.5" /></button>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+
+      {form && <ColorForm form={form} brands={brands} onClose={() => setForm(null)} onSaved={() => { setForm(null); load(); }} />}
+    </div>
+  );
+};
+
+export default PaintColorsPage;

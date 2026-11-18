@@ -41,7 +41,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
 
   // Simple quote: Interiors / Exteriors / Others / Delivery. Older quotes: material / labour / extra charges.
   const lines = breakdown
-    ? [['Interiors', breakdown.interiors], ['Exteriors', breakdown.exteriors], ['Waterproofing & others', breakdown.others], ['Delivery', breakdown.delivery]]
+    ? [['Interiors', breakdown.interiors], ['Exteriors', breakdown.exteriors], ['Putty, colours, doors/windows & others', breakdown.others], ['Delivery', breakdown.delivery]]
     : [['Paint & materials', summary.materialCost], ['Labour', summary.labourCost], ['Other charges', (Number(summary.additionalCharges) || 0) - addOnTotal]];
 
   const toggle = (id) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
@@ -141,6 +141,21 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-dark-text truncate">{r.name}</p>
                     <p className="text-[11px] text-gray-500">{r.pricing.area} sq ft · {r.pricing.tierName} · ₹{r.pricing.ratePerSqft}/sq ft</p>
+                    {(() => {
+                      const finishes = [...(r.walls || []).map((w) => ({ n: w.name, ...w })), ...(r.ceiling?.included ? [{ n: 'Ceiling', ...r.ceiling }] : [])]
+                        .filter((w) => w.paintingRequired !== false && ((w.netArea || w.area) > 0) && (w.colorName || w.puttyCoats));
+                      if (!finishes.length) return null;
+                      return (
+                        <ul className="mt-1.5 space-y-1">
+                          {finishes.map((w, i) => (
+                            <li key={i} className="flex items-center gap-1.5 text-[11px] text-gray-600">
+                              <span className="w-3.5 h-3.5 rounded-sm border border-black/10 shrink-0" style={w.colorImage ? { backgroundImage: `url(${w.colorImage})`, backgroundSize: 'cover' } : { background: w.colorHex || '#e5e7eb' }} />
+                              <span className="truncate">{w.n}: {[w.colorName, w.puttyCoats ? `putty ${w.puttyCoats === 1 ? 'single' : 'double'} hath` : ''].filter(Boolean).join(' · ')}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      );
+                    })()}
                   </div>
                   <span className="text-xs font-bold text-dark-text shrink-0">{money(r.pricing.cost)}</span>
                 </div>

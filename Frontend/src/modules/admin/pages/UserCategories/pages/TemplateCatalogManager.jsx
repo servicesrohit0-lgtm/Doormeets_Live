@@ -15,6 +15,7 @@ import BrandRatesPage from "./PaintingCatalog/BrandRatesPage";
 import PaintingConsultationFeeTab from "./PaintingCatalog/PaintingConsultationFeeTab";
 import PaintingQuotationsPage from "./PaintingCatalog/PaintingQuotationsPage";
 import PaintingJobsPage from "./PaintingCatalog/PaintingJobsPage";
+import PaintColorsPage from "./PaintingCatalog/PaintColorsPage";
 
 const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) => {
   const { code } = useParams();
@@ -153,6 +154,7 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
       { id: "services", label: "Services", icon: FiSliders },
       { id: "estimate", label: "Estimate", icon: FiLayers },
       { id: "rates", label: "Quote Rates", icon: FaRupeeSign },
+      { id: "colors", label: "Colours", icon: FiFeather },
       { id: "fee", label: "Consultation Fee", icon: FiClock },
       { id: "quotations", label: "Quotations", icon: FiFileText },
       { id: "jobs", label: "Painting Jobs", icon: FiPackage }
@@ -274,6 +276,7 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
         )}
         {isPainting && activeTab === "estimate" && <EstimateTab templateId={template._id} />}
         {isPainting && activeTab === "rates" && <BrandRatesPage />}
+        {isPainting && activeTab === "colors" && <PaintColorsPage />}
         {isPainting && activeTab === "fee" && <PaintingConsultationFeeTab templateId={template._id} />}
         {isPainting && activeTab === "quotations" && <PaintingQuotationsPage />}
         {isPainting && activeTab === "jobs" && <PaintingJobsPage />}

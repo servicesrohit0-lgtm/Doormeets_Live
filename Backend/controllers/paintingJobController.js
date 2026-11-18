@@ -68,10 +68,17 @@ const workTasksOf = (quotation) => {
   const has = (re) => addOnNames.some((n) => re.test(n));
 
   add('Surface preparation');
-  if (walls.some((w) => w.repairType === 'PUTTY') || ceilings.some((c) => c.repairType === 'PUTTY') || has(/putty/i)) { add('Putty – 1st coat'); add('Putty – 2nd coat'); }
+  const puttyCoats = Math.max(0, ...walls.map((w) => Number(w.puttyCoats) || 0), ...ceilings.map((c) => Number(c.puttyCoats) || 0));
+  if (puttyCoats >= 1) add('Putty – 1st coat');
+  if (puttyCoats >= 2) add('Putty – 2nd coat');
+  if (!puttyCoats && (walls.some((w) => w.repairType === 'PUTTY') || ceilings.some((c) => c.repairType === 'PUTTY') || has(/putty/i))) { add('Putty – 1st coat'); add('Putty – 2nd coat'); }
   if (walls.some((w) => w.repairType === 'PRIMER') || ceilings.some((c) => c.repairType === 'PRIMER') || has(/primer/i)) add('Primer coat');
   addOnNames.filter((n) => !/putty|primer/i.test(n)).forEach(add);
-  if (rooms.some((r) => r.pricing?.brandName || r.sqft > 0)) { add('Paint – 1st coat'); add('Paint – 2nd coat'); add('Paint – final / touch-up'); }
+  if (rooms.some((r) => r.pricing?.brandName || r.sqft > 0)) {
+    add('Paint – 1st coat');
+    if (walls.some((w) => Number(w.paintCoats) !== 1) || ceilings.some((c) => Number(c.paintCoats) !== 1) || !walls.length) add('Paint – 2nd coat');
+    add('Paint – final / touch-up');
+  }
   walls.flatMap((w) => w.waterproofing || []).forEach((wp) => add(WP_LABEL[wp.type] || wp.type));
   walls.flatMap((w) => ['doors', 'windows'].flatMap((k) => w.deductions?.[k] || [])).filter((d) => d.paintName)
     .forEach((d) => add(`${d.paintName} – doors & windows`));

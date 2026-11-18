@@ -197,3 +197,11 @@ export const dispatchPaintingJob = async (id, payload) => (await api.post(`/admi
 export const withdrawPaintingJob = async (id) => (await api.post(`/admin/painting/jobs/${id}/withdraw`)).data;
 export const reschedulePaintingJob = async (id, payload) => (await api.put(`/admin/painting/jobs/${id}/schedule`, payload)).data;
 export const getPaintingJobForBooking = async (bookingId) => (await api.get(`/admin/painting/jobs/for-booking/${bookingId}`)).data;
+
+// ==========================================
+// PAINT COLOURS (per brand: name, code, swatch / image, extra ₹/sq ft)
+// ==========================================
+export const getPaintColors = async (params = {}) => (await api.get('/admin/painting/colors', { params })).data;
+export const createPaintColor = async (data) => (await api.post('/admin/painting/colors', data)).data;
+export const updatePaintColor = async (id, data) => (await api.put(`/admin/painting/colors/${id}`, data)).data;
+export const deletePaintColor = async (id) => (await api.delete(`/admin/painting/colors/${id}`)).data;

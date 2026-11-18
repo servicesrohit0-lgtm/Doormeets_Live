@@ -125,3 +125,9 @@ export const verifyCompletionOtp = async (id, { otp, photoFiles }) => {
   });
   return response.data;
 };
+
+// Colours admin added for a brand (swatch / image, code, extra ₹/sq ft) + the putty rates, for step 2.
+export const getPaintColors = async (brandId) => {
+  const response = await api.get('/vendor/painting/colors', { params: brandId ? { brandId } : {} });
+  return response.data;
+};

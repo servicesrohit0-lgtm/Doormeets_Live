@@ -61,6 +61,11 @@ router.route('/painting/rate-card')
   .get(getRateCard)
   .put(updateRateCard);
 
+// Paint colours (per brand): name, code, swatch / image, extra ₹/sq ft
+const paintColors = require('../../controllers/adminControllers/paintingColorController');
+router.route('/painting/colors').get(paintColors.getColors).post(paintColors.createColor);
+router.route('/painting/colors/:id').put(paintColors.updateColor).delete(paintColors.deleteColor);
+
 // Paint Brands
 router.route('/painting/brands')
   .get(getBrands)

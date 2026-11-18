@@ -13,6 +13,9 @@ const rateCardSchema = new mongoose.Schema({
   key: { type: String, default: 'default', unique: true },
   gstPercentage: { type: Number, default: 18, min: 0 },
   deliveryCharge: { type: Number, default: 0, min: 0 },
+  // Putty put on a wall (priced per sq ft of the wall's painted area): one hath or two.
+  puttySingleRate: { type: Number, default: 0, min: 0 },
+  puttyDoubleRate: { type: Number, default: 0, min: 0 },
   // Advance the customer pays as soon as they confirm a quotation (% of its total). 0 = admin sets it per job.
   advancePercent: { type: Number, default: 0, min: 0, max: 100 },
   // The vendor's profit on a painting job: % of the job total (GST-inclusive) that is the vendor's

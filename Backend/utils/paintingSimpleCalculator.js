@@ -1,4 +1,5 @@
 const PaintBrand = require('../models/PaintBrand');
+const PaintColor = require('../models/PaintColor');
 const { computeWallArea } = require('./paintingRoomCalculator');
 
 /**
@@ -41,6 +42,45 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}) => {
   const openingPaint = new Map((rateCard?.openingPaints || []).filter((p) => p.isActive !== false).map((p) => [String(p._id), p]));
   const openingBuckets = new Map(); // paint id -> { name, rate, area, cost, doors, windows }
   let openingTotal = 0;
+
+  // Step-2 finish of each wall / ceiling: putty hath (priced per sq ft by the rate card) and the colour
+  // (admin's list, per brand; its own extra ₹/sq ft). A colour that is not of the room's brand is dropped.
+  const colorIds = [...new Set((roomsInput || []).flatMap((r) => [...(r.walls || []), r.ceiling || {}]).map((x) => x.colorId).filter(Boolean).map(String))];
+  const colors = colorIds.length ? await PaintColor.find({ _id: { $in: colorIds }, isDeleted: false }).lean() : [];
+  const colorMap = new Map(colors.map((c) => [String(c._id), c]));
+  const puttyRates = { 1: Number(rateCard?.puttySingleRate) || 0, 2: Number(rateCard?.puttyDoubleRate) || 0 };
+  const puttyBuckets = new Map(); // coats -> { area, cost, rate }
+  const colorBuckets = new Map(); // colour id -> { name, code, area, cost, rate }
+  let finishTotal = 0;
+
+  /** Price the finish of one painted surface of `area` sq ft in a room of `brandId`. */
+  const finishOf = (item, area, brandId) => {
+    const coats = [1, 2].includes(Number(item.puttyCoats)) ? Number(item.puttyCoats) : 0;
+    const paintCoats = Number(item.paintCoats) === 1 ? 1 : 2;
+    const out = { puttyCoats: coats, paintCoats, puttyRate: 0, puttyCost: 0, colorId: null, colorName: '', colorCode: '', colorHex: '', colorImage: '', colorRate: 0, colorCost: 0 };
+    if (!(area > 0)) return out;
+    if (coats) {
+      const rate = puttyRates[coats];
+      const cost = round2(area * rate);
+      out.puttyRate = rate; out.puttyCost = cost; finishTotal += cost;
+      const b = puttyBuckets.get(coats) || { area: 0, cost: 0, rate };
+      b.area = round2(b.area + area); b.cost = round2(b.cost + cost);
+      puttyBuckets.set(coats, b);
+    }
+    const color = item.colorId ? colorMap.get(String(item.colorId)) : null;
+    if (color && (!brandId || String(color.brandId) === String(brandId))) {
+      const rate = Number(color.ratePerSqft) || 0;
+      const cost = round2(area * rate);
+      Object.assign(out, { colorId: color._id, colorName: color.name, colorCode: color.code, colorHex: color.hex || '', colorImage: color.image || '', colorRate: rate, colorCost: cost });
+      finishTotal += cost;
+      if (cost > 0 || rate > 0) {
+        const b = colorBuckets.get(String(color._id)) || { name: color.name, code: color.code, area: 0, cost: 0, rate };
+        b.area = round2(b.area + area); b.cost = round2(b.cost + cost);
+        colorBuckets.set(String(color._id), b);
+      }
+    }
+    return out;
+  };
 
   let interiorArea = 0;
   let exteriorArea = 0;
@@ -97,14 +137,17 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}) => {
         });
       });
 
+      const finish = finishOf(wall, paintedArea, room.brandId);
       return {
         ...wall,
+        ...finish,
         deductions,
         grossArea: gross,
         deductionArea,
         netArea,
         paintingRequired,
-        repairType,
+        // a wall with putty is a "putty prep" wall for the work list
+        repairType: finish.puttyCoats ? 'PUTTY' : repairType,
         waterproofing,
         _debug: { doorsArea, windowsArea, cupboardsArea }
       };
@@ -117,11 +160,13 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}) => {
       const required = ceiling.paintingRequired !== false;
       roomCeilingArea = required ? gross : 0;
       ceilingArea += roomCeilingArea;
+      const finish = finishOf(ceiling, roomCeilingArea, room.brandId);
       ceiling = {
         ...ceiling,
+        ...finish,
         area: gross,
         paintingRequired: required,
-        repairType: ['NONE', 'PUTTY', 'PRIMER'].includes(ceiling.repairType) ? ceiling.repairType : 'NONE'
+        repairType: finish.puttyCoats ? 'PUTTY' : (['NONE', 'PUTTY', 'PRIMER'].includes(ceiling.repairType) ? ceiling.repairType : 'NONE')
       };
     }
 
@@ -165,6 +210,14 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}) => {
     additionalChargesInput.push({ title: b.label, amount: b.cost, remarks: `${b.area} sqft @ ₹${b.rate}/sqft` });
   }
 
+  const coatName = { 1: 'single coat', 2: 'double coat' };
+  for (const [coats, b] of puttyBuckets.entries()) {
+    additionalChargesInput.push({ title: `Putty – ${coatName[coats]}`, amount: b.cost, remarks: `${b.area} sqft @ ₹${b.rate}/sqft` });
+  }
+  for (const b of colorBuckets.values()) {
+    additionalChargesInput.push({ title: `Colour – ${b.name} (${b.code})`, amount: b.cost, remarks: `${b.area} sqft @ ₹${b.rate}/sqft` });
+  }
+
   for (const b of openingBuckets.values()) {
     const what = [b.doors ? `${b.doors} door${b.doors === 1 ? '' : 's'}` : '', b.windows ? `${b.windows} window${b.windows === 1 ? '' : 's'}` : ''].filter(Boolean).join(' + ');
     additionalChargesInput.push({ title: `${b.name} – doors & windows`, amount: b.cost, remarks: `${what}: ${b.area} sqft @ ₹${b.rate}/sqft` });
@@ -190,10 +243,10 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}) => {
     categoryBreakdown: {
       interiors: round2(interiorCost),
       exteriors: round2(exteriorCost),
-      others: round2(waterproofingTotal + openingTotal),
+      others: round2(waterproofingTotal + openingTotal + finishTotal),
       delivery: deliveryCharge
     },
-    totals: { labourCost: 0, waterproofingCost: round2(waterproofingTotal), openingPaintCost: round2(openingTotal) },
+    totals: { labourCost: 0, waterproofingCost: round2(waterproofingTotal), openingPaintCost: round2(openingTotal), finishCost: round2(finishTotal) },
     unpricedRooms
   };
 };

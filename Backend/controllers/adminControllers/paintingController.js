@@ -1273,7 +1273,7 @@ exports.updateRateCard = async (req, res) => {
   try {
     const PaintingRateCard = require('../../models/PaintingRateCard');
     const card = await PaintingRateCard.getCard();
-    const { gstPercentage, deliveryCharge, waterproofing, addOns, openingPaints, advancePercent, vendorProfitPercent } = req.body || {};
+    const { gstPercentage, deliveryCharge, waterproofing, addOns, openingPaints, advancePercent, vendorProfitPercent, puttySingleRate, puttyDoubleRate } = req.body || {};
 
     const num = (v, label) => {
       const n = Number(v);
@@ -1283,6 +1283,8 @@ exports.updateRateCard = async (req, res) => {
 
     if (gstPercentage !== undefined) card.gstPercentage = num(gstPercentage, 'GST');
     if (deliveryCharge !== undefined) card.deliveryCharge = num(deliveryCharge, 'Delivery charge');
+    if (puttySingleRate !== undefined) card.puttySingleRate = num(puttySingleRate, 'Putty (single coat) rate');
+    if (puttyDoubleRate !== undefined) card.puttyDoubleRate = num(puttyDoubleRate, 'Putty (double coat) rate');
     if (vendorProfitPercent !== undefined) {
       if (vendorProfitPercent === null || vendorProfitPercent === '') card.vendorProfitPercent = null;
       else {

@@ -53,6 +53,11 @@ export const adminCrmService = {
 
   /** IVR numbers: the people who ring customers, one zone each. */
   ivr: {
+    /** the users / vendors assigned to one number */
+    people: async (id) => {
+      try { return unwrap(await api.get(`/admin/crm/ivr/${id}/people`)); }
+      catch (e) { return fail(e, 'Failed to load the assigned people'); }
+    },
     /** zone admins of the given zones (to pick whose line a number is) */
     zoneAdmins: async (zoneIds) => {
       try { return unwrap(await api.get('/admin/crm/ivr/zone-admins', { params: { zoneIds: (zoneIds || []).join(',') } })); }

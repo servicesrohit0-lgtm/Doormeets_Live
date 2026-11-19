@@ -79,7 +79,12 @@ const wallSchema = new mongoose.Schema({
   repairType: { type: String, enum: ['NONE', 'PUTTY', 'PRIMER'], default: 'NONE' },
   paintingRequired: { type: Boolean, default: true },
   // ── Finish chosen in step 2 (putty hath, paint hath, colour) — priced server-side ──────────
-  puttyCoats: { type: Number, enum: [0, 1, 2], default: 0 },   // 0 = no putty, 1 = single, 2 = double hath
+  puttyCoats: { type: Number, min: 0, max: 10, default: 0 },
+  primerCoats: { type: Number, min: 0, max: 10, default: 0 },
+  primerRate: { type: Number, default: 0 },
+  primerCost: { type: Number, default: 0 },   // 0 = no putty, 1 = single, 2 = double hath
+  extraCoats: { type: mongoose.Schema.Types.Mixed, default: undefined },
+  extraCost: { type: Number, default: 0 },
   paintCoats: { type: Number, enum: [1, 2], default: 2 },
   colorId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaintColor', default: null },
   colorName: { type: String, default: '' },
@@ -126,7 +131,12 @@ const roomQuoteSchema = new mongoose.Schema({
     repairType: { type: String, enum: ['NONE', 'PUTTY', 'PRIMER'], default: 'NONE' },
     paintingRequired: { type: Boolean, default: true },
     // ── Finish chosen in step 2 (putty hath, paint hath, colour), priced server-side ──
-    puttyCoats: { type: Number, enum: [0, 1, 2], default: 0 }, // 0 = no putty, 1 = single, 2 = double hath
+    puttyCoats: { type: Number, min: 0, max: 10, default: 0 },
+  primerCoats: { type: Number, min: 0, max: 10, default: 0 },
+  primerRate: { type: Number, default: 0 },
+  primerCost: { type: Number, default: 0 }, // 0 = no putty, 1 = single, 2 = double hath
+    extraCoats: { type: mongoose.Schema.Types.Mixed, default: undefined },
+    extraCost: { type: Number, default: 0 },
     paintCoats: { type: Number, enum: [1, 2], default: 2 },
     colorId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaintColor', default: null },
     colorName: { type: String, default: '' },
@@ -341,6 +351,8 @@ const paintingQuotationSchema = new mongoose.Schema({
   // New Pricing Components
   additionalCharges: [additionalChargeSchema],
   addOns: [selectedAddOnSchema],
+  // What the vendor added at the end of the quotation: seepage patches (width x height) and the admin add-ons.
+  vendorExtras: { type: mongoose.Schema.Types.Mixed, default: null },
   // Set when the customer confirms the final bill, which is what sends it on to admin.
   customerConfirmedAt: { type: Date, default: null },
   discount: discountDetailsSchema,

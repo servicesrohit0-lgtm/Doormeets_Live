@@ -107,7 +107,7 @@ const Checkout = () => {
   const [showVendorModal, setShowVendorModal] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('online'); // 'online' | 'pay_at_home'
   // Accounts that may not pay online (e.g. App Store review login) only get Pay At Home, with no online advance.
-  const onlineDisabled = useOnlinePaymentDisabled();
+  const accountOnlineDisabled = useOnlinePaymentDisabled();
   const [bids, setBids] = useState([]); // Array to collect multiple vendor responses
 
   // Promo Code States
@@ -154,6 +154,17 @@ const Checkout = () => {
   const [isInstantBookingEnabled, setIsInstantBookingEnabled] = useState(true);
   const [instantBookingConfig, setInstantBookingConfig] = useState(null);
   const [selectedZoneId, setSelectedZoneId] = useState('');
+  // Zone-wise payment switches (Admin > Settings): COD off in a zone = online only; online off = pay at home only.
+  const [zonePay, setZonePay] = useState({ cod: true, online: true });
+  useEffect(() => {
+    if (!selectedZoneId) { setZonePay({ cod: true, online: true }); return undefined; }
+    let alive = true;
+    api.get('/public/zones/payment-options', { params: { zoneId: selectedZoneId } })
+      .then((r) => { if (alive) setZonePay({ cod: r.data?.codEnabled !== false, online: r.data?.onlinePaymentEnabled !== false }); })
+      .catch(() => { if (alive) setZonePay({ cod: true, online: true }); });
+    return () => { alive = false; };
+  }, [selectedZoneId]);
+  const onlineDisabled = accountOnlineDisabled || !zonePay.online;
   const [instantBookingMarkup, setInstantBookingMarkup] = useState(99);
   const [instantBookingWindowHours, setInstantBookingWindowHours] = useState(4);
   const [showArrivalTime, setShowArrivalTime] = useState(true);
@@ -677,6 +688,7 @@ const Checkout = () => {
   };
 
   const handleProceed = async () => {
+    if (pendingPenalty > 0) { toast.error(`Pay your pending penalty of ₹${pendingPenalty} first to book.`); return; }
     // Validation
     if (bookingType === 'instant') {
       if (!addressDetails) {
@@ -1116,6 +1128,7 @@ const Checkout = () => {
 
   // Search for nearby vendors
   const handleSearchVendors = async () => {
+    if (pendingPenalty > 0) { toast.error(`Pay your pending penalty of ₹${pendingPenalty} first to book.`); return; }
     try {
       // Validate required fields
       if (bookingType === 'scheduled') {
@@ -1419,6 +1432,42 @@ const Checkout = () => {
   // anything) until the payment is verified, and the verified payment starts the search.
   const isAwaitingPayment = (b) => !!b && String(b.status || '').toLowerCase() === 'awaiting_payment' && !b.vendorId;
   const needsPaymentFirst = (list) => (list || []).some(isAwaitingPayment);
+
+  // The penalty the admin put on this account has to be paid before any booking. Pays it with Razorpay.
+  const [payingPenalty, setPayingPenalty] = useState(false);
+  const handlePayPenalty = async () => {
+    if (payingPenalty) return;
+    try {
+      setPayingPenalty(true);
+      const razorpayKey = import.meta.env.VITE_RAZORPAY_KEY_ID;
+      if (!razorpayKey || !window.Razorpay) { toast.error('Online payment is not available right now'); return; }
+      const order = await paymentService.createPenaltyOrder();
+      if (!order.success) { toast.error(order.message || 'Could not start the payment'); return; }
+      const rzp = new window.Razorpay({
+        key: order.data.key || razorpayKey,
+        amount: Math.round(order.data.amount * 100),
+        currency: 'INR',
+        order_id: order.data.orderId,
+        name: 'Doormeets',
+        description: 'Pending penalty',
+        prefill: { name: contactDetails.name || '', contact: contactDetails.phone || userPhone },
+        theme: { color: themeColors.button },
+        handler: async (response) => {
+          try {
+            const v = await paymentService.verifyPenaltyPayment(response);
+            if (v.success) { setPendingPenalty(Math.max(0, Number(v.penalty) || 0)); toast.success('Penalty paid. You can book now.'); }
+            else toast.error(v.message || 'Payment could not be verified');
+          } catch { toast.error('Could not confirm the payment'); }
+        }
+      });
+      rzp.on('payment.failed', (r) => toast.error(`Payment failed: ${r?.error?.description || 'Unknown error'}`));
+      rzp.open();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not start the payment');
+    } finally {
+      setPayingPenalty(false);
+    }
+  };
 
   const handleUpfrontPayment = async (targetBooking, targetGroupId = null, method = 'pay_at_home') => {
     try {
@@ -2168,7 +2217,7 @@ const Checkout = () => {
   const walletDiscount = useWallet ? Math.max(0, Math.min(parsedWalletInput, maxWalletRedeemable)) : 0;
   
   // The penalty is added after every discount (promo/loyalty/wallet cannot reduce it).
-  const totalAmount = Math.max(0, netAfterLoyalty - walletDiscount) + pendingPenalty;
+  const totalAmount = Math.max(0, netAfterLoyalty - walletDiscount);
 
   // Calculate total COD advance amount from cart items if set
   const customCodAdvanceSum = cartItems.reduce((sum, item) => {
@@ -2202,7 +2251,7 @@ const Checkout = () => {
   // COD (Pay At Home) is only offered when every item in the cart still has it enabled —
   // admin can disable it per service/package; if any item has it off, only online payment
   // should be shown for this booking (mirrors the backend's COD_DISABLED rejection).
-  const isCodAvailable = cartItems.every((item) => {
+  const isCodAvailable = zonePay.cod && cartItems.every((item) => {
     if (item.codEnabled === false) return false;
     if (item.serviceId) {
       if (Array.isArray(item.serviceId.packages)) {
@@ -2230,7 +2279,7 @@ const Checkout = () => {
     }
   }, [isCodAvailable, paymentMethod, onlineDisabled]);
 
-  const baseTotalAmount = netAfterLoyalty + pendingPenalty;
+  const baseTotalAmount = netAfterLoyalty;
   // COD (pay at home): the advance admin set on the service (0 = nothing to pay in the app).
   const baseAdvanceAmount = onlineDisabled ? 0 : customCodAdvanceSum;
   const baseRemainingAmount = Math.max(0, baseTotalAmount - baseAdvanceAmount);
@@ -3247,11 +3296,15 @@ const Checkout = () => {
               </div>
             )}
 
-            {/* Previous penalty (set by admin) — payable with this booking */}
+            {/* Pending penalty (set by admin) — has to be paid before the booking */}
             {pendingPenalty > 0 && (
-              <div className="flex justify-between items-center text-red-600">
-                <span className="text-sm font-medium">Previous Penalty</span>
-                <span className="text-sm font-bold">+₹{pendingPenalty.toLocaleString('en-IN')}</span>
+              <div className="rounded-xl border border-red-200 bg-red-50 p-3">
+                <p className="text-sm font-bold text-red-700">Pending penalty: ₹{pendingPenalty.toLocaleString('en-IN')}</p>
+                <p className="text-xs text-red-600 mt-0.5">Please pay this penalty first. You can book a service right after paying it.</p>
+                <button type="button" onClick={handlePayPenalty} disabled={payingPenalty}
+                  className="mt-2 px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-bold hover:bg-red-700 disabled:opacity-60">
+                  {payingPenalty ? 'Please wait…' : `Pay ₹${pendingPenalty.toLocaleString('en-IN')} penalty`}
+                </button>
               </div>
             )}
 

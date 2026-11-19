@@ -64,6 +64,16 @@ export const paymentService = {
     return response.data;
   },
 
+  // A pending penalty must be paid before a new booking can be made
+  createPenaltyOrder: async () => {
+    const response = await api.post('/payments/penalty/create-order');
+    return response.data;
+  },
+  verifyPenaltyPayment: async (paymentData) => {
+    const response = await api.post('/payments/penalty/verify', paymentData);
+    return response.data;
+  },
+
   getUpgradeDetails: async (planId) => {
     const response = await api.get(`/payments/plan/upgrade-details?planId=${planId}`);
     return response.data;

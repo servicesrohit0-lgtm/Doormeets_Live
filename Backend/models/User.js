@@ -74,6 +74,11 @@ const userSchema = new mongoose.Schema({
     penalty: {
       type: Number,
       default: 0
+    },
+    // The Razorpay order of a penalty payment in progress (the penalty must be paid before a new booking).
+    penaltyOrder: {
+      orderId: { type: String, default: '' },
+      amount: { type: Number, default: 0 }
     }
   },
   loyaltyPoints: {

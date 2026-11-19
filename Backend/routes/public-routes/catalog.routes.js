@@ -16,6 +16,7 @@ const {
   registerInterest,
   getPublicServiceDynamicDetails,
   resolveZoneByCoordinates,
+  getZonePaymentOptions,
   getPublicConsultantProducts,
   getPublicConsultantPage,
   getPublicInteriorStorefront
@@ -34,6 +35,7 @@ router.get('/home-data', getPublicHomeData);
 router.get('/booking-hierarchy', getPublicBookingHierarchy);
 router.get('/professions', getPublicProfessions);
 router.get('/zones/resolve', resolveZoneByCoordinates);
+router.get('/zones/payment-options', getZonePaymentOptions);
 router.get('/consultant-products', getPublicConsultantProducts);
 router.get('/consultant-page', getPublicConsultantPage);
 router.get('/painting/survey-target', require('../../controllers/publicControllers/paintingSurveyController').getPaintingSurveyTarget);

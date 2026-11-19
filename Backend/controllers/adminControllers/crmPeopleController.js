@@ -276,9 +276,24 @@ const listPeople = async (req, res) => {
     ]).allowDiskUse(true);
 
     const total = rows[0]?.total?.[0]?.n || 0;
+    const shaped = (rows[0]?.rows || []).map(shapeRow);
+
+    // who each user is assigned to: the agent number, its zone admin and the zone(s) it works in
+    const lineIds = [...new Set((rows[0]?.rows || []).map((r) => r.crm?.ivrAgentId).filter(Boolean).map(String))];
+    if (lineIds.length) {
+      const lines = await require('../../models/IvrNumber').find({ _id: { $in: lineIds } })
+        .select('name number zoneId zoneIds adminId').populate('adminId', 'name').populate('zoneIds', 'name').populate('zoneId', 'name').lean();
+      const byId = new Map(lines.map((l) => [String(l._id), l]));
+      (rows[0]?.rows || []).forEach((r, i) => {
+        const l = r.crm?.ivrAgentId && byId.get(String(r.crm.ivrAgentId));
+        if (!l) return;
+        const zones = ((l.zoneIds || []).length ? l.zoneIds : (l.zoneId ? [l.zoneId] : [])).map((z) => z && z.name).filter(Boolean);
+        shaped[i].crm.assigned = { line: l.name, number: l.number, admin: l.adminId?.name || '', zones };
+      });
+    }
     res.json({
       success: true,
-      data: (rows[0]?.rows || []).map(shapeRow),
+      data: shaped,
       pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) }
     });
   } catch (error) {

@@ -18,6 +18,48 @@ import useAdminRole from '../../hooks/useAdminRole';
 const FIELD = 'w-full px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-green-500/25 focus:border-green-500';
 const LABEL = 'block text-xs font-bold text-gray-500 uppercase tracking-wide mb-1.5';
 
+const AssignedPeople = ({ agent, onClose }) => {
+  const [data, setData] = useState(undefined); // undefined = loading
+  useEffect(() => {
+    let alive = true;
+    adminCrmService.ivr.people(agent._id).then((r) => { if (alive) setData(r?.success ? r.data : null); });
+    return () => { alive = false; };
+  }, [agent._id]);
+  const Section = ({ title, rows }) => (
+    <div>
+      <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-1.5">{title} ({rows.length})</p>
+      {rows.length === 0 ? <p className="text-sm text-gray-400">None assigned.</p> : (
+        <ul className="divide-y divide-gray-100 border border-gray-200 rounded-lg">
+          {rows.map((r) => (
+            <li key={r._id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+              <span className="font-medium text-gray-800 truncate">{r.name || 'Unnamed'}</span>
+              <span className="text-gray-600 shrink-0">{r.phone}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-start justify-center p-4 overflow-y-auto" onClick={onClose}>
+      <div className="bg-white rounded-2xl w-full max-w-lg my-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-gray-100">
+          <div>
+            <p className="text-base font-bold text-gray-900">{agent.name} ({agent.number})</p>
+            <p className="text-xs text-gray-500">{agent.admin ? `Zone admin: ${agent.admin.name}` : 'No zone admin linked'}</p>
+          </div>
+          <button type="button" onClick={onClose} className="text-sm font-bold text-gray-500 hover:text-gray-800">Close</button>
+        </div>
+        <div className="p-5 space-y-4">
+          {data === undefined && <p className="text-sm text-gray-500">Loading…</p>}
+          {data === null && <p className="text-sm text-red-500">Could not load the assigned people.</p>}
+          {data && (<><Section title="Users" rows={data.users} /><Section title="Vendors" rows={data.vendors} /></>)}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const AgentForm = ({ agent, zones, onClose, onSaved }) => {
   const editing = !!agent;
   const [form, setForm] = useState({
@@ -148,6 +190,7 @@ const IvrNumbers = () => {
   const [zones, setZones] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null); // {} = add
+  const [viewing, setViewing] = useState(null); // the number whose assigned people are shown
 
   const load = useCallback(async () => {
     try {
@@ -240,10 +283,10 @@ const IvrNumbers = () => {
                   <FiPhoneCall className="w-3.5 h-3.5 text-gray-400" />
                   Today: <b>{a.callsToday?.pending || 0}</b> to call · <b>{a.callsToday?.done || 0}</b> called
                 </p>
-                <p className="flex items-center gap-1.5 text-xs text-gray-500">
-                  <FiUsers className="w-3.5 h-3.5 text-gray-400" />
-                  Default for {a.assignedUsers} {a.assignedUsers === 1 ? 'user' : 'users'} · {a.assignedVendors || 0} {(a.assignedVendors || 0) === 1 ? 'vendor' : 'vendors'}
-                </p>
+                <button type="button" onClick={() => setViewing(a)} className="flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:underline text-left">
+                  <FiUsers className="w-3.5 h-3.5" />
+                  View assigned:  {a.assignedUsers} {a.assignedUsers === 1 ? 'user' : 'users'} · {a.assignedVendors || 0} {(a.assignedVendors || 0) === 1 ? 'vendor' : 'vendors'}
+                </button>
               </div>
 
               <div className="mt-3 pt-3 border-t border-gray-100 flex justify-end gap-1">
@@ -266,6 +309,8 @@ const IvrNumbers = () => {
           ))}
         </div>
       )}
+
+      {viewing && <AssignedPeople agent={viewing} onClose={() => setViewing(null)} />}
 
       {editing && (
         <AgentForm agent={editing._id ? editing : null} zones={zones}

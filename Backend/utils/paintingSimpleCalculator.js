@@ -32,7 +32,7 @@ const waterproofingAreaOf = (item) => {
  * @param {Object} rateCard   PaintingRateCard doc (or plain object): { deliveryCharge, waterproofing:[{type,label,pricePerSqft}] }
  * @returns {Promise<Object>} { rooms, property, productsInput, additionalChargesInput, deliveryCharge, categoryBreakdown, totals, unpricedRooms }
  */
-const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}) => {
+const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInput = {}) => {
   const brandIds = [...new Set((roomsInput || []).map((r) => r.brandId).filter(Boolean).map(String))];
   const brands = brandIds.length ? await PaintBrand.find({ _id: { $in: brandIds }, isDeleted: false }).lean() : [];
   const brandMap = new Map(brands.map((b) => [String(b._id), b]));
@@ -48,24 +48,58 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}) => {
   const colorIds = [...new Set((roomsInput || []).flatMap((r) => [...(r.walls || []), r.ceiling || {}]).map((x) => x.colorId).filter(Boolean).map(String))];
   const colors = colorIds.length ? await PaintColor.find({ _id: { $in: colorIds }, isDeleted: false }).lean() : [];
   const colorMap = new Map(colors.map((c) => [String(c._id), c]));
-  const puttyRates = { 1: Number(rateCard?.puttySingleRate) || 0, 2: Number(rateCard?.puttyDoubleRate) || 0 };
+  // 1 / 2 / 3 hath have their own rate; beyond 3 it is the 3-hath rate + the 1-hath rate for each extra hath.
+  const r1 = Number(rateCard?.puttySingleRate) || 0;
+  const r2 = Number(rateCard?.puttyDoubleRate) || 0;
+  const r3 = Number(rateCard?.puttyTripleRate) || 0;
+  const puttyRateFor = (n) => (n <= 0 ? 0 : n === 1 ? r1 : n === 2 ? r2 : round2(r3 + (n - 3) * r1));
+  // Primer by hath (same rule as putty); blank double / triple fall back to single x 2 / x 3
+  const p1 = Number(rateCard?.primerSingleRate) || Number(rateCard?.primerRate) || 0;
+  const p2 = Number(rateCard?.primerDoubleRate) || p1 * 2;
+  const p3 = Number(rateCard?.primerTripleRate) || p1 * 3;
+  const hathRate = (n, a, b, c) => (n <= 0 ? 0 : n === 1 ? a : n === 2 ? b : round2(c + (n - 3) * a));
+  const primerRateFor = (n) => hathRate(n, p1, p2, p3);
+  const primerBuckets = new Map(); // coats -> { area, cost, rate }
+  // the admin's own extra finishes (id -> rates); a switched-off one is not charged
+  const extraDefs = new Map((rateCard?.extraFinishes || []).filter((f) => f.isActive !== false).map((f) => [String(f._id), f]));
+  const extraBuckets = new Map(); // `${id}:${coats}` -> { name, coats, area, cost, rate }
   const puttyBuckets = new Map(); // coats -> { area, cost, rate }
   const colorBuckets = new Map(); // colour id -> { name, code, area, cost, rate }
   let finishTotal = 0;
 
   /** Price the finish of one painted surface of `area` sq ft in a room of `brandId`. */
   const finishOf = (item, area, brandId) => {
-    const coats = [1, 2].includes(Number(item.puttyCoats)) ? Number(item.puttyCoats) : 0;
+    const coats = Math.min(10, Math.max(0, Math.floor(Number(item.puttyCoats) || 0)));
+    const primerCoats = Math.min(10, Math.max(0, Math.floor(Number(item.primerCoats) || 0)));
     const paintCoats = Number(item.paintCoats) === 1 ? 1 : 2;
-    const out = { puttyCoats: coats, paintCoats, puttyRate: 0, puttyCost: 0, colorId: null, colorName: '', colorCode: '', colorHex: '', colorImage: '', colorRate: 0, colorCost: 0 };
+    const out = { puttyCoats: coats, primerCoats, primerRate: 0, primerCost: 0, extraCoats: {}, extraCost: 0, paintCoats, puttyRate: 0, puttyCost: 0, colorId: null, colorName: '', colorCode: '', colorHex: '', colorImage: '', colorRate: 0, colorCost: 0 };
     if (!(area > 0)) return out;
     if (coats) {
-      const rate = puttyRates[coats];
+      const rate = puttyRateFor(coats);
       const cost = round2(area * rate);
       out.puttyRate = rate; out.puttyCost = cost; finishTotal += cost;
       const b = puttyBuckets.get(coats) || { area: 0, cost: 0, rate };
       b.area = round2(b.area + area); b.cost = round2(b.cost + cost);
       puttyBuckets.set(coats, b);
+    }
+    if (primerCoats) {
+      const rate = primerRateFor(primerCoats);
+      const cost = round2(area * rate);
+      out.primerRate = rate; out.primerCost = cost; finishTotal += cost;
+      const b = primerBuckets.get(primerCoats) || { area: 0, cost: 0, rate };
+      b.area = round2(b.area + area); b.cost = round2(b.cost + cost);
+      primerBuckets.set(primerCoats, b);
+    }
+    for (const [fid, def] of extraDefs.entries()) {
+      const n = Math.min(10, Math.max(0, Math.floor(Number(item.extraCoats?.[fid]) || 0)));
+      if (!n) continue;
+      const rate = hathRate(n, Number(def.singleRate) || 0, Number(def.doubleRate) || 0, Number(def.tripleRate) || 0);
+      const cost = round2(area * rate);
+      out.extraCoats[fid] = n; out.extraCost = round2(out.extraCost + cost); finishTotal += cost;
+      const key = `${fid}:${n}`;
+      const b = extraBuckets.get(key) || { name: def.name, coats: n, area: 0, cost: 0, rate };
+      b.area = round2(b.area + area); b.cost = round2(b.cost + cost);
+      extraBuckets.set(key, b);
     }
     const color = item.colorId ? colorMap.get(String(item.colorId)) : null;
     if (color && (!brandId || String(color.brandId) === String(brandId))) {
@@ -210,9 +244,15 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}) => {
     additionalChargesInput.push({ title: b.label, amount: b.cost, remarks: `${b.area} sqft @ ₹${b.rate}/sqft` });
   }
 
-  const coatName = { 1: 'single coat', 2: 'double coat' };
+  const coatName = (n) => (n === 1 ? 'single hath' : n === 2 ? 'double hath' : n === 3 ? 'triple hath' : `${n} hath`);
   for (const [coats, b] of puttyBuckets.entries()) {
-    additionalChargesInput.push({ title: `Putty – ${coatName[coats]}`, amount: b.cost, remarks: `${b.area} sqft @ ₹${b.rate}/sqft` });
+    additionalChargesInput.push({ title: `Putty – ${coatName(coats)}`, amount: b.cost, remarks: `${b.area} sqft @ ₹${b.rate}/sqft` });
+  }
+  for (const [coats, b] of primerBuckets.entries()) {
+    additionalChargesInput.push({ title: `Primer – ${coatName(coats)}`, amount: b.cost, remarks: `${b.area} sqft @ ₹${b.rate}/sqft` });
+  }
+  for (const b of extraBuckets.values()) {
+    additionalChargesInput.push({ title: `${b.name} – ${coatName(b.coats)}`, amount: b.cost, remarks: `${b.area} sqft @ ₹${b.rate}/sqft` });
   }
   for (const b of colorBuckets.values()) {
     additionalChargesInput.push({ title: `Colour – ${b.name} (${b.code})`, amount: b.cost, remarks: `${b.area} sqft @ ₹${b.rate}/sqft` });
@@ -222,6 +262,36 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}) => {
     const what = [b.doors ? `${b.doors} door${b.doors === 1 ? '' : 's'}` : '', b.windows ? `${b.windows} window${b.windows === 1 ? '' : 's'}` : ''].filter(Boolean).join(' + ');
     additionalChargesInput.push({ title: `${b.name} – doors & windows`, amount: b.cost, remarks: `${what}: ${b.area} sqft @ ₹${b.rate}/sqft` });
   }
+
+  // ── What the vendor added at the end: seepage patches and the admin add-ons ──
+  const paintedTotal = round2(interiorArea + exteriorArea + ceilingArea);
+  const seepageRate = Number(rateCard?.seepageRatePerSqft) || 0;
+  const seepageItems = (Array.isArray(extrasInput?.seepage) ? extrasInput.seepage : []).slice(0, 50).map((s) => {
+    const width = Math.max(0, Number(s?.width) || 0);
+    const height = Math.max(0, Number(s?.height) || 0);
+    const area = round2(width * height);
+    return { label: String(s?.label || '').slice(0, 80), width, height, area, rate: seepageRate, cost: round2(area * seepageRate) };
+  }).filter((s) => s.area > 0);
+  const seepageArea = round2(seepageItems.reduce((t, s) => t + s.area, 0));
+  const seepageTotal = round2(seepageItems.reduce((t, s) => t + s.cost, 0));
+  if (seepageItems.length) {
+    additionalChargesInput.push({ title: 'Seepage treatment', amount: seepageTotal, remarks: `${seepageItems.length} patch${seepageItems.length === 1 ? '' : 'es'}: ${seepageArea} sqft @ ₹${seepageRate}/sqft` });
+  }
+
+  const addOnCatalog = new Map((rateCard?.vendorAddOns || []).filter((a) => a.isActive !== false).map((a) => [String(a._id), a]));
+  const addOnItems = [];
+  for (const sel of (Array.isArray(extrasInput?.addOns) ? extrasInput.addOns : []).slice(0, 50)) {
+    const a = addOnCatalog.get(String(sel?.addOnId));
+    if (!a || addOnItems.some((x) => x.addOnId === String(a._id))) continue; // unknown / switched off / repeated
+    const perSqft = a.unit === 'PER_SQFT';
+    const qty = perSqft ? 1 : Math.min(999, Math.max(1, Math.floor(Number(sel?.qty) || 1)));
+    const price = Number(a.price) || 0;
+    const cost = round2(perSqft ? price * paintedTotal : price * qty);
+    addOnItems.push({ addOnId: String(a._id), name: a.name, unit: a.unit, price, qty, area: perSqft ? paintedTotal : 0, cost });
+    additionalChargesInput.push({ title: a.name, amount: cost, remarks: perSqft ? `${paintedTotal} sqft @ ₹${price}/sqft` : `${qty} × ₹${price}` });
+  }
+  const addOnTotal = round2(addOnItems.reduce((t, x) => t + x.cost, 0));
+  const vendorExtras = { seepage: seepageItems, seepageRate, addOns: addOnItems };
 
   const deliveryCharge = round2(Number(rateCard?.deliveryCharge) || 0);
   if (deliveryCharge > 0) {
@@ -243,11 +313,12 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}) => {
     categoryBreakdown: {
       interiors: round2(interiorCost),
       exteriors: round2(exteriorCost),
-      others: round2(waterproofingTotal + openingTotal + finishTotal),
+      others: round2(waterproofingTotal + openingTotal + finishTotal + seepageTotal + addOnTotal),
       delivery: deliveryCharge
     },
     totals: { labourCost: 0, waterproofingCost: round2(waterproofingTotal), openingPaintCost: round2(openingTotal), finishCost: round2(finishTotal) },
-    unpricedRooms
+    unpricedRooms,
+    vendorExtras
   };
 };
 

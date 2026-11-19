@@ -90,6 +90,31 @@ const listZoneAdmins = async (req, res) => {
   }
 };
 
+/** GET /api/admin/crm/ivr/:id/people — the users (and vendors) assigned to this number */
+const linePeople = async (req, res) => {
+  try {
+    const id = OID(req.params.id);
+    if (!id) return res.status(400).json({ success: false, message: 'Invalid number.' });
+    const line = await IvrNumber.findById(id).select('name number zoneId zoneIds').lean();
+    if (!line) return res.status(404).json({ success: false, message: 'Not found' });
+    if (!(await anyZoneAllowed(req, zonesOf(line)))) return res.status(403).json({ success: false, message: 'You do not manage that zone.' });
+    const [users, vendors] = await Promise.all([
+      User.find({ 'crm.ivrAgentId': id, isDeleted: { $ne: true } }).select('name phone').sort({ name: 1 }).limit(1000).lean(),
+      Vendor.find({ 'crm.ivrAgentId': id, isDeleted: { $ne: true } }).select('name businessName phone').sort({ name: 1 }).limit(1000).lean()
+    ]);
+    res.json({
+      success: true,
+      data: {
+        users: users.map((u) => ({ _id: u._id, name: u.name || '', phone: u.phone || '' })),
+        vendors: vendors.map((v) => ({ _id: v._id, name: v.businessName || v.name || '', phone: v.phone || '' }))
+      }
+    });
+  } catch (error) {
+    console.error('[IVR] linePeople error:', error);
+    res.status(500).json({ success: false, message: 'Failed to load the assigned people' });
+  }
+};
+
 /** GET /api/admin/crm/ivr — the numbers, with what is on each one */
 const listAgents = async (req, res) => {
   try {
@@ -373,4 +398,4 @@ const callViaIvr = (subjectType) => async (req, res) => {
 const callPerson = callViaIvr('user');
 const callVendor = callViaIvr('vendor');
 
-module.exports = { listAgents, createAgent, updateAgent, deleteAgent, assignPeople, assignVendors, usableNumber, listZoneAdmins, callPerson, callVendor };
+module.exports = { listAgents, createAgent, updateAgent, deleteAgent, assignPeople, assignVendors, usableNumber, listZoneAdmins, linePeople, callPerson, callVendor };

@@ -74,6 +74,12 @@ export const getTemplateForConsultation = async (consultationId) => {
   return response.data;
 };
 
+// Seepage rate + the add-ons admin lets the vendor put on a quotation (Roller, Masking ...).
+export const getPaintingExtras = async () => {
+  const response = await api.get('/vendor/painting/extras');
+  return response.data;
+};
+
 // Paints admin priced for doors / windows (Enamel, PU …) — picked per deducted door / window.
 export const getOpeningPaints = async () => {
   const response = await api.get('/vendor/painting/opening-paints');

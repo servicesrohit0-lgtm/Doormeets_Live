@@ -16,6 +16,33 @@ const rateCardSchema = new mongoose.Schema({
   // Putty put on a wall (priced per sq ft of the wall's painted area): one hath or two.
   puttySingleRate: { type: Number, default: 0, min: 0 },
   puttyDoubleRate: { type: Number, default: 0, min: 0 },
+  // 3 hath. 4 or more hath = the 3-hath rate + the 1-hath rate for every hath beyond the third.
+  puttyTripleRate: { type: Number, default: 0, min: 0 },
+  // Primer, per sq ft for one coat (the vendor picks how many coats).
+  primerRate: { type: Number, default: 0, min: 0 },
+  // Primer by hath, like putty (blank double / triple fall back to single x 2 / x 3).
+  primerSingleRate: { type: Number, default: 0, min: 0 },
+  primerDoubleRate: { type: Number, default: 0, min: 0 },
+  primerTripleRate: { type: Number, default: 0, min: 0 },
+  // Any other finish the admin adds (Sealer, Texture base ...): the vendor picks its hath per wall like putty.
+  extraFinishes: [{
+    name: { type: String, required: true, trim: true },
+    singleRate: { type: Number, default: 0, min: 0 },
+    doubleRate: { type: Number, default: 0, min: 0 },
+    tripleRate: { type: Number, default: 0, min: 0 },
+    isActive: { type: Boolean, default: true }
+  }],
+  // Seepage treatment, per sq ft of the affected patch (the vendor enters its width x height).
+  seepageRatePerSqft: { type: Number, default: 0, min: 0 },
+  // Extras the vendor adds at the end of the quotation (Roller, Masking, Scaffolding ...). FIXED = price
+  // x quantity; PER_SQFT = price x the quotation painted area.
+  vendorAddOns: [{
+    name: { type: String, required: true, trim: true },
+    description: { type: String, default: '', trim: true },
+    price: { type: Number, default: 0, min: 0 },
+    unit: { type: String, enum: ['FIXED', 'PER_SQFT'], default: 'FIXED' },
+    isActive: { type: Boolean, default: true }
+  }],
   // Advance the customer pays as soon as they confirm a quotation (% of its total). 0 = admin sets it per job.
   advancePercent: { type: Number, default: 0, min: 0, max: 100 },
   // The vendor's profit on a painting job: % of the job total (GST-inclusive) that is the vendor's

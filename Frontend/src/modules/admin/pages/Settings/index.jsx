@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { FiSettings, FiGrid, FiSave, FiUser, FiMail, FiTrash2, FiPlus, FiUsers, FiShield, FiFileText, FiMapPin, FiPhone, FiHeadphones, FiMessageCircle, FiEdit, FiLock, FiUnlock, FiX, FiVideo, FiUploadCloud, FiAward, FiEye, FiEyeOff, FiTwitter, FiInstagram, FiYoutube, FiLinkedin, FiLayers, FiClock } from 'react-icons/fi';
 import { getSettings, updateSettings, updateAdminProfile, getAdminProfile } from '../../services/settingsService';
 import ZoneBookedSlots from './ZoneBookedSlots';
+import ZonePayments from './ZonePayments';
 import { supportService } from '../../services/supportService';
 import CityManagement from '../Cities';
 import ImageUploader from '../../components/ImageUploader';
@@ -1529,6 +1530,8 @@ const AdminSettings = () => {
                   </div>
 
                   <ZoneBookedSlots maySettings={maySettings} />
+
+                  <ZonePayments maySettings={maySettings} />
 
                   <div className="flex justify-end pt-4">
                     <button data-perm-locked={!(maySettings) || undefined} type="submit" disabled={!(maySettings) || (loading)}

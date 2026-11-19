@@ -44,7 +44,6 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
     ? [['Interiors', breakdown.interiors], ['Exteriors', breakdown.exteriors], ['Putty, colours, doors/windows & others', breakdown.others], ['Delivery', breakdown.delivery]]
     : [['Paint & materials', summary.materialCost], ['Labour', summary.labourCost], ['Other charges', (Number(summary.additionalCharges) || 0) - addOnTotal]];
 
-  const toggle = (id) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
 
   const handleAction = async (action) => {
     if (action === 'ACCEPT' && !startDate) {
@@ -100,38 +99,6 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
         </div>
         {start && <Row label="Work starts on" value={start} />}
 
-        {chooseAddOns && (
-          <div>
-            <p className="text-xs font-bold text-dark-text mb-1.5">Add to your painting</p>
-            {!preview ? (
-              <p className="text-[11px] text-gray-500">Loading options…</p>
-            ) : preview.addOns.length === 0 ? (
-              <p className="text-[11px] text-gray-500">No extras available. Your bill is below.</p>
-            ) : (
-              <div className="bg-white rounded-md border border-border-color divide-y divide-border-color">
-                {preview.addOns.map((a) => (
-                  <label key={a._id} className="flex items-start gap-3 px-3 py-2.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={picked.includes(a._id)}
-                      onChange={() => toggle(a._id)}
-                      className="mt-0.5 w-4 h-4 accent-[#B33A35]"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-dark-text">{a.name}</p>
-                      <p className="text-[11px] text-gray-500">
-                        ₹{a.pricePerSqft}/sq ft × {sqft(preview.area)}
-                        {a.description ? ` · ${a.description}` : ''}
-                      </p>
-                    </div>
-                    <span className="text-xs font-bold text-dark-text shrink-0">+ {money(a.cost)}</span>
-                  </label>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
         {pricedRooms.length > 0 && (
           <div>
             <p className="text-xs font-bold text-dark-text mb-1.5">Room-wise price</p>
@@ -150,7 +117,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
                           {finishes.map((w, i) => (
                             <li key={i} className="flex items-center gap-1.5 text-[11px] text-gray-600">
                               <span className="w-3.5 h-3.5 rounded-sm border border-black/10 shrink-0" style={w.colorImage ? { backgroundImage: `url(${w.colorImage})`, backgroundSize: 'cover' } : { background: w.colorHex || '#e5e7eb' }} />
-                              <span className="truncate">{w.n}: {[w.colorName, w.puttyCoats ? `putty ${w.puttyCoats === 1 ? 'single' : 'double'} hath` : ''].filter(Boolean).join(' · ')}</span>
+                              <span className="truncate">{w.n}: {[w.colorName, w.puttyCoats ? `putty ${w.puttyCoats === 1 ? 'single' : w.puttyCoats === 2 ? 'double' : w.puttyCoats === 3 ? 'triple' : w.puttyCoats} hath` : ''].filter(Boolean).join(' · ')}</span>
                             </li>
                           ))}
                         </ul>

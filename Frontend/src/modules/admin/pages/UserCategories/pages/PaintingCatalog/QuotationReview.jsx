@@ -100,7 +100,7 @@ const RoomBreakdown = ({ rooms: allRooms }) => {
                       )}
                       {wall.paintingRequired !== false && wall.puttyCoats > 0 && (
                         <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 font-semibold">
-                          Putty {wall.puttyCoats === 1 ? 'single' : 'double'} hath{wall.puttyCost > 0 ? ` · ₹${Number(wall.puttyCost).toLocaleString('en-IN')}` : ''}
+                          Putty {wall.puttyCoats === 1 ? 'single' : wall.puttyCoats === 2 ? 'double' : wall.puttyCoats === 3 ? 'triple' : wall.puttyCoats} hath{wall.puttyCost > 0 ? ` · ₹${Number(wall.puttyCost).toLocaleString('en-IN')}` : ''}
                         </span>
                       )}
                       {wall.paintingRequired !== false && wall.colorName && (

@@ -684,6 +684,12 @@ const PeopleList = ({ segment }) => {
                             ) : (
                               <p className="mt-1.5 text-xs text-gray-400 italic">No agent number</p>
                             )}
+                            {p.crm.assigned && (
+                              <p className="mt-1 text-xs text-gray-600" title="Zone admin this user is assigned to, and the zone of that agent number">
+                                Assigned to <b className="text-gray-800">{p.crm.assigned.admin || 'no zone admin linked'}</b>
+                                {p.crm.assigned.zones?.length ? <span className="text-gray-500"> · {p.crm.assigned.zones.join(', ')}</span> : null}
+                              </p>
+                            )}
                           </>
                         ) : (
                           <a href={dialHref(p.phone)} className="flex items-center gap-2 text-sm font-semibold text-gray-800 hover:text-green-700">

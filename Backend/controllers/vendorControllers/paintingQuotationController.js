@@ -31,13 +31,14 @@ const deriveInputs = async (body, settingsSnapshot, propertyType = '') => {
       deliveryCharge: 0,
       categoryBreakdown: null,
       gstPercentage: null,
-      unpricedRooms: []
+      unpricedRooms: [],
+      vendorExtras: undefined
     };
   }
   // Simple pricing: area x the brand tier's ₹/sqft the vendor picked for each room, plus the rate
   // card's waterproofing / delivery / GST. See utils/paintingSimpleCalculator.js.
   const rateCard = await PaintingRateCard.getCard();
-  const derived = await buildSimpleQuoteInputs(body.rooms, rateCard);
+  const derived = await buildSimpleQuoteInputs(body.rooms, rateCard, { seepage: body.seepage, addOns: body.extraAddOns });
   return {
     rooms: derived.rooms,
     property: { ...derived.property, propertyType: propertyType || '' },
@@ -47,7 +48,8 @@ const deriveInputs = async (body, settingsSnapshot, propertyType = '') => {
     deliveryCharge: derived.deliveryCharge,
     categoryBreakdown: derived.categoryBreakdown,
     gstPercentage: Number(rateCard.gstPercentage),
-    unpricedRooms: derived.unpricedRooms
+    unpricedRooms: derived.unpricedRooms,
+    vendorExtras: derived.vendorExtras
   };
 };
 
@@ -62,10 +64,38 @@ exports.getColors = async (req, res) => {
     if (req.query.brandId) q.brandId = req.query.brandId;
     const colors = await PaintColor.find(q).sort({ displayOrder: 1, name: 1 }).select('brandId name code hex image ratePerSqft').lean();
     const card = await PaintingRateCard.getCard();
-    res.json({ success: true, data: colors, putty: { single: card.puttySingleRate || 0, double: card.puttyDoubleRate || 0 } });
+    res.json({
+      success: true, data: colors,
+      putty: { single: card.puttySingleRate || 0, double: card.puttyDoubleRate || 0, triple: card.puttyTripleRate || 0 },
+      primerRate: card.primerRate || 0,
+      primer: {
+        single: card.primerSingleRate || card.primerRate || 0,
+        double: card.primerDoubleRate || (card.primerSingleRate || card.primerRate || 0) * 2,
+        triple: card.primerTripleRate || (card.primerSingleRate || card.primerRate || 0) * 3
+      },
+      extraFinishes: (card.extraFinishes || []).filter((f) => f.isActive !== false)
+        .map((f) => ({ _id: f._id, name: f.name, single: f.singleRate || 0, double: f.doubleRate || 0, triple: f.tripleRate || 0 }))
+    });
   } catch (error) {
     console.error('Error fetching paint colours for vendor:', error);
     res.status(500).json({ success: false, message: 'Failed to load colours' });
+  }
+};
+
+// GET /api/vendor/painting/extras - seepage rate and the add-ons the vendor can put on the quotation
+exports.getExtras = async (req, res) => {
+  try {
+    const card = await PaintingRateCard.getCard();
+    res.json({
+      success: true,
+      data: {
+        seepageRatePerSqft: card.seepageRatePerSqft || 0,
+        addOns: (card.vendorAddOns || []).filter((a) => a.isActive !== false).map((a) => ({ _id: a._id, name: a.name, description: a.description || '', price: a.price || 0, unit: a.unit || 'FIXED' }))
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching painting extras:', error);
+    res.status(500).json({ success: false, message: 'Failed to load the add-ons' });
   }
 };
 
@@ -155,7 +185,7 @@ exports.createQuotation = async (req, res) => {
     const activeSettings = await PaintingSettings.findOne({ isDefault: true }).populate('activeVersionId');
     const settingsSnapshot = activeSettings?.activeVersionId?.snapshot || null;
 
-    const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms } =
+    const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms, vendorExtras } =
       await deriveInputs(req.body, settingsSnapshot, consultation.propertyType);
     const effectiveGst = derivedGst !== null && derivedGst !== undefined && Number.isFinite(derivedGst) ? derivedGst : gstPercentage;
 
@@ -213,6 +243,7 @@ exports.createQuotation = async (req, res) => {
       jobStartDate: jobStartDate || null,
       deliveryCharge: categoryBreakdown ? categoryBreakdown.delivery : 0,
       categoryBreakdown: categoryBreakdown || undefined,
+      vendorExtras: vendorExtras || null,
 
       // Settings & Engine Audit Metadata
       settingsProfileId: activeSettings ? activeSettings._id : null,
@@ -300,7 +331,7 @@ exports.updateQuotation = async (req, res) => {
       }
     }
 
-    const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms } =
+    const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms, vendorExtras } =
       await deriveInputs(req.body, settingsSnapshot, (await PaintingConsultation.findById(quotation.consultationId).select('propertyType').lean())?.propertyType);
     const effectiveGst = derivedGst !== null && derivedGst !== undefined && Number.isFinite(derivedGst) ? derivedGst : gstPercentage;
 
@@ -343,6 +374,7 @@ exports.updateQuotation = async (req, res) => {
     quotation.painterDays = painterDays !== undefined ? (Number(painterDays) || 0) : quotation.painterDays;
     quotation.painterCategory = painterCategory === 'SMB' || painterCategory === 'POD' ? painterCategory : quotation.painterCategory;
     quotation.jobStartDate = jobStartDate !== undefined ? (jobStartDate || null) : quotation.jobStartDate;
+    if (vendorExtras !== undefined) quotation.vendorExtras = vendorExtras;
     if (categoryBreakdown) {
       quotation.categoryBreakdown = categoryBreakdown;
       quotation.deliveryCharge = categoryBreakdown.delivery;

@@ -1118,6 +1118,70 @@ const verifyPlanPayment = async (req, res) => {
   }
 };
 
+// ── Penalty: a customer with a pending penalty pays it first, then can book ──
+const getPenalty = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select('wallet.penalty');
+    res.json({ success: true, penalty: Math.max(0, Number(user?.wallet?.penalty) || 0) });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Could not load the penalty' });
+  }
+};
+
+const createPenaltyOrder = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select('wallet.penalty penaltyOrder');
+    const penalty = Math.round(Math.max(0, Number(user?.wallet?.penalty) || 0) * 100) / 100;
+    if (penalty <= 0) return res.status(400).json({ success: false, message: 'You have no pending penalty.' });
+
+    const orderResult = await createOrder(penalty, 'INR', `PEN_${Date.now()}`.slice(0, 40), { type: 'penalty', userId: String(req.user.id) });
+    if (!orderResult.success) return res.status(500).json({ success: false, message: 'Could not start the payment. Please try again.' });
+
+    await User.updateOne({ _id: req.user.id }, { $set: { 'wallet.penaltyOrder': { orderId: orderResult.orderId, amount: penalty } } });
+    res.json({ success: true, data: { orderId: orderResult.orderId, amount: penalty, key: process.env.RAZORPAY_KEY_ID } });
+  } catch (error) {
+    console.error('[Penalty] create order failed:', error);
+    res.status(500).json({ success: false, message: 'Could not start the payment. Please try again.' });
+  }
+};
+
+const verifyPenaltyPayment = async (req, res) => {
+  try {
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
+    if (!verifyPayment(razorpay_order_id, razorpay_payment_id, razorpay_signature)) {
+      return res.status(400).json({ success: false, message: 'Payment could not be verified.' });
+    }
+    // Claim the order atomically so a double callback clears the penalty once only.
+    const claimed = await User.findOneAndUpdate(
+      { _id: req.user.id, 'wallet.penaltyOrder.orderId': razorpay_order_id },
+      { $set: { 'wallet.penaltyOrder': { orderId: '', amount: 0 } } },
+      { new: false }
+    ).select('wallet.penalty wallet.penaltyOrder');
+    if (!claimed) {
+      const now = await User.findById(req.user.id).select('wallet.penalty');
+      return res.json({ success: true, message: 'Penalty already settled.', penalty: Math.max(0, Number(now?.wallet?.penalty) || 0) });
+    }
+    const paid = Math.min(Number(claimed.wallet?.penaltyOrder?.amount) || 0, Number(claimed.wallet?.penalty) || 0);
+    const after = await User.findOneAndUpdate({ _id: req.user.id }, { $inc: { 'wallet.penalty': -paid } }, { new: true }).select('wallet.penalty');
+    if ((after?.wallet?.penalty || 0) < 0.005) await User.updateOne({ _id: req.user.id }, { $set: { 'wallet.penalty': 0 } });
+
+    try {
+      const Transaction = require('../../models/Transaction');
+      await Transaction.create({
+        userId: req.user.id, type: 'penalty', amount: paid, status: 'completed', paymentMethod: 'razorpay',
+        description: 'Penalty paid by the customer',
+        metadata: { type: 'penalty_payment', razorpayOrderId: razorpay_order_id, razorpayPaymentId: razorpay_payment_id }
+      });
+    } catch (txErr) {
+      console.error('[Penalty] could not record the transaction:', txErr.message);
+    }
+    res.json({ success: true, message: 'Penalty paid. You can book now.', penalty: Math.max(0, Number(after?.wallet?.penalty) || 0) });
+  } catch (error) {
+    console.error('[Penalty] verify failed:', error);
+    res.status(500).json({ success: false, message: 'Could not confirm the payment.' });
+  }
+};
+
 const getBookingInvoices = async (req, res) => {
   try {
     const { bookingId } = req.params;
@@ -1261,6 +1325,9 @@ module.exports = {
   createPlanOrder,
   verifyPlanPayment,
   getUpgradeDetails,
-  getBookingInvoices
+  getBookingInvoices,
+  getPenalty,
+  createPenaltyOrder,
+  verifyPenaltyPayment
 };
 

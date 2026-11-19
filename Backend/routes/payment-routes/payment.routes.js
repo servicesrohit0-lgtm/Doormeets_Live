@@ -16,7 +16,10 @@ const {
   confirmCashCollection,
   createPlanOrder,
   verifyPlanPayment,
-  getUpgradeDetails
+  getUpgradeDetails,
+  getPenalty,
+  createPenaltyOrder,
+  verifyPenaltyPayment
 } = require('../../controllers/paymentControllers/paymentController');
 
 // Validation rules
@@ -69,6 +72,9 @@ router.get('/history', authenticate, isUser, getPaymentHistory);
 router.post('/plan/create-order', authenticate, isUser, blockIfOnlinePaymentDisabled, createPlanOrder);
 router.post('/plan/verify', authenticate, isUser, verifyPlanPayment);
 router.get('/plan/upgrade-details', authenticate, isUser, getUpgradeDetails);
+router.get('/penalty', authenticate, isUser, getPenalty);
+router.post('/penalty/create-order', authenticate, isUser, createPenaltyOrder);
+router.post('/penalty/verify', authenticate, isUser, verifyPenaltyPayment);
 
 module.exports = router;
 

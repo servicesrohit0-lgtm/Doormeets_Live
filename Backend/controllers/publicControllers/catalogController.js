@@ -2506,6 +2506,18 @@ const resolveZoneByCoordinates = async (req, res) => {
   }
 };
 
+// GET /api/public/zones/payment-options?zoneId= — which ways of paying the zone allows
+const getZonePaymentOptions = async (req, res) => {
+  try {
+    const Zone = require('../../models/Zone');
+    const id = String(req.query.zoneId || '');
+    const zone = /^[a-f0-9]{24}$/i.test(id) ? await Zone.findById(id).select('codEnabled onlinePaymentEnabled').lean() : null;
+    res.json({ success: true, codEnabled: zone ? zone.codEnabled !== false : true, onlinePaymentEnabled: zone ? zone.onlinePaymentEnabled !== false : true });
+  } catch (error) {
+    res.json({ success: true, codEnabled: true, onlinePaymentEnabled: true });
+  }
+};
+
 // IMAGE_CONSULTANT catalog browse — the customer-facing PDP-style listing for an
 // image-consultant category (see admin consultantProductController.js for the CRUD side).
 const getPublicConsultantProducts = async (req, res) => {
@@ -2854,5 +2866,6 @@ module.exports = {
   getPublicTrainingData,
   registerInterest,
   getPublicServiceDynamicDetails,
-  resolveZoneByCoordinates
+  resolveZoneByCoordinates,
+  getZonePaymentOptions
 };

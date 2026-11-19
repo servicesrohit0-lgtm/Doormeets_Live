@@ -20,6 +20,38 @@ const stampBlockedUntil = (rules, existingRules) => {
   });
 };
 
+// Zone-wise COD / online payment switches (Settings > Zone-wise payments)
+exports.listZonePayments = async (req, res) => {
+  try {
+    const Zone = require('../../models/Zone');
+    const zones = await Zone.find({}).select('name isActive codEnabled onlinePaymentEnabled').sort({ name: 1 }).lean();
+    res.json({ success: true, zones: zones.map((z) => ({ _id: z._id, name: z.name, isActive: z.isActive !== false, codEnabled: z.codEnabled !== false, onlinePaymentEnabled: z.onlinePaymentEnabled !== false })) });
+  } catch (error) {
+    console.error('[Settings] listZonePayments error:', error);
+    res.status(500).json({ success: false, message: 'Failed to load the zone payment settings' });
+  }
+};
+
+exports.updateZonePayment = async (req, res) => {
+  try {
+    const Zone = require('../../models/Zone');
+    const zone = await Zone.findById(req.params.zoneId).select('name codEnabled onlinePaymentEnabled');
+    if (!zone) return res.status(404).json({ success: false, message: 'Zone not found' });
+    const cod = req.body.codEnabled !== undefined ? req.body.codEnabled !== false : zone.codEnabled !== false;
+    const online = req.body.onlinePaymentEnabled !== undefined ? req.body.onlinePaymentEnabled !== false : zone.onlinePaymentEnabled !== false;
+    if (!cod && !online) {
+      return res.status(400).json({ success: false, message: 'Keep at least one way to pay switched on for this zone.' });
+    }
+    zone.codEnabled = cod;
+    zone.onlinePaymentEnabled = online;
+    await zone.save();
+    res.json({ success: true, message: `${zone.name}: ${cod ? 'COD on' : 'COD off'}, ${online ? 'online on' : 'online off'}.`, zone: { _id: zone._id, name: zone.name, codEnabled: cod, onlinePaymentEnabled: online } });
+  } catch (error) {
+    console.error('[Settings] updateZonePayment error:', error);
+    res.status(500).json({ success: false, message: 'Could not save' });
+  }
+};
+
 exports.getSettings = async (req, res, next) => {
   try {
     let settings = await Settings.findOne({ type: 'global' });

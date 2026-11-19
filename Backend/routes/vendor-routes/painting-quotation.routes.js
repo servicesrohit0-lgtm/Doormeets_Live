@@ -28,6 +28,7 @@ router.get('/labour-rates', getLabourRates);
 router.get('/template/:consultationId', getTemplateForConsultation);
 router.get('/settings', getSettingsForVendor);
 router.get('/colors', require('../../controllers/vendorControllers/paintingQuotationController').getColors);
+router.get('/extras', require('../../controllers/vendorControllers/paintingQuotationController').getExtras);
 router.get('/opening-paints', require('../../controllers/vendorControllers/paintingQuotationController').getOpeningPaints);
 
 module.exports = router;

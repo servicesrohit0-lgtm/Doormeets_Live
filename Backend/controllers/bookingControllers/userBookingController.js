@@ -201,6 +201,16 @@ const createBooking = async (req, res) => {
     // never to the vendor.
     const r2p = (n) => parseFloat(Number(n).toFixed(2));
     const pendingPenalty = r2p(Math.max(0, Number(user?.wallet?.penalty) || 0));
+    // A customer with a pending penalty must pay it first (Pay penalty in the app); only then can they book.
+    // Bookings an admin makes for the customer are not blocked: the admin collects it with that booking.
+    if (pendingPenalty > 0 && !req.body.adminNoOtp) {
+      return res.status(403).json({
+        success: false,
+        code: 'PENALTY_DUE',
+        penalty: pendingPenalty,
+        message: `You have a pending penalty of ₹${pendingPenalty}. Please pay it first to book a service.`
+      });
+    }
     // Pre-tax / GST split of the penalty is computed just before the booking is saved, once the
     // zone is known, at the SAME GST % the admin's income on this booking is taxed at.
     let penaltyNet = 0;
@@ -290,6 +300,18 @@ const createBooking = async (req, res) => {
       // the customer (browsing is unaffected) — only NEW order/booking creation is blocked, with
       // whatever message the admin set for this zone. This is deliberately separate from
       // isActive/isComingSoon, which hide the zone entirely.
+      // Zone-wise payment switches (Admin > Settings): COD off = online only, online off = pay at home only.
+      if (!req.body.adminNoOtp) {
+        const wantsCod = paymentMethod === 'pay_at_home';
+        const wantsOnline = ['online', 'razorpay'].includes(String(paymentMethod || '').toLowerCase());
+        if (wantsCod && resolvedBookingZone.codEnabled === false) {
+          return res.status(400).json({ success: false, code: 'ZONE_COD_DISABLED', message: `Pay at home is not available in ${resolvedBookingZone.name}. Please pay online.` });
+        }
+        if (wantsOnline && resolvedBookingZone.onlinePaymentEnabled === false) {
+          return res.status(400).json({ success: false, code: 'ZONE_ONLINE_DISABLED', message: `Online payment is not available in ${resolvedBookingZone.name}. Please choose pay at home.` });
+        }
+      }
+
       if (resolvedBookingZone.isOrderingPaused) {
         return res.status(400).json({
           success: false,

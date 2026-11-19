@@ -48,6 +48,10 @@ const zoneSchema = new mongoose.Schema({
     trim: true,
     default: ''
   },
+  // Which ways of paying customers get when they book in this zone (Admin > Settings > Zone-wise payments).
+  // COD off = only online payment is offered; online off = only pay at home.
+  codEnabled: { type: Boolean, default: true },
+  onlinePaymentEnabled: { type: Boolean, default: true },
   displayOrder: {
     type: Number,
     default: 0

@@ -1273,7 +1273,7 @@ exports.updateRateCard = async (req, res) => {
   try {
     const PaintingRateCard = require('../../models/PaintingRateCard');
     const card = await PaintingRateCard.getCard();
-    const { gstPercentage, deliveryCharge, waterproofing, addOns, openingPaints, advancePercent, vendorProfitPercent, puttySingleRate, puttyDoubleRate } = req.body || {};
+    const { gstPercentage, deliveryCharge, waterproofing, addOns, openingPaints, advancePercent, vendorProfitPercent, puttySingleRate, puttyDoubleRate, puttyTripleRate, primerRate, primerSingleRate, primerDoubleRate, primerTripleRate, extraFinishes, seepageRatePerSqft, vendorAddOns } = req.body || {};
 
     const num = (v, label) => {
       const n = Number(v);
@@ -1285,6 +1285,36 @@ exports.updateRateCard = async (req, res) => {
     if (deliveryCharge !== undefined) card.deliveryCharge = num(deliveryCharge, 'Delivery charge');
     if (puttySingleRate !== undefined) card.puttySingleRate = num(puttySingleRate, 'Putty (single coat) rate');
     if (puttyDoubleRate !== undefined) card.puttyDoubleRate = num(puttyDoubleRate, 'Putty (double coat) rate');
+    if (puttyTripleRate !== undefined) card.puttyTripleRate = num(puttyTripleRate, 'Putty (triple hath) rate');
+    if (primerRate !== undefined) card.primerRate = num(primerRate, 'Primer rate');
+    if (primerSingleRate !== undefined) card.primerSingleRate = num(primerSingleRate, 'Primer (single hath) rate');
+    if (primerDoubleRate !== undefined) card.primerDoubleRate = num(primerDoubleRate, 'Primer (double hath) rate');
+    if (primerTripleRate !== undefined) card.primerTripleRate = num(primerTripleRate, 'Primer (triple hath) rate');
+    if (Array.isArray(extraFinishes)) {
+      card.extraFinishes = extraFinishes
+        .filter((f) => String(f?.name || '').trim())
+        .map((f) => ({
+          ...(f._id ? { _id: f._id } : {}),
+          name: String(f.name).trim(),
+          singleRate: num(f.singleRate || 0, `${String(f.name).trim()} (single hath) rate`),
+          doubleRate: num(f.doubleRate || 0, `${String(f.name).trim()} (double hath) rate`),
+          tripleRate: num(f.tripleRate || 0, `${String(f.name).trim()} (triple hath) rate`),
+          isActive: f.isActive !== false
+        }));
+    }
+    if (seepageRatePerSqft !== undefined) card.seepageRatePerSqft = num(seepageRatePerSqft, 'Seepage rate');
+    if (Array.isArray(vendorAddOns)) {
+      card.vendorAddOns = vendorAddOns
+        .filter((a) => String(a?.name || '').trim())
+        .map((a) => ({
+          ...(a._id ? { _id: a._id } : {}),
+          name: String(a.name).trim(),
+          description: String(a.description || '').trim(),
+          price: num(a.price, `${String(a.name).trim()} price`),
+          unit: a.unit === 'PER_SQFT' ? 'PER_SQFT' : 'FIXED',
+          isActive: a.isActive !== false
+        }));
+    }
     if (vendorProfitPercent !== undefined) {
       if (vendorProfitPercent === null || vendorProfitPercent === '') card.vendorProfitPercent = null;
       else {

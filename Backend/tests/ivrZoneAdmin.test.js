@@ -53,6 +53,14 @@ test('a zone admin with their own IVR line sees only the users assigned to it', 
   assert.deepStrictEqual(await names(other), [], 'the other Indore admin has a line but nobody assigned yet');
   assert.strictEqual((await names(boss)).length, 4, 'Super Admin sees all');
 
+  // the number's own list of assigned people, and the zone admin shown in the Super Admin's user list
+  const who = await call(ivr.linePeople, { user: asu(boss), params: { id: line1._id } });
+  assert.deepStrictEqual(who.body.data.users.map((u) => u.name).sort(), ['U0', 'U1']);
+  const all = await call(crm.listPeople, { user: asu(boss), query: { limit: 50 } });
+  const u0 = all.body.data.find((u) => u.name === 'U0');
+  assert.strictEqual(u0.crm.assigned.admin, 'Harsh');
+  assert.deepStrictEqual(u0.crm.assigned.zones, ['Indore']);
+
   // Search Details: assigned user is found (with the agent to call); an unassigned one is not
   const found = await call(crm.searchDetails, { user: asu(harsh), query: { phone: users[0].phone } });
   assert.strictEqual(found.body.data[0].doc?.crm?.ivrAgentId?.number || found.body.data[0].profile?.crm?.ivrAgentId?.number, '7879363299');

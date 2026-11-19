@@ -1475,6 +1475,7 @@ const createTicketForUser = async (req, res) => {
 };
 
 module.exports = {
+  ticketScopeFilter,
   getDashboardStats,
   getAllTickets,
   getTicketDetails,

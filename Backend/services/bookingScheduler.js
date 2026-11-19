@@ -156,6 +156,18 @@ class BookingScheduler {
         console.error('[BookingScheduler] Settings fetch error:', sErr);
       }
 
+      // --- PAY-FIRST BOOKINGS NOBODY PAID FOR: cancel them after a while ---
+      try {
+        const unpaidBefore = new Date(Date.now() - 20 * 60 * 1000);
+        const abandoned = await Booking.updateMany(
+          { status: BOOKING_STATUS.AWAITING_PAYMENT, vendorId: null, paymentStatus: 'pending', createdAt: { $lte: unpaidBefore } },
+          { $set: { status: BOOKING_STATUS.CANCELLED, cancellationReason: 'Payment was not completed', cancelledAt: new Date() } }
+        );
+        if (abandoned.modifiedCount) console.log(`[BookingScheduler] Cancelled ${abandoned.modifiedCount} unpaid pay-first booking(s).`);
+      } catch (unpaidErr) {
+        console.error('[BookingScheduler] Unpaid booking cleanup error:', unpaidErr);
+      }
+
       // --- CHECK AND REVERT EXPIRED ADMIN ASSIGNMENTS ---
       let adminAssignmentsProcessed = false;
       try {

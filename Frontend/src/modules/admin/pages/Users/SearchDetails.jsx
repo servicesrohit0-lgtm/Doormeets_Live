@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { FiSearch, FiPhone, FiMessageSquare, FiCalendar, FiShoppingBag, FiClock, FiUser, FiBriefcase } from 'react-icons/fi';
+import PersonTickets from './PersonTickets';
 import adminCrmService from '../../../../services/adminCrmService';
 
 const dateTime = (value) => value ? new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
@@ -119,7 +120,10 @@ const SearchDetails = () => {
               <div className="rounded-xl bg-gray-50 p-3"><p className="text-xs text-gray-500">Total bookings</p><p className="mt-1 text-xl font-bold text-gray-900">{item.bookingCount}</p></div>
               {Object.entries(item.bookingStatusCounts || {}).map(([status, count]) => <div key={status} className="rounded-xl bg-gray-50 p-3"><p className="text-xs capitalize text-gray-500">{status.replace(/_/g, ' ')}</p><p className="mt-1 text-xl font-bold text-gray-900">{count}</p></div>)}
               <div className="rounded-xl bg-gray-50 p-3"><p className="text-xs text-gray-500">Support calls logged</p><p className="mt-1 text-xl font-bold text-gray-900">{item.callCount}</p></div>
+              <div className="rounded-xl bg-indigo-50 p-3"><p className="text-xs text-indigo-600">Support tickets</p><p className="mt-1 text-xl font-bold text-indigo-900">{item.tickets?.total ?? 0}</p></div>
             </section>
+
+            <PersonTickets tickets={item.tickets} type={item.type} />
 
             <section>
               <h3 className="mb-2 flex items-center gap-2 font-bold text-gray-800"><FiShoppingBag /> Booking history ({item.bookingCount})</h3>

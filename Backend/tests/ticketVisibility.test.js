@@ -88,6 +88,15 @@ test('internal tickets reach only the assigned admin; public ones also reach the
   const vendorSees = vendorList.body.data.map((t) => String(t._id));
   assert.ok(vendorSees.includes(String(tPublicVendor._id)), 'the vendor sees the public ticket');
   assert.ok(!vendorSees.includes(String(tInternal._id)), 'and never the internal one');
+  // Search Details: the tickets about this vendor, as each admin is allowed to see them
+  const crm = require('../controllers/adminControllers/crmPeopleController');
+  const sd = async (user) => (await call(crm.searchDetails, { user, query: { phone: vendor.phone } })).body.data.find((r) => r.type === 'vendor');
+  const bossView = await sd(asBoss);
+  assert.strictEqual(bossView.tickets.total, 2, 'Super Admin: the vendor public ticket and the internal one (the other public ticket is about the customer)');
+  assert.ok(bossView.tickets.items.some((t) => t.visibility === 'internal' && t.assignedTo === 'GondiaAdmin'));
+  assert.strictEqual(await sd(asGondia), undefined, 'a zone admin cannot even look up a vendor of another zone');
+  const indoreView = await sd(asIndore);
+  assert.deepStrictEqual(indoreView.tickets.items.map((t) => t.subject), ['Welcome'], 'the vendor zone admin sees the public ticket, not the internal one that moved to another admin');
   const userList = await call(userApp.getMyTickets, { user: { id: customer._id } });
   assert.ok(userList.body.data.some((t) => String(t._id) === String(tPublicUser._id)), 'the user sees the public ticket');
 });

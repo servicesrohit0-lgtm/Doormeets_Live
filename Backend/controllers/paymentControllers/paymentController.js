@@ -109,6 +109,13 @@ const createPaymentOrder = async (req, res) => {
       });
     }
 
+    // pay-first group: the one payment covers just the bookings waiting for it (a sibling that found
+    // no partner, say, is not charged)
+    if (bookingGroupId) {
+      const waiting = bookings.filter((b) => b.status === BOOKING_STATUS.AWAITING_PAYMENT && !b.vendorId);
+      if (waiting.length) { bookings.length = 0; bookings.push(...waiting); }
+    }
+
     if (paymentMethod) {
       for (const b of bookings) {
         b.paymentMethod = paymentMethod;
@@ -286,7 +293,11 @@ const verifyPaymentWebhook = async (req, res) => {
 
     // Update booking status based on current state
     const wasAwaitingPayment = booking.status === BOOKING_STATUS.AWAITING_PAYMENT;
-    if (wasAwaitingPayment && booking.paymentMethod === 'pay_at_home') {
+    // pay-first: the customer paid before any vendor was involved — now the vendor search starts
+    const payFirstSettled = wasAwaitingPayment && !booking.vendorId && !isAddonPayment && booking.paymentMethod !== 'pay_at_home';
+    if (payFirstSettled) {
+      booking.status = BOOKING_STATUS.SEARCHING;
+    } else if (wasAwaitingPayment && booking.paymentMethod === 'pay_at_home') {
       booking.status = BOOKING_STATUS.SEARCHING;
     } else if ([BOOKING_STATUS.PENDING, BOOKING_STATUS.SEARCHING, BOOKING_STATUS.AWAITING_PAYMENT].includes(booking.status)) {
       booking.status = BOOKING_STATUS.CONFIRMED;
@@ -306,12 +317,21 @@ const verifyPaymentWebhook = async (req, res) => {
     }
     await booking.save();
 
-    if (wasAwaitingPayment && booking.paymentMethod === 'pay_at_home') {
+    if (payFirstSettled) {
+      // the visits createBooking skipped while the booking was waiting for this payment
+      try {
+        await require('../../services/workflowScheduler').scheduleVisitsForBooking(booking);
+      } catch (schedErr) {
+        console.error('[Webhook] Visit scheduling after payment failed:', schedErr);
+      }
+    }
+
+    if ((wasAwaitingPayment && booking.paymentMethod === 'pay_at_home') || payFirstSettled) {
       try {
         const { getScheduler } = require('../../services/bookingScheduler');
         const scheduler = getScheduler();
         if (scheduler) {
-          console.log(`[Webhook] Triggering vendor search broadcast for booking ${booking.bookingNumber} post COD-advance payment.`);
+          console.log(`[Webhook] Triggering vendor search broadcast for booking ${booking.bookingNumber} after its payment.`);
           await scheduler.broadcastBookingSearch(booking._id.toString());
         }
       } catch (searchErr) {

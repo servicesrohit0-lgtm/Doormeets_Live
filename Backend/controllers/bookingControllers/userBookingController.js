@@ -1129,7 +1129,27 @@ const createBooking = async (req, res) => {
       computedCodAdvanceAmount = 0;
     }
 
+    // COD (pay at home): the advance is whatever admin set on that service / package (Services > COD
+    // advance). With an advance the customer pays it FIRST and the vendor search starts after that;
+    // with none (0) nothing is paid in the app and the whole amount is collected at home.
     if (paymentMethod === 'pay_at_home' && computedCodAdvanceAmount > 0) {
+      bookingStatus = BOOKING_STATUS.AWAITING_PAYMENT;
+    }
+
+    // ONLINE: the customer pays FIRST. The booking is kept in `awaiting_payment` (not shown to any
+    // vendor, no search) until the payment is verified; that verification (paymentController) then
+    // starts the vendor search. Not for admin bookings, a customer-picked vendor, bidding, a Plus
+    // purchase, or a booking nobody can take (those keep the old flow), and never when nothing is due.
+    const wantsOnline = ['online', 'razorpay'].includes(String(paymentMethod || '').toLowerCase());
+    const payFirst = wantsOnline
+      && !req.body.adminNoOtp
+      && !onlinePaymentBlocked
+      && !vendorId
+      && !isBiddingRequired
+      && !isPlusAdded
+      && bookingStatus === BOOKING_STATUS.SEARCHING
+      && Number(finalAmount) > 0;
+    if (payFirst) {
       bookingStatus = BOOKING_STATUS.AWAITING_PAYMENT;
     }
 
@@ -1327,7 +1347,8 @@ const createBooking = async (req, res) => {
     // Send immediate response to the client. All subsequent operations will run in the background.
     const responsePayload = {
       success: true,
-      message: nearbyVendors.length === 0 ? 'No vendors available at the moment.' : 'Booking created successfully. We are finding vendors for you.',
+      paymentRequired: payFirst,
+      message: nearbyVendors.length === 0 ? 'No vendors available at the moment.' : (payFirst ? 'Booking created. Complete the payment and we will find a partner for you.' : 'Booking created successfully. We are finding vendors for you.'),
       data: {
         _id: booking._id,
         bookingNumber: booking.bookingNumber,
@@ -1359,7 +1380,8 @@ const createBooking = async (req, res) => {
     setImmediate(async () => {
       try {
         if (booking.status === BOOKING_STATUS.AWAITING_PAYMENT) {
-          console.log(`[CreateBooking][bg] Booking ${booking._id} requires COD advance payment upfront. Skipping background vendor matching/notifications.`);
+          // pay-first: no vendor is told anything until the payment is verified (paymentController)
+          console.log(`[CreateBooking][bg] Booking ${booking._id} is waiting for the customer's payment. Skipping background vendor matching/notifications.`);
           return;
         }
 
@@ -1630,8 +1652,11 @@ const getUserBookings = async (req, res) => {
     const userId = req.user.id;
     const { status, startDate, endDate, page = 1, limit = 10 } = req.query;
 
-    // Build query
-    const query = { userId };
+    // Build query. A pay-first booking that was never paid (no vendor, still unpaid) is not a booking yet.
+    const query = {
+      userId,
+      $nor: [{ status: BOOKING_STATUS.AWAITING_PAYMENT, vendorId: null, paymentStatus: PAYMENT_STATUS.PENDING }]
+    };
     if (status) {
       if (status.includes(',')) {
         query.status = { $in: status.split(',') };
@@ -1857,9 +1882,15 @@ const cancelBooking = async (req, res) => {
       });
     }
 
+    // A paid booking is cancelled by the customer directly within the free-cancel window (3 minutes from
+    // creating it) — the money goes back to their wallet below. Only after that window does a paid
+    // booking become a cancellation REQUEST that admin has to approve.
+    const { CANCEL_WINDOW_MS: FREE_CANCEL_MS } = require('../../utils/constants');
+    const withinFreeCancelWindow = (Date.now() - new Date(booking.createdAt).getTime()) <= FREE_CANCEL_MS;
+
     // Check if the booking is paid (online, success, paid, completed)
     const isPaidBooking = ['success', 'completed', 'paid'].includes(booking.paymentStatus?.toLowerCase());
-    if (isPaidBooking) {
+    if (isPaidBooking && !withinFreeCancelWindow) {
       booking.cancelRequestStatus = 'pending';
       booking.cancelRequestedBy = 'user';
       booking.cancelRequestReason = cancellationReason || 'User requested cancellation after payment';
@@ -1954,7 +1985,7 @@ const cancelBooking = async (req, res) => {
 
     const hasStartedJourney = !!booking.journeyStartedAt;
     const isPaid = ['success', 'completed', 'paid', 'partially_paid'].includes(booking.paymentStatus?.toLowerCase());
-    const isWalletOrOnline = ['wallet', 'razorpay', 'upi', 'card', 'pay_at_home'].includes(booking.paymentMethod);
+    const isWalletOrOnline = ['wallet', 'razorpay', 'online', 'upi', 'card', 'pay_at_home'].includes(booking.paymentMethod);
     const isCash = booking.paymentMethod === 'cash';
 
     cancellationFee = 0;

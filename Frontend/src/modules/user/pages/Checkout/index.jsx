@@ -691,8 +691,14 @@ const Checkout = () => {
       }
     }
 
+    // an unpaid booking from a payment that was closed / failed: pay for that one again, do not create another
+    if (isAwaitingPayment(bookingRequest)) {
+      await handleUpfrontPayment(bookingRequest, bookingGroupId, 'online');
+      return;
+    }
+
     try {
-      setShowVendorModal(true);
+      setShowVendorModal(false); // no search popup: the booking page shows the searching text
       setCurrentStep('searching');
       setSearchFailureMessage('');
 
@@ -835,6 +841,15 @@ const Checkout = () => {
         setGroupBookings(createdBookings);
         setBookingGroupId(response.bookingGroupId || null);
 
+        // ONLINE: pay first. The search starts only once the payment is verified.
+        if (needsPaymentFirst(createdBookings)) {
+          setShowVendorModal(false);
+          setSearchingVendors(false);
+          setCurrentStep('details');
+          await handleUpfrontPayment(primaryBooking, response.bookingGroupId || null, 'online');
+          return;
+        }
+
         if (paymentMethod === 'pay_at_home' && finalCodAdvanceAmount > 0) {
           setShowVendorModal(false);
           setSearchingVendors(false);
@@ -884,10 +899,25 @@ const Checkout = () => {
       const message = error.response?.data?.message || 'Failed to initiate booking request. Please try again.';
       setSearchFailureMessage(message);
       setCurrentStep('failed');
+      setShowVendorModal(true); // (online bookings had no popup open yet)
       setSearchingVendors(false);
     }
   };
 
+
+  // The search is running (online: after the payment; COD: right away): no popup — the booking page
+  // shows "searching" under the booking details, and follows the booking live from there.
+  useEffect(() => {
+    if (currentStep === 'waiting' && bookingRequest?._id) {
+      setShowVendorModal(false);
+      setSearchingVendors(false);
+      (async () => {
+        // the cart was consumed by this booking
+        try { if (category) await removeCategoryGlobal(category); else await clearCartGlobal(); } catch { /* the booking stands */ }
+        navigate(`/user/booking/${bookingRequest._id}`, { replace: true });
+      })();
+    }
+  }, [currentStep, bookingRequest?._id]);
 
   // Listen for real-time vendor acceptance
   useEffect(() => {
@@ -1110,8 +1140,14 @@ const Checkout = () => {
         return;
       }
 
-      // Open modal and start searching
-      setShowVendorModal(true);
+      // an unpaid booking from a payment that was closed / failed: pay for that one again, do not create another
+      if (isAwaitingPayment(bookingRequest)) {
+        await handleUpfrontPayment(bookingRequest, bookingGroupId, 'online');
+        return;
+      }
+
+      // no search popup: the booking page shows the searching text
+      setShowVendorModal(false);
       setCurrentStep('searching');
       setSearchingVendors(true);
       setSearchFailureMessage('');
@@ -1290,6 +1326,15 @@ const Checkout = () => {
       setBookingGroupId(bookingResponse.bookingGroupId || null);
       toast.dismiss();
 
+      // ONLINE: pay first. The search starts only once the payment is verified.
+      if (needsPaymentFirst(createdBookings)) {
+        setSearchingVendors(false);
+        setShowVendorModal(false);
+        setCurrentStep('details');
+        await handleUpfrontPayment(primaryBooking, bookingResponse.bookingGroupId || null, 'online');
+        return;
+      }
+
       if (paymentMethod === 'pay_at_home' && finalCodAdvanceAmount > 0) {
         setSearchingVendors(false);
         setShowVendorModal(false);
@@ -1370,10 +1415,15 @@ const Checkout = () => {
 
   // `targetGroupId` raises ONE order covering every booking of a multi-category checkout; without
   // it the order is raised against the single booking exactly as before.
-  const handleUpfrontPayment = async (targetBooking, targetGroupId = null) => {
+  // Online bookings are pay-first: the server keeps the booking in `awaiting_payment` (no partner is told
+  // anything) until the payment is verified, and the verified payment starts the search.
+  const isAwaitingPayment = (b) => !!b && String(b.status || '').toLowerCase() === 'awaiting_payment' && !b.vendorId;
+  const needsPaymentFirst = (list) => (list || []).some(isAwaitingPayment);
+
+  const handleUpfrontPayment = async (targetBooking, targetGroupId = null, method = 'pay_at_home') => {
     try {
       toast.loading('Creating payment order...');
-      const orderResponse = await paymentService.createOrder(targetBooking._id, 'pay_at_home', targetGroupId);
+      const orderResponse = await paymentService.createOrder(targetBooking._id, method, targetGroupId);
 
       if (!orderResponse.success) {
         toast.dismiss();
@@ -1400,7 +1450,11 @@ const Checkout = () => {
         currency: orderResponse.data.currency || 'INR',
         order_id: orderResponse.data.orderId,
         name: 'Doormeets',
-        description: `Advance Payment for ${targetBooking.serviceName || 'service'}`,
+        description: method === 'online' ? `Payment for ${targetBooking.serviceName || 'service'}` : `Advance Payment for ${targetBooking.serviceName || 'service'}`,
+        modal: {
+          // closed without paying: the booking stays unpaid and nothing is searched
+          ondismiss: () => toast('Payment not completed. Tap "Proceed to Pay" to try again.', { icon: 'ℹ️' })
+        },
         handler: async function (response) {
           try {
             toast.loading('Verifying payment...');
@@ -1413,7 +1467,7 @@ const Checkout = () => {
             toast.dismiss();
 
             if (verifyResponse.success) {
-              toast.success('Advance Payment successful!');
+              toast.success(method === 'online' ? 'Payment successful! Finding a partner for you…' : 'Advance Payment successful!');
 
               // Clear cart
               try {
@@ -1426,8 +1480,10 @@ const Checkout = () => {
               } catch (error) {
               }
 
-              // Show search modal now!
-              setShowVendorModal(true);
+              // it is paid now: the search has started on the server
+              setBookingRequest((prev) => (prev ? { ...prev, status: 'searching' } : prev));
+
+              // the search is running: the booking page shows it
               setCurrentStep('waiting');
               setSearchingVendors(true);
             } else {
@@ -2175,6 +2231,7 @@ const Checkout = () => {
   }, [isCodAvailable, paymentMethod, onlineDisabled]);
 
   const baseTotalAmount = netAfterLoyalty + pendingPenalty;
+  // COD (pay at home): the advance admin set on the service (0 = nothing to pay in the app).
   const baseAdvanceAmount = onlineDisabled ? 0 : customCodAdvanceSum;
   const baseRemainingAmount = Math.max(0, baseTotalAmount - baseAdvanceAmount);
 

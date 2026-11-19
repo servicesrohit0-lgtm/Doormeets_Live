@@ -26,8 +26,8 @@ const getAllBookings = async (req, res) => {
       limit = 20
     } = req.query;
 
-    // Build query
-    const query = {};
+    // Build query. A pay-first booking whose payment never happened is not a booking yet.
+    const query = { $nor: [{ status: 'awaiting_payment', vendorId: null, paymentStatus: 'pending' }] };
 
     if (manual === 'true') {
       // Active queue only: pending_admin or sent-to-vendor (requested + assignedByAdmin)

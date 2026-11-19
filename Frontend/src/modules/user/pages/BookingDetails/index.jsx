@@ -666,11 +666,13 @@ const BookingDetails = () => {
       };
 
       socket.on('booking_updated', handleUpdate);
+      socket.on('booking_accepted', handleUpdate); // a partner accepted: leave the "searching" view at once
       socket.on('notification', handleUpdate);
       socket.on('payment_required', handlePaymentRequired);
 
       return () => {
         socket.off('booking_updated', handleUpdate);
+        socket.off('booking_accepted', handleUpdate);
         socket.off('notification', handleUpdate);
         socket.off('payment_required', handlePaymentRequired);
       };
@@ -690,8 +692,12 @@ const BookingDetails = () => {
     // functionally-identical but not always byte-identical payload (or just churns through the
     // loading branch on every invalidated fetch) was still enough to blink the page every few
     // seconds. Leaving the cache alone lets a poll tick mostly return the untouched stale object.
+    // While a partner is still being found the status can change any second (accepted, assigned, no one
+    // available): take the fresh answer every time instead of the cached copy, which can be up to ~25 s old.
+    const stillFinding = ['requested', 'searching', 'bidding', 'pending_admin', 'awaiting_payment'].includes(booking.status?.toLowerCase());
     const pollInterval = setInterval(() => {
       if (!document.hidden) {
+        if (stillFinding) apiCache.invalidate(`user:booking:${id}`);
         loadBooking(true);
       }
     }, isCompletedOrCancelled ? 15000 : 5000);
@@ -770,7 +776,8 @@ const BookingDetails = () => {
       case 'cancelled':
       case 'no_vendors': return 'Cancelled';
       case 'requested':
-      case 'searching': return 'Finding Expert';
+      case 'pending_admin':
+      case 'searching': return 'Searching';
       case 'bidding': return 'Bidding in Progress';
       default: return status?.replace('_', ' ') || 'Pending';
     }
@@ -1264,16 +1271,16 @@ const BookingDetails = () => {
                     </div>
                     <div>
                       <h3 className="text-lg font-black text-dark-text leading-tight">
-                        {booking.status?.toLowerCase() === 'pending_admin' ? 'Routing to Admin' : 'Finding Your Expert'}
+                        Searching for a Partner
                       </h3>
                       <p className="text-[10px] font-bold text-amber-600 uppercase tracking-widest">
-                        {booking.status?.toLowerCase() === 'pending_admin' ? 'Manual Assignment Required' : (booking.status?.toLowerCase() === 'bidding' ? 'Accepting Quotes' : 'Broadcast in Progress')}
+                        {booking.status?.toLowerCase() === 'bidding' ? 'Accepting Quotes' : 'Searching…'}
                       </p>
                     </div>
                   </div>
                   <p className="text-sm text-secondary-text mb-4 leading-relaxed font-medium">
                     {booking.status?.toLowerCase() === 'pending_admin'
-                      ? "No immediate experts were available to accept your booking. We have routed your request to our admin team who will manually assign a professional to you shortly."
+                      ? "We are searching for a professional for your booking. You will be notified as soon as one is assigned."
                       : booking.status?.toLowerCase() === 'bidding'
                       ? "Partners are now submitting their best prices for your request. View the quotes below and pick the best one!"
                       : "We've sent your request to all verified experts in your area. You'll be notified automatically as soon as someone accepts."}
@@ -1283,8 +1290,8 @@ const BookingDetails = () => {
                       <span className="w-1.5 h-1.5 bg-amber-400 rounded-full animate-ping"></span>
                       <span>
                         {booking.status?.toLowerCase() === 'pending_admin'
-                          ? "Waiting for admin manual assignment..."
-                          : "Waiting for quotes from nearby partners..."}
+                          ? "Searching for a partner…"
+                          : "Searching for nearby partners…"}
                       </span>
                     </div>
                   </div>

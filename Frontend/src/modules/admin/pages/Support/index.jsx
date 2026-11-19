@@ -859,6 +859,12 @@ const AdminSupport = () => {
 
   // arriving from Search Details with a person picked: open "new ticket" with them already filled in
   useEffect(() => {
+    const openId = routeLocation.state?.openTicket;
+    if (openId) {
+      handleSelectTicket(openId);
+      routeNavigate(routeLocation.pathname, { replace: true, state: null });
+      return;
+    }
     const incoming = routeLocation.state?.newTicket;
     if (!incoming?.recipient?._id) return;
     setTicketPrefill(incoming);

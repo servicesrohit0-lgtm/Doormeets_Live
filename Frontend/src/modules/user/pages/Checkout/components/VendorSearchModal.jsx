@@ -164,59 +164,26 @@ const VendorSearchModal = ({
           <FiX strokeWidth={3} />
         </button>
 
-        {/* SEARCHING RADAR VIEW */}
+        {/* SEARCHING: just a plain line of text */}
         {isSearching && viewMode === 'searching' && (
-          <div className="flex flex-col items-center justify-center pt-10 pb-8 px-6 min-h-[480px]">
-            {/* Radar Animation */}
-            <div className="relative w-52 h-52 flex items-center justify-center mb-6">
-              <div className="absolute inset-0 rounded-full border-2 opacity-20 animate-ping" style={{ borderColor: themeColors.brand.teal, animationDuration: '3s' }}></div>
-              <div className="absolute inset-4 rounded-full border opacity-40 animate-ping" style={{ borderColor: themeColors.brand.teal, animationDuration: '3s', animationDelay: '0.6s' }}></div>
-              <div className="absolute inset-0 rounded-full animate-spin-slow opacity-30" style={{ background: `conic-gradient(transparent 180deg, ${themeColors.brand.teal})`, animationDuration: '4s' }}></div>
-              <div className="relative z-10 w-20 h-20 rounded-full shadow-lg flex items-center justify-center p-1" style={{ backgroundColor: 'var(--card-bg)' }}>
-                <div className="w-full h-full rounded-full flex items-center justify-center relative overflow-hidden" style={{ background: `linear-gradient(135deg, ${themeColors.brand.teal}15, ${themeColors.brand.teal}05)` }}>
-                  <div className="w-3 h-3 rounded-full shadow-lg animate-pulse" style={{ backgroundColor: themeColors.brand.teal }}></div>
-                </div>
-              </div>
-            </div>
+          <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
+            <span className="w-7 h-7 rounded-full border-2 border-gray-200 animate-spin mb-4" style={{ borderTopColor: themeColors.brand.teal }} />
+            <p className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>Searching for nearby partners{dots}</p>
+            <p className="mt-1 text-xs text-gray-400">This usually takes about a minute. Please keep this screen open.</p>
 
-            {/* Title */}
-            <div className="text-center relative z-20 px-4 mb-3">
-              <h3 className="text-xl font-normal mb-2 italic uppercase tracking-tight" style={{ color: 'var(--text-primary)' }}>Searching Experts</h3>
-              <p className="text-gray-400 text-[10px] font-normal uppercase tracking-[0.2em]">Finding nearby professionals{dots}</p>
-            </div>
-
-            {/* Search Time Countdown */}
-            <div className="flex items-center gap-2 px-5 py-2.5 rounded-2xl border mb-5" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
-              <FiClock className="w-3.5 h-3.5 text-gray-400 animate-pulse" />
-              <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
-                Search expires in{' '}
-                <span className="font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{searchTimeLeft || `${maxSearchTimeMinutes}:00`}</span>
-              </span>
-            </div>
-
-            {/* Sibling categories from the same checkout, each with its own vendor search running */}
+            {/* Other categories of the same checkout */}
             {backgroundBookings.length > 0 && (
-              <div className="w-full mb-5 rounded-2xl border px-4 py-3" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
-                <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-gray-400 mb-2">
-                  Also booking ({backgroundBookings.length})
-                </p>
-                <div className="space-y-1.5">
+              <div className="w-full mt-5 text-left rounded-xl border px-4 py-3" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
+                <p className="text-[11px] font-semibold text-gray-400 mb-1.5">Also booking ({backgroundBookings.length})</p>
+                <div className="space-y-1">
                   {backgroundBookings.map((b) => {
                     const status = String(b.status || '').toLowerCase();
                     const done = status === 'accepted' || status === 'assigned';
                     const failed = status === 'no_vendors' || status === 'cancelled' || status === 'rejected';
                     return (
-                      <div key={b._id} className="flex items-center justify-between gap-3">
-                        <span className="text-[11px] font-semibold truncate" style={{ color: 'var(--text-secondary)' }}>
-                          {b.serviceCategory || b.serviceName || 'Service'}
-                        </span>
-                        <span
-                          className={`text-[10px] font-bold uppercase tracking-wider shrink-0 ${
-                            done ? 'text-emerald-600' : failed ? 'text-red-500' : 'text-gray-400'
-                          }`}
-                        >
-                          {done ? 'Accepted' : failed ? 'Needs admin' : 'Searching'}
-                        </span>
+                      <div key={b._id} className="flex items-center justify-between gap-3 text-xs">
+                        <span className="truncate" style={{ color: 'var(--text-secondary)' }}>{b.serviceCategory || b.serviceName || 'Service'}</span>
+                        <span className={`shrink-0 font-semibold ${done ? 'text-emerald-600' : failed ? 'text-red-500' : 'text-gray-400'}`}>{done ? 'Accepted' : failed ? 'Needs admin' : 'Searching'}</span>
                       </div>
                     );
                   })}
@@ -224,20 +191,10 @@ const VendorSearchModal = ({
               </div>
             )}
 
-            {/* Total Search Info */}
-            <p className="text-[10px] text-gray-300 font-normal mb-6 uppercase tracking-widest text-center">
-              Up to {maxSearchTimeMinutes} min search window
-            </p>
-
-            {/* Cancel Search Button — hidden automatically 3 minutes after booking creation */}
+            {/* Cancel — hidden automatically 3 minutes after the booking was created */}
             {canStillCancel && (
-              <button
-                onClick={handleCancelClick}
-                className="w-full py-3.5 rounded-2xl border-2 text-xs font-semibold uppercase tracking-widest transition-all active:scale-95 flex items-center justify-center gap-2"
-                style={{ borderColor: 'rgba(239, 68, 68, 0.2)', backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#ef4444' }}
-              >
-                <FiX className="w-4 h-4" strokeWidth={2.5} />
-                Cancel Search{cancelCountdown != null ? ` (${Math.floor(cancelCountdown / 60)}:${(cancelCountdown % 60).toString().padStart(2, '0')})` : ''}
+              <button onClick={handleCancelClick} className="mt-6 text-xs font-semibold text-red-500 hover:text-red-600 underline underline-offset-2">
+                Cancel search{cancelCountdown != null ? ` (${Math.floor(cancelCountdown / 60)}:${(cancelCountdown % 60).toString().padStart(2, '0')})` : ''}
               </button>
             )}
           </div>

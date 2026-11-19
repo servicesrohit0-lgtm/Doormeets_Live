@@ -616,6 +616,33 @@ const searchDetails = async (req, res) => {
     const data = await Promise.all(records.map(async ({ type, id, doc }) => {
       const bookingFilter = type === 'user' ? { userId: id } : { vendorId: id };
       const activityFilter = type === 'user' ? { userId: id } : { vendorId: id };
+      // every support ticket about this person that THIS admin may see (internal ones only if assigned to them)
+      const Ticket = require('../../models/Ticket');
+      const ticketScope = await require('./adminSupportController').ticketScopeFilter(req.user);
+      const ticketFilter = { creatorId: id, creatorRole: type === 'user' ? 'user' : 'vendor', ...(Object.keys(ticketScope).length ? { $and: [ticketScope] } : {}) };
+      const [ticketRows, ticketStatusCounts] = await Promise.all([
+        Ticket.find(ticketFilter).sort({ createdAt: -1 }).limit(100)
+          .select('ticketNumber subject category priority status visibility origin createdByAdmin assignedTo createdAt updatedAt rating relatedBookingId messages')
+          .populate('assignedTo', 'name').populate('createdByAdmin', 'name').populate('relatedBookingId', 'bookingNumber').lean(),
+        Ticket.aggregate([{ $match: ticketFilter }, { $group: { _id: '$status', n: { $sum: 1 } } }])
+      ]);
+      const tickets = {
+        total: ticketStatusCounts.reduce((s, x) => s + x.n, 0),
+        byStatus: Object.fromEntries(ticketStatusCounts.map((x) => [x._id, x.n])),
+        items: ticketRows.map((t) => {
+          const msgs = t.messages || [];
+          const last = msgs[msgs.length - 1];
+          return {
+            _id: t._id, ticketNumber: t.ticketNumber, subject: t.subject, category: t.category, priority: t.priority, status: t.status,
+            visibility: t.visibility || 'public', origin: t.origin, createdAt: t.createdAt, updatedAt: t.updatedAt,
+            raisedBy: t.createdByAdmin ? (t.createdByAdmin.name || 'Admin') : (type === 'user' ? 'Customer' : 'Vendor'),
+            byAdmin: Boolean(t.createdByAdmin), assignedTo: t.assignedTo?.name || '', booking: t.relatedBookingId?.bookingNumber || '',
+            rating: t.rating?.score || null, messageCount: msgs.length,
+            lastMessage: last ? { by: last.sender, text: String(last.message || '').slice(0, 160), at: last.createdAt } : null
+          };
+        })
+      };
+
       const [bookingCount, statusCounts, bookings, logs, callCount, logCount] = await Promise.all([
         Booking.countDocuments(bookingFilter),
         Booking.aggregate([{ $match: bookingFilter }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
@@ -633,6 +660,7 @@ const searchDetails = async (req, res) => {
         bookings,
         bookingsTotal: bookingCount,
         callCount,
+        tickets,
         logsOffset,
         logsTotal: logCount,
         logs: logs.map((x) => ({ _id: x._id, at: x.createdAt, kind: x.kind, calledAt: x.calledAt, by: x.adminName || 'Admin', changes: x.changes || [] }))

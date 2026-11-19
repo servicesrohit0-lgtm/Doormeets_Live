@@ -604,7 +604,7 @@ const searchDetails = async (req, res) => {
     const vendorScope = await getVendorQueryFilter(req.user);
     const [user, vendor] = await Promise.all([
       User.findOne({ $and: [{ isDeleted: { $ne: true }, role: { $ne: 'admin' } }, { $or: [{ phone: { $in: variants } }, { 'crm.altPhone': { $in: variants } }, { phone: phonePattern }, { 'crm.altPhone': phonePattern }] }, userScope] })
-        .select('name phone email isActive createdAt addresses crm loyaltyPoints wallet referralCode').populate('crm.tags', 'name color').populate('crm.priority', 'name color').populate('crm.leadSource', 'name').populate('crm.zoneId', 'name').populate('crm.serviceRequirements', 'title').populate('crm.subServiceRequirements', 'title').lean(),
+        .select('name phone email isActive createdAt addresses crm loyaltyPoints wallet referralCode').populate('crm.tags', 'name color').populate('crm.priority', 'name color').populate('crm.leadSource', 'name').populate('crm.zoneId', 'name').populate('crm.ivrAgentId', 'name number').populate('crm.serviceRequirements', 'title').populate('crm.subServiceRequirements', 'title').lean(),
       Vendor.findOne({ $and: [{ isDeleted: { $ne: true } }, { $or: [{ phone: { $in: variants } }, { alternatePhone: { $in: variants } }, { phone: phonePattern }, { alternatePhone: phonePattern }] }, vendorScope] })
         .select('name businessName phone alternatePhone email isActive approvalStatus createdAt address zoneId zoneIds categories crm').populate('crm.tags', 'name color').populate('crm.priority', 'name color').populate('zoneIds', 'name').populate('categories', 'title').lean()
     ]);

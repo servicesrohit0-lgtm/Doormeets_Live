@@ -38,6 +38,7 @@ const MODULE_SECTIONS = [
         label: 'Users',
         children: [
           { key: 'view_users_all', label: 'All Registered Customers' },
+          { key: 'view_search_details', label: 'Search Details' },
           { key: 'view_users_bookings', label: 'Customer Bookings History' },
           { key: 'view_users_analytics', label: 'Customer Analytics' },
           { key: 'view_users_referrals', label: 'Customer Referral Settings' }

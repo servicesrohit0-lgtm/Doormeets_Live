@@ -57,6 +57,7 @@ router.get('/people/:id/history', customerInScope, people.personHistory);
 
 // ── IVR numbers, and who is pointed at them ──
 router.get('/ivr', ivr.listAgents);
+router.get('/ivr/zone-admins', ivr.listZoneAdmins);
 router.post('/ivr', canZoneEdit, ivr.createAgent);
 router.put('/ivr/:id', canZoneEdit, ivr.updateAgent);
 router.delete('/ivr/:id', canZoneDelete, ivr.deleteAgent);

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { FiSearch, FiPhone, FiMessageSquare, FiCalendar, FiShoppingBag, FiClock, FiUser, FiBriefcase } from 'react-icons/fi';
 import PersonTickets from './PersonTickets';
+import IvrCallButton from '../../components/IvrCallButton';
 import adminCrmService from '../../../../services/adminCrmService';
 
 const dateTime = (value) => value ? new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
@@ -93,6 +94,7 @@ const SearchDetails = () => {
               </div>
               <div className="flex flex-col items-end gap-2">
                 <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${p.isActive === false ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>{p.isActive === false ? 'Inactive' : vendor ? (p.approvalStatus || 'Active') : 'Active'}</span>
+                {!vendor && p.crm?.ivrAgentId?.number && p.isActive !== false && <IvrCallButton userId={p._id} agent={p.crm.ivrAgentId} />}
                 <button
                   type="button"
                   onClick={() => navigate('/admin/support', { state: { newTicket: { recipientType: item.type, recipient: { _id: p._id, name: p.name || '', businessName: p.businessName || '', phone: p.phone || '', email: p.email || '' } } } })}

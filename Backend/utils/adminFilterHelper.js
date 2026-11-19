@@ -278,6 +278,16 @@ const getCityOnlyFilter = async (admin, cityField = 'addresses.city') => {
     // getZoneMatchFilter already uses, rather than falling through to the "not a city admin"
     // branch below, which used to return {} (no restriction) for exactly this case.
     if (config.zoneIds.length === 0) return { _id: null };
+
+    // A zone admin who has an IVR line of their own sees ONLY the users the Super Admin assigned to it
+    // (not the rest of the zone). One without a line keeps the zone-wide view.
+    if (cityField === 'addresses.city') {
+      const adminId = admin && (admin._id || admin.id);
+      if (adminId && mongoose.isValidObjectId(String(adminId))) {
+        const lines = await require('../models/IvrNumber').find({ adminId, isActive: { $ne: false } }).select('_id').lean();
+        if (lines.length) return { 'crm.ivrAgentId': { $in: lines.map((l) => l._id) } };
+      }
+    }
     const assignedZonesDocs = await Zone.find({ _id: { $in: config.zoneIds } }).select('name coordinates');
     const zoneNames = assignedZonesDocs.map(z => new RegExp(escapeRegex(z.name), 'i'));
     if (zoneNames.length === 0) return { _id: null };

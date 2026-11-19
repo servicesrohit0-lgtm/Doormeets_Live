@@ -284,7 +284,7 @@ const permissionMap = {
 const childPermissionMap = {
   // Users
   "All Users": "view_users_all",
-  "Search Details": "view_users_all",
+  "Search Details": "view_search_details",
   "All Customers": "view_users_customers",
   "Today's Calls": "view_call_plan",
   "Agent Numbers": "view_ivr_numbers",

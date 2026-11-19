@@ -16,6 +16,9 @@ const ivrNumberSchema = new mongoose.Schema({
   zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', required: true, index: true },
   zoneIds: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Zone' }], default: [], index: true },
   isActive: { type: Boolean, default: true },
+  // the zone admin this line belongs to (their own phone). A zone admin with a line sees only the users the
+  // Super Admin assigned to it, and their calls to those users go out through it.
+  adminId: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null, index: true },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null }
 }, { timestamps: true });
 

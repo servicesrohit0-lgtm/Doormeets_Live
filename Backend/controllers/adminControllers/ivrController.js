@@ -5,6 +5,7 @@ const Zone = require('../../models/Zone');
 const User = require('../../models/User');
 const Vendor = require('../../models/Vendor');
 const Settings = require('../../models/Settings');
+const Admin = require('../../models/Admin');
 const { configured: callProviderConfigured, initiateMaskedCall } = require('../../services/callMaskingService');
 const { getAdminZoneScope, getCityOnlyFilter, getVendorQueryFilter, addScope } = require('../../utils/adminFilterHelper');
 
@@ -59,6 +60,36 @@ const allZonesAllowed = async (req, zoneIds) => {
   return zoneIds.every((z) => mine.has(String(z)));
 };
 
+/**
+ * The zone admin this line belongs to: null (none), or the admin id after checking they are a zone admin
+ * who manages at least one of the line's zones. Returns { error:[status,msg] } otherwise.
+ */
+const checkLineAdmin = async (adminId, zoneIds) => {
+  if (adminId === undefined || adminId === null || adminId === '') return { value: null };
+  const id = OID(adminId);
+  if (!id) return { error: [400, 'Pick a valid zone admin.'] };
+  const a = await Admin.findById(id).select('name role assignedZones isActive').lean();
+  if (!a || a.isActive === false) return { error: [400, 'That admin was not found or is inactive.'] };
+  if (a.role !== 'SUPER_ADMIN') {
+    const mine = new Set((a.assignedZones || []).map(String));
+    if (!zoneIds.some((z) => mine.has(String(z)))) return { error: [400, `${a.name} does not manage any of this number's zones.`] };
+  }
+  return { value: id };
+};
+
+/** GET /api/admin/crm/ivr/zone-admins?zoneIds=a,b — the admins who may own a line in those zones */
+const listZoneAdmins = async (req, res) => {
+  try {
+    const zoneIds = OID_LIST(String(req.query.zoneIds || '').split(',').filter(Boolean));
+    if (!zoneIds.length) return res.json({ success: true, data: [] });
+    const rows = await Admin.find({ role: 'ZONE_ADMIN', isActive: { $ne: false }, assignedZones: { $in: zoneIds } }).select('name phone email').sort({ name: 1 }).lean();
+    res.json({ success: true, data: rows.map((a) => ({ _id: a._id, name: a.name, phone: a.phone || '', email: a.email || '' })) });
+  } catch (error) {
+    console.error('[IVR] listZoneAdmins error:', error);
+    res.status(500).json({ success: false, message: 'Failed to load the zone admins' });
+  }
+};
+
 /** GET /api/admin/crm/ivr — the numbers, with what is on each one */
 const listAgents = async (req, res) => {
   try {
@@ -73,7 +104,7 @@ const listAgents = async (req, res) => {
       query.$and = [...(query.$and || []), { $or: [{ zoneIds: z }, { zoneId: z }] }];
     }
 
-    const numbers = await IvrNumber.find(query).populate('zoneId', 'name').populate('zoneIds', 'name').sort({ name: 1 }).lean();
+    const numbers = await IvrNumber.find(query).populate('zoneId', 'name').populate('zoneIds', 'name').populate('adminId', 'name phone').sort({ name: 1 }).lean();
     const ids = numbers.map((n) => n._id);
     const today = IST_DAY.format(new Date());
 
@@ -108,6 +139,7 @@ const listAgents = async (req, res) => {
         zones: ((n.zoneIds || []).length ? n.zoneIds : (n.zoneId ? [n.zoneId] : []))
           .filter((z) => z && z.name).map((z) => ({ _id: z._id, name: z.name })),
         isActive: n.isActive !== false,
+        admin: n.adminId && n.adminId.name ? { _id: n.adminId._id, name: n.adminId.name, phone: n.adminId.phone || '' } : null,
         assignedUsers: byUser.get(String(n._id)) || 0,
         assignedVendors: byVendor.get(String(n._id)) || 0,
         callsToday: calls.get(String(n._id)) || { pending: 0, done: 0 },
@@ -134,7 +166,10 @@ const createAgent = async (req, res) => {
     if (!(await allZonesAllowed(req, zoneIds))) return res.status(403).json({ success: false, message: 'You do not manage one of those zones.' });
     if (await IvrNumber.exists({ number })) return res.status(409).json({ success: false, message: 'That IVR number is already added.' });
 
-    const made = await IvrNumber.create({ name, number, zoneId: zoneIds[0], zoneIds, createdBy: req.user?._id || req.user?.id || null });
+    const adminCheck = await checkLineAdmin(req.body.adminId, zoneIds);
+    if (adminCheck.error) return res.status(adminCheck.error[0]).json({ success: false, message: adminCheck.error[1] });
+
+    const made = await IvrNumber.create({ name, number, zoneId: zoneIds[0], zoneIds, adminId: adminCheck.value, createdBy: req.user?._id || req.user?.id || null });
     res.status(201).json({ success: true, message: `${name} (${number}) added.`, data: { _id: made._id } });
   } catch (error) {
     if (error?.code === 11000) return res.status(409).json({ success: false, message: 'That IVR number is already added.' });
@@ -170,6 +205,12 @@ const updateAgent = async (req, res) => {
       ivr.zoneIds = zoneIds; // calls already assigned to it are seen by the admin of every one of these zones
     }
     if (req.body.isActive !== undefined) ivr.isActive = req.body.isActive !== false;
+    if (req.body.adminId !== undefined || req.body.zoneIds !== undefined || req.body.zoneId !== undefined) {
+      const wanted = req.body.adminId !== undefined ? req.body.adminId : ivr.adminId;
+      const adminCheck = await checkLineAdmin(wanted, zonesOf(ivr));
+      if (adminCheck.error) return res.status(adminCheck.error[0]).json({ success: false, message: adminCheck.error[1] });
+      ivr.adminId = adminCheck.value;
+    }
 
     await ivr.save();
     res.json({ success: true, message: 'Saved.' });
@@ -332,4 +373,4 @@ const callViaIvr = (subjectType) => async (req, res) => {
 const callPerson = callViaIvr('user');
 const callVendor = callViaIvr('vendor');
 
-module.exports = { listAgents, createAgent, updateAgent, deleteAgent, assignPeople, assignVendors, usableNumber, callPerson, callVendor };
+module.exports = { listAgents, createAgent, updateAgent, deleteAgent, assignPeople, assignVendors, usableNumber, listZoneAdmins, callPerson, callVendor };

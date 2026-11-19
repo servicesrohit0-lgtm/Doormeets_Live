@@ -36,6 +36,7 @@ const PERMISSION_KEYS = [
   'view_workers_payments',
   'view_users',
   'view_users_all',
+  'view_search_details',
   'view_users_customers',
   'view_crm_logs',
   'view_call_plan',

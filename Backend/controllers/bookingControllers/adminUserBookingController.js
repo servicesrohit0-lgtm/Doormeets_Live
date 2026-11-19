@@ -217,10 +217,26 @@ exports.lookupCustomerByPhone = async (req, res) => {
     const user = await User.findOne({
       phone: { $in: [userPhone, `+91${userPhone}`, `91${userPhone}`] },
       isDeleted: { $ne: true }
-    }).select('name phone email isActive addresses wallet.penalty');
+    }).select('name phone email isActive addresses wallet.penalty crm.ivrAgentId').populate('crm.ivrAgentId', 'name number isActive');
 
     if (!user) {
       return res.status(200).json({ success: true, found: false });
+    }
+
+    // Can THIS admin ring the customer? Only a customer in their scope (a zone admin with their own IVR
+    // line: only the users assigned to it), and only when an active IVR number is assigned to them.
+    let call = { allowed: false, agent: null };
+    try {
+      const { getCityOnlyFilter } = require('../../utils/adminFilterHelper');
+      const scope = await getCityOnlyFilter(req.user);
+      const inScope = Object.keys(scope).length === 0 || !!(await User.exists({ $and: [{ _id: user._id }, scope] }));
+      const agent = user.crm?.ivrAgentId;
+      call = {
+        allowed: inScope && !!agent && agent.isActive !== false,
+        agent: inScope && agent ? { _id: agent._id, name: agent.name, number: agent.number } : null
+      };
+    } catch (scopeErr) {
+      console.error('lookupCustomerByPhone call-scope error:', scopeErr.message);
     }
 
     const addresses = (user.addresses || []).map((a) => ({
@@ -248,6 +264,7 @@ exports.lookupCustomerByPhone = async (req, res) => {
         isActive: user.isActive !== false,
         // Pending admin-imposed penalty: it is added to this customer's next booking.
         penalty: Math.max(0, Number(user.wallet?.penalty) || 0),
+        call,
         addresses
       }
     });

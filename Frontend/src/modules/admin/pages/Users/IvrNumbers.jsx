@@ -24,8 +24,18 @@ const AgentForm = ({ agent, zones, onClose, onSaved }) => {
     name: agent?.name || '',
     number: agent?.number || '',
     zoneIds: (agent?.zones?.length ? agent.zones : (agent?.zone ? [agent.zone] : [])).map((z) => String(z._id)),
+    adminId: agent?.admin?._id ? String(agent.admin._id) : '',
     isActive: agent ? agent.isActive : true
   });
+  const [zoneAdmins, setZoneAdmins] = useState([]);
+  const zoneKey = form.zoneIds.join(',');
+  useEffect(() => {
+    let alive = true;
+    if (!form.zoneIds.length) { setZoneAdmins([]); return undefined; }
+    adminCrmService.ivr.zoneAdmins(form.zoneIds).then((r) => { if (alive) setZoneAdmins(r?.success ? (r.data || []) : []); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zoneKey]);
   const [saving, setSaving] = useState(false);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const toggleZone = (id) => setForm((f) => ({
@@ -43,7 +53,7 @@ const AgentForm = ({ agent, zones, onClose, onSaved }) => {
 
     try {
       setSaving(true);
-      const payload = { name: form.name.trim(), number: form.number, zoneIds: form.zoneIds, isActive: form.isActive };
+      const payload = { name: form.name.trim(), number: form.number, zoneIds: form.zoneIds, adminId: form.adminId || null, isActive: form.isActive };
       const res = editing
         ? await adminCrmService.ivr.update(agent._id, payload)
         : await adminCrmService.ivr.create(payload);
@@ -96,6 +106,18 @@ const AgentForm = ({ agent, zones, onClose, onSaved }) => {
             <span className="block text-xs text-gray-500 mt-1">
               {form.zoneIds.length ? `${form.zoneIds.length} zone${form.zoneIds.length === 1 ? '' : 's'} selected. ` : ''}
               The admin of every selected zone will see the calls you assign to this number.
+            </span>
+          </div>
+
+          <div>
+            <span className={LABEL}>Zone admin <span className="normal-case font-medium text-gray-400">(whose number this is)</span></span>
+            <select className={FIELD} value={form.adminId} onChange={set('adminId')} disabled={!form.zoneIds.length}>
+              <option value="">{form.zoneIds.length ? 'Not linked to any admin' : 'Pick a zone first'}</option>
+              {zoneAdmins.map((a) => <option key={a._id} value={a._id}>{a.name}{a.email ? ` — ${a.email}` : ''}</option>)}
+              {form.adminId && !zoneAdmins.some((a) => a._id === form.adminId) && <option value={form.adminId}>{agent?.admin?.name || 'Selected admin'}</option>}
+            </select>
+            <span className="block text-xs text-gray-500 mt-1">
+              A linked zone admin sees only the users you assign to this number, and their calls to them go out through it.
             </span>
           </div>
 
@@ -210,6 +232,9 @@ const IvrNumbers = () => {
               <div className="mt-3 space-y-1.5 text-sm">
                 <p className="flex items-center gap-1.5 text-gray-600">
                   <FiMapPin className="w-3.5 h-3.5 text-gray-400" />{(a.zones?.length ? a.zones : (a.zone ? [a.zone] : [])).map((z) => z.name).join(', ') || <span className="italic text-gray-400">No zone</span>}
+                </p>
+                <p className="flex items-center gap-1.5 text-gray-600">
+                  <FiUsers className="w-3.5 h-3.5 text-gray-400" />Zone admin: {a.admin ? <b>{a.admin.name}</b> : <span className="italic text-gray-400">not linked</span>}
                 </p>
                 <p className="flex items-center gap-1.5 text-gray-600">
                   <FiPhoneCall className="w-3.5 h-3.5 text-gray-400" />

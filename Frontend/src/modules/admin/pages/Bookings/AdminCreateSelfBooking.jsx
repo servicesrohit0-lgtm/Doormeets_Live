@@ -21,6 +21,7 @@ import {
 
 import AddressSelectionModal from '../../../user/pages/Checkout/components/AddressSelectionModal';
 import AdminLocationServicePicker from './components/AdminLocationServicePicker';
+import IvrCallButton from '../../components/IvrCallButton';
 
 const fieldErrorClass = 'border-red-400 focus:border-red-400';
 const fieldOkClass = 'border-gray-200';
@@ -387,6 +388,9 @@ export default function AdminCreateSelfBooking() {
                 <p className="text-xs text-emerald-700 mt-1">
                   ✓ Existing customer: <strong>{lookup.customer.name}</strong> — details filled in. No new account will be created.
                 </p>
+              )}
+              {lookup.status === 'found' && lookup.customer.call?.allowed && (
+                <div className="mt-2"><IvrCallButton userId={lookup.customer._id} agent={lookup.customer.call.agent} /></div>
               )}
               {lookup.status === 'new' && (
                 <p className="text-xs text-indigo-700 mt-1">New customer — an account will be created with this booking.</p>

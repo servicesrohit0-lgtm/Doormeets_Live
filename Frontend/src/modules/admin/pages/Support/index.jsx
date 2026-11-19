@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useLocation, useNavigate } from 'react-router-dom';
 import {
   ResponsiveContainer,
   PieChart,
@@ -37,6 +37,7 @@ import {
   FiEye,
   FiExternalLink,
   FiShield,
+  FiEyeOff,
   FiPhone,
   FiMail,
   FiMapPin,
@@ -134,6 +135,13 @@ const initials = (name) => {
     .toUpperCase() || '?';
 };
 
+// Internal tickets are staff-only: the user / vendor they are about never sees them.
+const InternalBadge = ({ small }) => (
+  <span className={`inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 text-amber-800 font-semibold ${small ? 'text-[9px] px-1.5 py-0.5 uppercase font-bold' : 'h-6 px-2.5 text-[11px]'}`} title="Staff-only: the user / vendor cannot see this ticket">
+    <FiEyeOff className={small ? 'w-2.5 h-2.5' : 'w-3 h-3'} /> {small ? 'Internal' : 'Internal ticket'}
+  </span>
+);
+
 // ─────────────────────────────────────────────────────────────────────────────
 // WORKSPACE VIEW (SHARED BETWEEN MODAL & SPLIT VIEW)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -226,6 +234,8 @@ const TicketWorkspaceView = ({
                   <FiAlertCircle className="w-3 h-3" /> User raised
                 </span>
               )}
+
+              {ticket.visibility === 'internal' && <InternalBadge />}
 
               <span className="inline-flex items-center gap-1 h-6 px-2.5 rounded-md border text-[11px] font-semibold capitalize bg-slate-50 text-slate-600 border-slate-200">
                 <FiTag className="w-3 h-3" />
@@ -506,7 +516,7 @@ const TicketWorkspaceView = ({
                       <div className="rounded-xl border border-gray-200 bg-slate-50 focus-within:bg-white focus-within:border-[#2563eb] focus-within:ring-2 focus-within:ring-[#2563eb]/15 transition">
                         <textarea
                           rows={2}
-                          placeholder="Write a reply…"
+                          placeholder={ticket.visibility === 'internal' ? 'Staff-only note — the user / vendor will not see this…' : 'Write a reply…'}
                           value={replyMessage}
                           onChange={(e) => setReplyMessage(e.target.value)}
                           className="w-full px-3.5 pt-3 pb-1 text-[13px] bg-transparent focus:outline-none resize-none"
@@ -796,6 +806,8 @@ const AdminSupport = () => {
 
   const [searchParams] = useSearchParams();
   const initialRole = searchParams.get('role') || 'all';
+  const routeLocation = useLocation();
+  const routeNavigate = useNavigate();
 
   // Ticket listing & filtering
   const [tickets, setTickets] = useState([]);
@@ -809,6 +821,7 @@ const AdminSupport = () => {
   const [filterOrigin, setFilterOrigin] = useState('all');
   const [filterAgent, setFilterAgent] = useState('all'); // 'all', 'unassigned', 'me', or adminId
   const [filterSource, setFilterSource] = useState('all'); // 'all', 'user_raised', 'admin_outreach'
+  const [filterVisibility, setFilterVisibility] = useState('all'); // 'all', 'public', 'internal'
 
   // Agents list for assignment
   const [agents, setAgents] = useState([]);
@@ -842,6 +855,16 @@ const AdminSupport = () => {
 
   // Create ticket modal state
   const [showCreateTicket, setShowCreateTicket] = useState(false);
+  const [ticketPrefill, setTicketPrefill] = useState(null); // a user / vendor picked on Search Details
+
+  // arriving from Search Details with a person picked: open "new ticket" with them already filled in
+  useEffect(() => {
+    const incoming = routeLocation.state?.newTicket;
+    if (!incoming?.recipient?._id) return;
+    setTicketPrefill(incoming);
+    setShowCreateTicket(true);
+    routeNavigate(routeLocation.pathname, { replace: true, state: null }); // a refresh must not reopen it
+  }, [routeLocation.state, routeLocation.pathname, routeNavigate]);
 
   // Export Modal state
   const [showExportModal, setShowExportModal] = useState(false);
@@ -896,7 +919,8 @@ const AdminSupport = () => {
         priority: filterPriority !== 'all' ? filterPriority : undefined,
         origin: filterOrigin !== 'all' ? filterOrigin : undefined,
         assignedTo: filterAgent !== 'all' ? filterAgent : undefined,
-        source: filterSource !== 'all' ? filterSource : undefined
+        source: filterSource !== 'all' ? filterSource : undefined,
+        visibility: filterVisibility !== 'all' ? filterVisibility : undefined
       };
 
       const res = await supportService.getAllTickets(params);
@@ -912,7 +936,7 @@ const AdminSupport = () => {
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, filterRole, filterStatus, filterPriority, filterOrigin, filterAgent, filterSource]);
+  }, [debouncedSearch, filterRole, filterStatus, filterPriority, filterOrigin, filterAgent, filterSource, filterVisibility]);
 
   // Fetch Ticket Details
   const fetchTicketDetails = async (id, silent = false) => {
@@ -1423,6 +1447,10 @@ const AdminSupport = () => {
                       <span className="flex items-center gap-1.5 text-gray-600"><FiShield className="w-3.5 h-3.5 text-indigo-600" /> Admin Outreach</span>
                       <span className="font-bold text-indigo-700">{stats?.bySource?.adminOutreach || 0}</span>
                     </div>
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1.5 text-gray-600"><FiEyeOff className="w-3.5 h-3.5 text-amber-600" /> Internal (staff only)</span>
+                      <span className="font-bold text-amber-700">{stats?.byVisibility?.internal || 0}</span>
+                    </div>
                   </div>
                 </div>
                 <div className="pt-3 mt-2 border-t border-gray-200/60 flex items-center justify-between text-[11px] text-gray-500">
@@ -1546,6 +1574,16 @@ const AdminSupport = () => {
               <option value="user_raised">User Raised</option>
               <option value="admin_outreach">Admin Outreach</option>
             </select>
+
+            <select
+              value={filterVisibility}
+              onChange={(e) => setFilterVisibility(e.target.value)}
+              className="px-2.5 py-2 bg-gray-50 border border-gray-200 rounded-lg text-gray-700 font-semibold focus:outline-none focus:border-[#2563eb] cursor-pointer"
+            >
+              <option value="all">Public + Internal</option>
+              <option value="public">Public only</option>
+              <option value="internal">Internal only</option>
+            </select>
           </div>
         </div>
 
@@ -1618,6 +1656,7 @@ const AdminSupport = () => {
                                 <p className="text-[10px] text-gray-400 truncate">
                                   {t.creator?.phone || t.creator?.email || ''}
                                 </p>
+                                {t.visibility === 'internal' && <span className="mt-0.5 mr-1 inline-block"><InternalBadge small /></span>}
                                 {/* Source indicator: user-raised vs admin-outreach */}
                                 {t.createdByAdmin ? (
                                   <span className="inline-flex items-center gap-0.5 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 border border-indigo-200 mt-0.5">
@@ -1783,7 +1822,8 @@ const AdminSupport = () => {
                           </span>
                         </div>
                         {/* Source badge in split view */}
-                        <div className="mt-1">
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          {t.visibility === 'internal' && <InternalBadge small />}
                           {t.createdByAdmin ? (
                             <span className="inline-flex items-center gap-0.5 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 border border-indigo-200">
                               <FiShield className="w-2.5 h-2.5" /> Admin Outreach
@@ -2041,7 +2081,8 @@ const AdminSupport = () => {
       {/* ───────────────── CREATE USER TICKET MODAL ───────────────── */}
       <CreateUserTicketModal
         open={showCreateTicket}
-        onClose={() => setShowCreateTicket(false)}
+        prefill={ticketPrefill}
+        onClose={() => { setShowCreateTicket(false); setTicketPrefill(null); }}
         onCreated={() => {
           fetchTickets(1);
           fetchDashboardStats();

@@ -8,7 +8,7 @@ const Admin = require('../../models/Admin');
 const Notification = require('../../models/Notification');
 const Booking = require('../../models/Booking');
 const { sendPushNotification } = require('../../services/firebaseAdmin');
-const { getZoneMatchFilter, getCityOnlyFilter } = require('../../utils/adminFilterHelper');
+const { getZoneMatchFilter, getCityOnlyFilter, getVendorQueryFilter } = require('../../utils/adminFilterHelper');
 
 const TICKET_CATEGORIES = [
   'general', 'payout', 'booking', 'account', 'technical', 'other', // legacy values, kept so old tickets still validate
@@ -115,14 +115,37 @@ const applyRole = async (query, role) => {
  */
 const ticketScopeFilter = async (user) => {
   const zoneFilter = await getZoneMatchFilter(user, 'zoneId');
-  if (!Object.keys(zoneFilter).length) return {};
-  if (zoneFilter._id === null) return zoneFilter;
-  const userScope = await getCityOnlyFilter(user);
-  const ids = Object.keys(userScope).length
-    ? (await User.find(userScope).select('_id').lean()).map((u) => u._id)
-    : [];
-  return { $or: [zoneFilter, ...(ids.length ? [{ zoneId: null, creatorRole: 'user', creatorId: { $in: ids } }] : [])] };
+  if (!Object.keys(zoneFilter).length) return {}; // Super Admin: every ticket, public and internal
+
+  // PUBLIC tickets of the admin's zones (plus users who have no booking zone yet)...
+  let publicScope = zoneFilter;
+  if (zoneFilter._id !== null) {
+    const userScope = await getCityOnlyFilter(user);
+    const ids = Object.keys(userScope).length
+      ? (await User.find(userScope).select('_id').lean()).map((u) => u._id)
+      : [];
+    publicScope = { $or: [zoneFilter, ...(ids.length ? [{ zoneId: null, creatorRole: 'user', creatorId: { $in: ids } }] : [])] };
+  }
+
+  // ...but an INTERNAL ticket only reaches the admin it was assigned to (or who opened it), whatever
+  // its zone; and any ticket assigned to this admin is theirs even outside their zones.
+  const me = new mongoose.Types.ObjectId(String(user._id || user.id));
+  return {
+    $or: [
+      { $and: [{ visibility: { $ne: 'internal' } }, publicScope] },
+      { assignedTo: me },
+      { createdByAdmin: me }
+    ]
+  };
 };
+
+/** Can this admin open this ticket? The single-ticket actions below all go through it. */
+const canSeeTicket = async (req, id) => {
+  const scope = await ticketScopeFilter(req.user);
+  const filter = Object.keys(scope).length ? { _id: id, $and: [scope] } : { _id: id };
+  return Boolean(await Ticket.exists(filter));
+};
+const hidden = (res) => res.status(404).json({ success: false, message: 'Ticket not found' });
 
 const chunk = (items, size) => {
   const out = [];
@@ -137,8 +160,10 @@ const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  */
 const getDashboardStats = async (req, res) => {
   try {
-    const { timeRange = 'all', startDate, endDate, role } = req.query;
+    const { timeRange = 'all', startDate, endDate, role, visibility } = req.query;
     const query = {};
+    if (visibility === 'internal') query.visibility = 'internal';
+    else if (visibility === 'public') query.visibility = { $ne: 'internal' };
 
     await applyRole(query, role);
 
@@ -170,7 +195,7 @@ const getDashboardStats = async (req, res) => {
     }
 
     const tickets = await Ticket.find(query)
-      .select('status priority creatorRole creatorId origin assignedTo rating createdAt updatedAt category createdByAdmin')
+      .select('status priority creatorRole creatorId visibility origin assignedTo rating createdAt updatedAt category createdByAdmin')
       .lean();
 
     const customerIds = new Set((await completedUserIds()).map(String));
@@ -188,6 +213,7 @@ const getDashboardStats = async (req, res) => {
       byPriority: { urgent: 0, high: 0, medium: 0, low: 0 },
       byOrigin: { app: 0, web: 0, admin: 0, phone: 0, booking: 0, email: 0, other: 0 },
       bySource: { userRaised: 0, adminOutreach: 0 },
+      byVisibility: { public: 0, internal: 0 },
       byCategory: {},
       ratingStats: {
         totalRated: 0,
@@ -222,6 +248,8 @@ const getDashboardStats = async (req, res) => {
       if (t.creatorRole === 'user') { stats.byRole[customerIds.has(String(t.creatorId)) ? 'customer' : 'user']++; }
       else if (t.creatorRole === 'vendor') stats.byRole.vendor++;
       else if (t.creatorRole === 'worker') stats.byRole.worker++;
+
+      if (t.visibility === 'internal') stats.byVisibility.internal++; else stats.byVisibility.public++;
 
       // Source: user-raised vs admin-outreach
       if (t.createdByAdmin) stats.bySource.adminOutreach++;
@@ -283,10 +311,13 @@ const getAllTickets = async (req, res) => {
       timeRange,
       page = 1,
       limit = 20,
-      source
+      source,
+      visibility
     } = req.query;
 
     const query = {};
+    if (visibility === 'internal') query.visibility = 'internal';
+    else if (visibility === 'public') query.visibility = { $ne: 'internal' };
 
     if (status && status !== 'all') query.status = status;
     await applyRole(query, role);
@@ -441,6 +472,8 @@ const getTicketDetails = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid ticket ID' });
     }
 
+    if (!(await canSeeTicket(req, id))) return hidden(res);
+
     const ticket = await Ticket.findById(id)
       .populate('assignedTo', 'name email role profilePhoto')
       .populate('createdByAdmin', 'name email')
@@ -565,6 +598,7 @@ const replyToTicket = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Message, status update, or attachment is required' });
     }
 
+    if (!(await canSeeTicket(req, id))) return hidden(res);
     const ticket = await Ticket.findById(id);
     if (!ticket) {
       return res.status(404).json({ success: false, message: 'Ticket not found' });
@@ -652,7 +686,8 @@ const replyToTicket = async (req, res) => {
     try {
       const { getIO } = require('../../sockets');
       const io = getIO();
-      if (io && ticket.creatorId) {
+      // an internal ticket is staff-only: the user / vendor it is about is never pinged
+      if (io && ticket.creatorId && ticket.visibility !== 'internal') {
         const room = `${ticket.creatorRole || 'user'}_${ticket.creatorId.toString()}`;
         io.to(room).emit('ticket_reply', {
           ticketId: ticket._id,
@@ -692,6 +727,7 @@ const updateTicketStatus = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Status is required' });
     }
 
+    if (!(await canSeeTicket(req, id))) return hidden(res);
     const ticket = await Ticket.findById(id);
     if (!ticket) {
       return res.status(404).json({ success: false, message: 'Ticket not found' });
@@ -740,6 +776,8 @@ const updateTicketPriority = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid ticket ID' });
     }
 
+    if (!(await canSeeTicket(req, id))) return hidden(res);
+
     const { priority } = req.body;
     const adminName = req.user?.name || 'Admin';
 
@@ -786,6 +824,7 @@ const assignTicket = async (req, res) => {
     const { adminId } = req.body;
     const adminName = req.user?.name || 'Admin';
 
+    if (!(await canSeeTicket(req, id))) return hidden(res);
     const ticket = await Ticket.findById(id);
     if (!ticket) {
       return res.status(404).json({ success: false, message: 'Ticket not found' });
@@ -843,6 +882,8 @@ const addInternalNote = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid ticket ID' });
     }
 
+    if (!(await canSeeTicket(req, id))) return hidden(res);
+
     const { note } = req.body;
     const adminName = req.user?.name || 'Admin';
 
@@ -895,6 +936,8 @@ const linkBooking = async (req, res) => {
     if (!id || !mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({ success: false, message: 'Invalid ticket ID' });
     }
+
+    if (!(await canSeeTicket(req, id))) return hidden(res);
 
     const { bookingId, bookingNumber } = req.body;
     const adminName = req.user?.name || 'Admin';
@@ -970,6 +1013,8 @@ const rateTicket = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid ticket ID' });
     }
 
+    if (!(await canSeeTicket(req, id))) return hidden(res);
+
     const { score, feedback } = req.body;
     const adminName = req.user?.name || 'Customer / Admin';
 
@@ -1013,8 +1058,18 @@ const rateTicket = async (req, res) => {
  */
 const getAvailableAgents = async (req, res) => {
   try {
-    const agents = await Admin.find({ isActive: { $ne: false } })
-      .select('_id name email role profilePhoto phone')
+    const query = { isActive: { $ne: false } };
+    // ?zoneId= — the admins who work in that zone (plus every Super Admin)
+    if (req.query.zoneId && mongoose.Types.ObjectId.isValid(req.query.zoneId)) {
+      query.$or = [
+        { assignedZones: new mongoose.Types.ObjectId(req.query.zoneId) },
+        { role: { $in: ['SUPER_ADMIN', 'super_admin'] } },
+        { zoneScopeMode: 'all' }
+      ];
+    }
+    const agents = await Admin.find(query)
+      .select('_id name email role profilePhoto phone assignedZones zoneScopeMode')
+      .populate('assignedZones', 'name')
       .sort({ name: 1 })
       .lean();
 
@@ -1097,7 +1152,27 @@ const uploadAttachment = async (req, res) => {
  */
 const searchTicketRecipients = async (req, res) => {
   try {
-    const { q, limit = 20 } = req.query;
+    const { q, limit = 20, type } = req.query;
+
+    // Vendors: only the ones this admin may reach (their zones), by name / business / phone.
+    if (type === 'vendor') {
+      const vendorScope = await getVendorQueryFilter(req.user);
+      const vq = { isDeleted: { $ne: true }, ...(Object.keys(vendorScope).length ? { $and: [vendorScope] } : {}) };
+      if (q && q.trim()) {
+        const term = escapeRegex(q.trim());
+        vq.$or = [
+          { name: { $regex: term, $options: 'i' } },
+          { businessName: { $regex: term, $options: 'i' } },
+          { phone: { $regex: term, $options: 'i' } },
+          { email: { $regex: term, $options: 'i' } }
+        ];
+      }
+      const vendors = await Vendor.find(vq).select('name businessName phone email profilePhoto').sort({ name: 1 }).limit(Math.min(parseInt(limit, 10) || 20, 50)).lean();
+      // what the "all vendors" option would reach: active, approved vendors in this admin's scope
+      const totalReachable = await Vendor.countDocuments({ isDeleted: { $ne: true }, isActive: true, approvalStatus: 'approved', ...(Object.keys(vendorScope).length ? { $and: [vendorScope] } : {}) });
+      return res.status(200).json({ success: true, data: vendors, total: vendors.length, totalReachable });
+    }
+
     const scope = await getCityOnlyFilter(req.user);
 
     const query = { isActive: true, isDeleted: { $ne: true }, ...scope };
@@ -1139,8 +1214,12 @@ const createTicketForUser = async (req, res) => {
   try {
     const {
       target = 'user',
+      recipientType = 'user', // 'user' | 'vendor' — who the ticket is about
       userId,
       userIds,
+      vendorIds,
+      visibility = 'public', // 'public' = they see it too; 'internal' = staff only
+      assignedTo,            // the admin (zone admin) it is assigned to
       subject,
       message,
       category,
@@ -1150,6 +1229,8 @@ const createTicketForUser = async (req, res) => {
       relatedBookingId
     } = req.body;
     const adminId = req.user.id;
+    const isVendor = recipientType === 'vendor';
+    const internal = visibility === 'internal';
 
     if (!subject || !String(subject).trim()) {
       return res.status(400).json({ success: false, message: 'Subject is required' });
@@ -1166,31 +1247,58 @@ const createTicketForUser = async (req, res) => {
     if (status && !ADMIN_INITIAL_STATUSES.includes(status)) {
       return res.status(400).json({ success: false, message: `A new ticket can only start as: ${ADMIN_INITIAL_STATUSES.join(', ')}` });
     }
-
-    const scope = await getCityOnlyFilter(req.user);
-    const baseRecipientQuery = { isActive: true, isDeleted: { $ne: true }, ...scope };
-
-    // Resolve recipients. Named ids are still run through the admin's scope, so a scoped admin
-    // cannot reach a user outside their cities by passing the id directly.
-    let recipients;
-    if (target === 'all') {
-      recipients = await User.find(baseRecipientQuery).select('_id name fcmTokens fcmTokenMobile').lean();
-    } else {
-      const requested = [...new Set([...(userIds || []), ...(userId ? [userId] : [])].map(String))];
-      if (requested.length === 0) {
-        return res.status(400).json({ success: false, message: 'Select at least one user' });
-      }
-      recipients = await User.find({ ...baseRecipientQuery, _id: { $in: requested } })
-        .select('_id name fcmTokens fcmTokenMobile')
-        .lean();
-
-      if (recipients.length === 0) {
-        return res.status(404).json({ success: false, message: 'No matching user found in your scope' });
-      }
+    if (!['public', 'internal'].includes(visibility)) {
+      return res.status(400).json({ success: false, message: 'Ticket type must be public or internal' });
+    }
+    if (internal && target === 'all') {
+      return res.status(400).json({ success: false, message: 'An internal ticket is about named users / vendors — it cannot be sent to everyone.' });
     }
 
-    if (recipients.length === 0) {
-      return res.status(400).json({ success: false, message: 'No active users to send this ticket to' });
+    // Who it is assigned to. An internal ticket must have one: nobody else would ever see it.
+    let assignee = null;
+    if (assignedTo) {
+      assignee = mongoose.Types.ObjectId.isValid(assignedTo)
+        ? await Admin.findOne({ _id: assignedTo, isActive: { $ne: false } }).select('_id name').lean()
+        : null;
+      if (!assignee) return res.status(400).json({ success: false, message: 'The admin you picked is not available.' });
+    }
+    if (internal && !assignee) {
+      return res.status(400).json({ success: false, message: 'Pick the zone admin this internal ticket is assigned to.' });
+    }
+
+    // ── recipients (named ids are always run through this admin's scope) ───────
+    let recipients;
+    if (isVendor) {
+      const vendorScope = await getVendorQueryFilter(req.user);
+      const scoped = Object.keys(vendorScope).length ? { $and: [vendorScope] } : {};
+      if (target === 'all') {
+        // every active, approved vendor this admin may reach
+        recipients = await Vendor.find({ isDeleted: { $ne: true }, isActive: true, approvalStatus: 'approved', ...scoped })
+          .select('_id name businessName zoneId zoneIds fcmTokens fcmTokenMobile')
+          .lean();
+        if (recipients.length === 0) return res.status(400).json({ success: false, message: 'No active vendors to send this ticket to' });
+      } else {
+        const requested = [...new Set([...(vendorIds || [])].map(String))].filter((v) => mongoose.Types.ObjectId.isValid(v));
+        if (requested.length === 0) return res.status(400).json({ success: false, message: 'Select at least one vendor' });
+        recipients = await Vendor.find({ _id: { $in: requested }, isDeleted: { $ne: true }, ...scoped })
+          .select('_id name businessName zoneId zoneIds fcmTokens fcmTokenMobile')
+          .lean();
+        if (recipients.length === 0) return res.status(404).json({ success: false, message: 'No matching vendor found in your scope' });
+      }
+    } else {
+      const scope = await getCityOnlyFilter(req.user);
+      const baseRecipientQuery = { isActive: true, isDeleted: { $ne: true }, ...scope };
+      if (target === 'all') {
+        recipients = await User.find(baseRecipientQuery).select('_id name fcmTokens fcmTokenMobile').lean();
+      } else {
+        const requested = [...new Set([...(userIds || []), ...(userId ? [userId] : [])].map(String))];
+        if (requested.length === 0) return res.status(400).json({ success: false, message: 'Select at least one user' });
+        recipients = await User.find({ ...baseRecipientQuery, _id: { $in: requested } })
+          .select('_id name fcmTokens fcmTokenMobile')
+          .lean();
+        if (recipients.length === 0) return res.status(404).json({ success: false, message: 'No matching user found in your scope' });
+      }
+      if (recipients.length === 0) return res.status(400).json({ success: false, message: 'No active users to send this ticket to' });
     }
 
     // Upload once and reuse the URL — uploading per recipient would mean N identical uploads.
@@ -1202,28 +1310,35 @@ const createTicketForUser = async (req, res) => {
 
     const recipientIds = recipients.map((u) => u._id);
     const [zoneByUser, ticketNumbers] = await Promise.all([
-      resolveZonesForUsers(recipientIds),
-      generateTicketNumbers(recipients.length, 'U')
+      isVendor ? Promise.resolve(new Map()) : resolveZonesForUsers(recipientIds),
+      generateTicketNumbers(recipients.length, isVendor ? 'V' : 'U')
     ]);
+    const zoneOf = (r) => (isVendor ? (r.zoneId || (r.zoneIds || [])[0] || null) : (zoneByUser.get(String(r._id)) || null));
 
     const isBroadcast = recipients.length > 1;
     const broadcastId = isBroadcast ? `BC-${Date.now().toString(36).toUpperCase()}` : null;
     // A booking reference only means something for a single recipient.
     const bookingRef = !isBroadcast && relatedBookingId ? relatedBookingId : null;
     const now = new Date();
+    const who = req.user?.name || 'Admin';
 
-    const docs = recipients.map((user, index) => ({
+    const docs = recipients.map((r, index) => ({
       ticketNumber: ticketNumbers[index],
-      creatorRole: 'user',
-      creatorId: user._id,
-      creatorModel: 'User',
+      creatorRole: isVendor ? 'vendor' : 'user',
+      creatorId: r._id,
+      creatorModel: isVendor ? 'Vendor' : 'User',
       createdByAdmin: adminId,
+      visibility,
+      assignedTo: assignee?._id || null,
+      assignedAt: assignee ? now : null,
       broadcastId,
-      zoneId: zoneByUser.get(String(user._id)) || null,
+      zoneId: zoneOf(r),
       subject: String(subject).trim(),
       category: category || 'general',
       priority: priority || 'medium',
-      status: status || 'waiting_on_user',
+      // an internal ticket is not waiting on anyone outside the team
+      status: internal ? (status === 'in_progress' ? 'in_progress' : 'open') : (status || 'waiting_on_user'),
+      origin: 'admin',
       relatedBookingId: bookingRef,
       messages: [{
         sender: 'admin',
@@ -1233,6 +1348,17 @@ const createTicketForUser = async (req, res) => {
         attachment: attachmentUrl,
         createdAt: now
       }],
+      timeline: [
+        {
+          action: 'created',
+          performedBy: `${who} (${internal ? 'Internal' : 'Outreach'})`,
+          performedById: adminId,
+          performedByModel: 'Admin',
+          details: `${internal ? 'Internal' : 'Public'} ticket opened about the ${isVendor ? 'vendor' : 'user'}: "${String(subject).trim()}"`,
+          createdAt: now
+        },
+        ...(assignee ? [{ action: 'assigned', performedBy: who, performedById: adminId, performedByModel: 'Admin', details: `Assigned to ${assignee.name}`, createdAt: now }] : [])
+      ],
       createdAt: now,
       updatedAt: now
     }));
@@ -1255,70 +1381,90 @@ const createTicketForUser = async (req, res) => {
       return res.status(500).json({ success: false, message: 'Failed to create tickets', errors: insertErrors });
     }
 
-    // ── Tell the recipients ───────────────────────────────────────────────────
-    const notificationTitle = 'Support ticket opened';
-    const notificationBody = String(subject).trim();
-
-    try {
-      const notificationDocs = recipients.map((user) => ({
-        userId: user._id,
-        type: 'admin_broadcast',
-        title: notificationTitle,
-        message: notificationBody,
-        relatedType: 'ticket',
-        data: { sentBy: adminId, targetType: target === 'all' ? 'all_users' : 'specific_user', broadcastId }
-      }));
-      for (const batch of chunk(notificationDocs, INSERT_BATCH_SIZE)) {
-        await Notification.insertMany(batch, { ordered: false });
-      }
-    } catch (notifyErr) {
-      console.error('[AdminSupport] Failed to record ticket notifications:', notifyErr.message);
-    }
-
-    // Push only to the recipients we actually targeted — the shared broadcast helper blasts every
-    // active user on the platform, which would be wrong for a named list or a scoped admin.
-    try {
-      const tokens = [...new Set(
-        recipients.flatMap((u) => [...(u.fcmTokens || []), ...(u.fcmTokenMobile || [])]).filter((t) => t && t.trim())
-      )];
-      for (const batch of chunk(tokens, FCM_BATCH_SIZE)) {
-        await sendPushNotification(batch, {
-          title: notificationTitle,
-          body: notificationBody,
-          highPriority: true,
-          data: { type: 'support_ticket', ...(broadcastId && { broadcastId }) }
-        });
-      }
-    } catch (pushErr) {
-      console.error('[AdminSupport] Push delivery failed:', pushErr.message);
-    }
-
-    if (recipients.length <= SOCKET_EMIT_LIMIT) {
+    // ── the admin it is assigned to hears about it, whatever the type ────────────
+    if (assignee) {
       try {
-        const { getIO } = require('../../sockets');
-        const io = getIO();
-        if (io) {
-          recipients.forEach((user) => {
-            io.to(`user_${user._id.toString()}`).emit('notification', {
-              type: 'support_ticket',
-              title: notificationTitle,
-              message: notificationBody
-            });
+        const { createNotification } = require('../notificationControllers/notificationController');
+        await createNotification({
+          adminId: assignee._id,
+          type: 'general',
+          title: internal ? 'Internal ticket assigned to you' : 'Support ticket assigned to you',
+          message: `${String(subject).trim()} — ${recipients.length === 1 ? (recipients[0].businessName || recipients[0].name || (isVendor ? 'vendor' : 'user')) : `${recipients.length} ${isVendor ? 'vendors' : 'users'}`}`,
+          relatedType: 'ticket'
+        });
+      } catch (e) {
+        console.error('[AdminSupport] assignee notification failed:', e.message);
+      }
+    }
+
+    // ── an INTERNAL ticket is never announced to the user / vendor it is about ───
+    if (!internal) {
+      const notificationTitle = 'Support ticket opened';
+      const notificationBody = String(subject).trim();
+
+      try {
+        const notificationDocs = recipients.map((r) => ({
+          ...(isVendor ? { vendorId: r._id } : { userId: r._id }),
+          type: 'admin_broadcast',
+          title: notificationTitle,
+          message: notificationBody,
+          relatedType: 'ticket',
+          data: { sentBy: adminId, targetType: target === 'all' ? (isVendor ? 'all_vendors' : 'all_users') : (isVendor ? 'specific_vendor' : 'specific_user'), broadcastId }
+        }));
+        for (const batch of chunk(notificationDocs, INSERT_BATCH_SIZE)) {
+          await Notification.insertMany(batch, { ordered: false });
+        }
+      } catch (notifyErr) {
+        console.error('[AdminSupport] Failed to record ticket notifications:', notifyErr.message);
+      }
+
+      // Push only to the recipients we actually targeted — the shared broadcast helper blasts every
+      // active user on the platform, which would be wrong for a named list or a scoped admin.
+      try {
+        const tokens = [...new Set(
+          recipients.flatMap((u) => [...(u.fcmTokens || []), ...(u.fcmTokenMobile || [])]).filter((t) => t && t.trim())
+        )];
+        for (const batch of chunk(tokens, FCM_BATCH_SIZE)) {
+          await sendPushNotification(batch, {
+            title: notificationTitle,
+            body: notificationBody,
+            highPriority: true,
+            data: { type: 'support_ticket', ...(broadcastId && { broadcastId }) }
           });
         }
-      } catch (sockErr) {
-        console.log('[AdminSupport] Socket emit error:', sockErr.message);
+      } catch (pushErr) {
+        console.error('[AdminSupport] Push delivery failed:', pushErr.message);
+      }
+
+      if (recipients.length <= SOCKET_EMIT_LIMIT) {
+        try {
+          const { getIO } = require('../../sockets');
+          const io = getIO();
+          if (io) {
+            recipients.forEach((r) => {
+              io.to(`${isVendor ? 'vendor' : 'user'}_${r._id.toString()}`).emit('notification', {
+                type: 'support_ticket',
+                title: notificationTitle,
+                message: notificationBody
+              });
+            });
+          }
+        } catch (sockErr) {
+          console.log('[AdminSupport] Socket emit error:', sockErr.message);
+        }
       }
     }
 
-    const skipped = recipients.length - created;
+    const noun = isVendor ? 'vendor' : 'user';
     res.status(201).json({
       success: true,
-      message: target === 'all'
-        ? `Ticket opened for ${created} user${created === 1 ? '' : 's'}`
-        : `Ticket opened for ${created} selected user${created === 1 ? '' : 's'}`,
+      message: internal
+        ? `Internal ticket opened for ${created} ${noun}${created === 1 ? '' : 's'} and assigned to ${assignee.name}. They are not told.`
+        : (target === 'all'
+          ? `Ticket opened for ${created} ${noun}${created === 1 ? '' : 's'}`
+          : `Ticket opened for ${created} selected ${noun}${created === 1 ? '' : 's'}${assignee ? `, assigned to ${assignee.name}` : ''}`),
       created,
-      skipped,
+      skipped: recipients.length - created,
       broadcastId,
       ...(insertErrors.length > 0 && { warnings: insertErrors })
     });

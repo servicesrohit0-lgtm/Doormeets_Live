@@ -187,6 +187,19 @@ const ticketSchema = new mongoose.Schema({
     index: true
   },
   /**
+   * public   = the user / vendor the ticket is about sees it (and can reply), plus the admins who
+   *            can see tickets of its zone and whoever it is assigned to.
+   * internal = a staff-only ticket ABOUT a user / vendor: they never see it and are never told. Only
+   *            the admin it is assigned to (a zone admin) and the Super Admin see it.
+   * Tickets from before this field have none and count as public.
+   */
+  visibility: {
+    type: String,
+    enum: ['public', 'internal'],
+    default: 'public',
+    index: true
+  },
+  /**
    * Shared id across every ticket created by one "send to all users" action, so a broadcast can
    * be filtered or counted as a single event instead of N unrelated tickets.
    */

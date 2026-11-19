@@ -104,7 +104,8 @@ const getMyTickets = async (req, res) => {
     const userId = req.user.id;
     const { status, page = 1, limit = 50 } = req.query;
 
-    const query = { creatorId: userId, creatorRole: 'user' };
+    // internal tickets are staff-only: never listed to the user they are about
+    const query = { creatorId: userId, creatorRole: 'user', visibility: { $ne: 'internal' } };
     if (status) query.status = status;
 
     const pageNum = Math.max(parseInt(page, 10) || 1, 1);
@@ -144,7 +145,7 @@ const getTicketDetails = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Ticket not found' });
     }
 
-    const ticket = await Ticket.findOne({ _id: id, creatorId: userId, creatorRole: 'user' });
+    const ticket = await Ticket.findOne({ _id: id, creatorId: userId, creatorRole: 'user', visibility: { $ne: 'internal' } });
 
     if (!ticket) {
       return res.status(404).json({ success: false, message: 'Ticket not found' });
@@ -180,7 +181,7 @@ const replyToTicket = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Ticket not found' });
     }
 
-    const ticket = await Ticket.findOne({ _id: id, creatorId: userId, creatorRole: 'user' });
+    const ticket = await Ticket.findOne({ _id: id, creatorId: userId, creatorRole: 'user', visibility: { $ne: 'internal' } });
     if (!ticket) {
       return res.status(404).json({ success: false, message: 'Ticket not found' });
     }

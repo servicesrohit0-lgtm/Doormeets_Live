@@ -101,9 +101,9 @@ export const supportService = {
     }
   },
 
-  getAgents: async () => {
+  getAgents: async (params = {}) => {
     try {
-      const response = await api.get('/admin/support/agents');
+      const response = await api.get('/admin/support/agents', { params });
       return response.data;
     } catch (error) {
       console.error('Error fetching support agents:', error);
@@ -135,9 +135,9 @@ export const supportService = {
    * Users the admin may open a ticket for. `totalReachable` is how many the "all users" option
    * would actually reach under this admin's scope.
    */
-  searchTicketRecipients: async (q = '') => {
+  searchTicketRecipients: async (q = '', type = 'user') => {
     try {
-      const response = await api.get('/admin/support/users/search', { params: { q } });
+      const response = await api.get('/admin/support/users/search', { params: { q, type } });
       return response.data;
     } catch (error) {
       console.error('Error searching ticket recipients:', error);

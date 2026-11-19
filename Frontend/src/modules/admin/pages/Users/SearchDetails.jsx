@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { FiSearch, FiPhone, FiCalendar, FiShoppingBag, FiClock, FiUser, FiBriefcase } from 'react-icons/fi';
+import { Link, useNavigate } from 'react-router-dom';
+import { FiSearch, FiPhone, FiMessageSquare, FiCalendar, FiShoppingBag, FiClock, FiUser, FiBriefcase } from 'react-icons/fi';
 import adminCrmService from '../../../../services/adminCrmService';
 
 const dateTime = (value) => value ? new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
@@ -7,6 +8,7 @@ const money = (value) => value == null ? '—' : `INR ${Number(value).toLocaleSt
 const statusClass = (status) => status === 'completed' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-700';
 
 const SearchDetails = () => {
+  const navigate = useNavigate();
   const [phone, setPhone] = useState('');
   const [searchedPhone, setSearchedPhone] = useState('');
   const [results, setResults] = useState([]);
@@ -88,7 +90,17 @@ const SearchDetails = () => {
               {vendor && p.alternatePhone && <p className="mt-1 text-xs text-gray-400">Alternate phone: {p.alternatePhone}</p>}
                 </div>
               </div>
-              <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${p.isActive === false ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>{p.isActive === false ? 'Inactive' : vendor ? (p.approvalStatus || 'Active') : 'Active'}</span>
+              <div className="flex flex-col items-end gap-2">
+                <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${p.isActive === false ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>{p.isActive === false ? 'Inactive' : vendor ? (p.approvalStatus || 'Active') : 'Active'}</span>
+                <button
+                  type="button"
+                  onClick={() => navigate('/admin/support', { state: { newTicket: { recipientType: item.type, recipient: { _id: p._id, name: p.name || '', businessName: p.businessName || '', phone: p.phone || '', email: p.email || '' } } } })}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700"
+                  title={`Open a support ticket for this ${vendor ? 'vendor' : 'user'}`}
+                >
+                  <FiMessageSquare className="h-3.5 w-3.5" /> Create ticket
+                </button>
+              </div>
             </div>
 
             <section className="grid gap-2 text-sm sm:grid-cols-2">
@@ -111,7 +123,7 @@ const SearchDetails = () => {
 
             <section>
               <h3 className="mb-2 flex items-center gap-2 font-bold text-gray-800"><FiShoppingBag /> Booking history ({item.bookingCount})</h3>
-              {item.bookings.length === 0 ? <p className="text-sm text-gray-500">No bookings found.</p> : <div className="overflow-x-auto rounded-lg border border-gray-100"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-gray-50 text-xs uppercase text-gray-500"><tr><th className="px-3 py-2">Booking</th><th className="px-3 py-2">Service</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Amount</th><th className="px-3 py-2">Created</th><th className="px-3 py-2">Scheduled</th></tr></thead><tbody>{item.bookings.map((b) => <tr key={b._id} className="border-t border-gray-100"><td className="px-3 py-2 font-semibold">{b.bookingNumber || b.shortReference || '—'}</td><td className="px-3 py-2">{b.serviceName || b.serviceCategory || '—'}</td><td className="px-3 py-2"><span className={`rounded-full px-2 py-1 text-xs font-semibold ${statusClass(b.status)}`}>{b.status}</span></td><td className="px-3 py-2">{money(b.finalAmount ?? b.totalAmount)}</td><td className="px-3 py-2">{dateTime(b.createdAt)}</td><td className="px-3 py-2">{dateTime(b.scheduledDate)}</td></tr>)}</tbody></table></div>}
+              {item.bookings.length === 0 ? <p className="text-sm text-gray-500">No bookings found.</p> : <div className="overflow-x-auto rounded-lg border border-gray-100"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-gray-50 text-xs uppercase text-gray-500"><tr><th className="px-3 py-2">Booking</th><th className="px-3 py-2">Service</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Amount</th><th className="px-3 py-2">Created</th><th className="px-3 py-2">Scheduled</th></tr></thead><tbody>{item.bookings.map((b) => <tr key={b._id} className="border-t border-gray-100"><td className="px-3 py-2 font-semibold"><Link to={`/admin/bookings/${b._id}`} className="text-blue-600 hover:text-blue-800 hover:underline" title="Open this booking">{b.bookingNumber || b.shortReference || '—'}</Link></td><td className="px-3 py-2">{b.serviceName || b.serviceCategory || '—'}</td><td className="px-3 py-2"><span className={`rounded-full px-2 py-1 text-xs font-semibold ${statusClass(b.status)}`}>{b.status}</span></td><td className="px-3 py-2">{money(b.finalAmount ?? b.totalAmount)}</td><td className="px-3 py-2">{dateTime(b.createdAt)}</td><td className="px-3 py-2">{dateTime(b.scheduledDate)}</td></tr>)}</tbody></table></div>}
               {item.bookings.length < item.bookingCount && <button type="button" onClick={() => loadMore(item, 'bookings')} disabled={loadingMore[bookingKey]} className="mt-3 rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">{loadingMore[bookingKey] ? 'Loading...' : `Load more bookings (${item.bookings.length} of ${item.bookingCount})`}</button>}
             </section>
 

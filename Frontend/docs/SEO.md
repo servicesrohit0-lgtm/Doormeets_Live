@@ -8,5 +8,5 @@
   shop / cart / bookings / login are `noindex`.
 - `npm run build` runs `scripts/seo-prerender.mjs` after Vite: it writes `dist/<path>/index.html` for every page with its
   own head, and refreshes `dist/sitemap.xml`. Set `SEO_API_URL=https://doormeets.com/api` on the build machine.
-- nginx must serve those files: `location / { try_files $uri $uri/index.html /index.html; }`
+- nginx must serve them: `location = / { try_files /home.html /index.html; }` and `location / { try_files $uri $uri/index.html /index.html; }`
   (and optionally `location = /sitemap.xml { proxy_pass http://127.0.0.1:5000/sitemap.xml; }` so it is always current).

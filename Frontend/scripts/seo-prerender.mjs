@@ -52,7 +52,9 @@ const main = async () => {
   let written = 0;
   for (const p of pages) {
     const html = withSeo(base, p);
-    const file = p.path === '/' ? indexFile : path.join(dist, p.path.replace(/^\/+/, ''), 'index.html');
+    // the home page goes to home.html (nginx serves it for "/"); index.html stays the generic fallback for every other URL,
+    // so an unknown / app URL never carries the home page's canonical
+    const file = p.path === '/' ? path.join(dist, 'home.html') : path.join(dist, p.path.replace(/^\/+/, ''), 'index.html');
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, html);
     written += 1;

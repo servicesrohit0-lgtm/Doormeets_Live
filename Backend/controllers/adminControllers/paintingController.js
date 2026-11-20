@@ -1298,7 +1298,7 @@ exports.updateRateCard = async (req, res) => {
   try {
     const PaintingRateCard = require('../../models/PaintingRateCard');
     const card = await PaintingRateCard.getCard();
-    const { gstPercentage, deliveryCharge, waterproofing, addOns, openingPaints, advancePercent, vendorProfitPercent, puttySingleRate, puttyDoubleRate, puttyTripleRate, puttyPacks, primerPacks, primerRate, primerSingleRate, primerDoubleRate, primerTripleRate, extraFinishes, seepageRatePerSqft, vendorAddOns } = req.body || {};
+    const { gstPercentage, deliveryCharge, waterproofing, addOns, openingPaints, advancePercent, vendorProfitPercent, puttySingleRate, puttyDoubleRate, puttyTripleRate, puttyPacks, primerPacks, primerRate, primerSingleRate, primerDoubleRate, primerTripleRate, extraFinishes, seepageRatePerSqft, crackSealPrice, crackSealCoverageSqft, vendorAddOns } = req.body || {};
 
     const num = (v, label) => {
       const n = Number(v);
@@ -1331,6 +1331,8 @@ exports.updateRateCard = async (req, res) => {
         }));
     }
     if (seepageRatePerSqft !== undefined) card.seepageRatePerSqft = num(seepageRatePerSqft, 'Seepage rate');
+    if (crackSealPrice !== undefined) card.crackSealPrice = num(crackSealPrice, 'Crack seal price');
+    if (crackSealCoverageSqft !== undefined) card.crackSealCoverageSqft = num(crackSealCoverageSqft, 'Crack seal coverage');
     if (Array.isArray(vendorAddOns)) {
       card.vendorAddOns = vendorAddOns
         .filter((a) => String(a?.name || '').trim())

@@ -63,6 +63,8 @@ const wallSchema = new mongoose.Schema({
   name: { type: String, default: '' },
   // Photos of this wall the vendor took while measuring (URLs)
   photos: { type: [String], default: [] },
+  // Seepage on this wall (ticked while measuring): the damp patch size and the crack-seal area, priced from the rate card
+  seepage: { type: mongoose.Schema.Types.Mixed, default: undefined },
   width: { type: Number, default: 0 }, // Represents Wall Length
   height: { type: Number, default: 0 },
   thickness: { type: Number, default: 0 },
@@ -156,6 +158,12 @@ const roomQuoteSchema = new mongoose.Schema({
 
   // ── Vendor scoping additions (Urban-Company-style room configuration) ──────────
   scope: { type: String, enum: ['INTERIOR', 'EXTERIOR'], default: 'INTERIOR' },
+  // ROOM = one putty / primer / coat setting for the whole room (every wall follows it); WALL = each wall has its own
+  finishMode: { type: String, enum: ['WALL', 'ROOM'], default: 'WALL' },
+  finish: { type: mongoose.Schema.Types.Mixed, default: undefined },
+  // what this room costs (paint, putty, primer, finishes, colour, doors & windows, seepage ...) and the material it needs
+  cost: { type: mongoose.Schema.Types.Mixed, default: undefined },
+  materialList: { type: mongoose.Schema.Types.Mixed, default: undefined },
   furnishing: { type: String, enum: ['FURNISHED', 'UNFURNISHED'], default: 'UNFURNISHED' },
   // Quick counts for the room-summary card — distinct from the per-wall `deductions` arrays,
   // which are the actual measured openings used for area math. These are what the vendor sees

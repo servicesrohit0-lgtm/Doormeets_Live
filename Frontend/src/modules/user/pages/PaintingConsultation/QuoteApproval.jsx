@@ -118,7 +118,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
                           {finishes.map((w, i) => (
                             <li key={i} className="flex items-center gap-1.5 text-[11px] text-gray-600">
                               <span className="w-3.5 h-3.5 rounded-sm border border-black/10 shrink-0" style={w.colorImage ? { backgroundImage: `url(${w.colorImage})`, backgroundSize: 'cover' } : { background: w.colorHex || '#e5e7eb' }} />
-                              <span className="truncate">{w.n}: {[w.colorName, w.puttyCoats ? `putty ${w.puttyCoats === 1 ? 'single' : w.puttyCoats === 2 ? 'double' : w.puttyCoats === 3 ? 'triple' : w.puttyCoats} hath` : ''].filter(Boolean).join(' · ')}</span>
+                              <span className="truncate">{w.n}: {[w.colorName, w.puttyCoats ? `putty ${w.puttyCoats} coat${w.puttyCoats === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')}</span>
                             </li>
                           ))}
                         </ul>

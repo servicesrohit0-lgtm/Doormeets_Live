@@ -40,6 +40,10 @@ const rateCardSchema = new mongoose.Schema({
   }],
   // Seepage treatment, per sq ft of the affected patch (the vendor enters its width x height).
   seepageRatePerSqft: { type: Number, default: 0, min: 0 },
+  // Crack seal used where there is seepage: one pack covers `crackSealCoverageSqft` sq ft and costs `crackSealPrice`
+  // (e.g. 50 sq ft = ₹200). The vendor enters the area to seal; it is charged pro rata (price / coverage per sq ft).
+  crackSealPrice: { type: Number, default: 0, min: 0 },
+  crackSealCoverageSqft: { type: Number, default: 0, min: 0 },
   // Extras the vendor adds at the end of the quotation (Roller, Masking, Scaffolding ...). FIXED = price
   // x quantity; PER_SQFT = price x the quotation painted area.
   vendorAddOns: [{

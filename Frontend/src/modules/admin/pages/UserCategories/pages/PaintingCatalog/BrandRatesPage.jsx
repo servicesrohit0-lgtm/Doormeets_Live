@@ -212,7 +212,7 @@ const BrandRatesPage = () => {
         )}
       </div>
 
-      {/* Finish rates: putty, primer and any other finish, each by hath */}
+      {/* Finish rates: putty, primer and any other finish, each by coats */}
       <PuttyRatesCard />
 
       {/* Paint for the doors / windows deducted from walls */}

@@ -9,13 +9,13 @@
  *     packs    = the cheapest-to-carry mix of the packs entered that covers the area
  */
 
-const UNITS = ['L', 'ml', 'kg', 'g'];
+const UNITS = ['L', 'ml', 'kg', 'g', 'pack'];
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const round3 = (n) => Math.round((Number(n) + Number.EPSILON) * 1000) / 1000;
 
 // litres / kilograms are the base units; ml and g are thousandths of them
 const toBase = (size, unit) => (unit === 'ml' || unit === 'g' ? size / 1000 : size);
-const baseOf = (unit) => (unit === 'kg' || unit === 'g' ? 'kg' : 'L');
+const baseOf = (unit) => (unit === 'pack' ? 'pack' : unit === 'kg' || unit === 'g' ? 'kg' : 'L');
 
 /** Cleans what the admin form sends. Returns [] for nothing valid. */
 const normalizePacks = (input) => {
@@ -31,7 +31,7 @@ const normalizePacks = (input) => {
   return out;
 };
 
-const packLabel = (p) => `${p.size} ${p.unit}`;
+const packLabel = (p) => (p.unit === 'pack' ? (p.size === 1 ? '1 pack' : `${p.size} packs`) : `${p.size} ${p.unit}`);
 
 /** Sizes are shown in the friendliest unit: 0.25 L -> 250 ml. */
 const niceLabel = (p) => {
@@ -99,8 +99,8 @@ const planMaterial = (m) => {
   return row;
 };
 
-const GROUP_ORDER = { paint: 1, putty: 2, primer: 3, finish: 4, opening: 5 };
-const GROUP_LABEL = { paint: 'Paint', putty: 'Putty', primer: 'Primer', finish: 'Other finish', opening: 'Door & window paint' };
+const GROUP_ORDER = { paint: 1, putty: 2, primer: 3, finish: 4, opening: 5, crackseal: 6 };
+const GROUP_LABEL = { paint: 'Paint', putty: 'Putty', primer: 'Primer', finish: 'Other finish', opening: 'Door & window paint', crackseal: 'Crack seal' };
 
 /** buckets: Map/array of { key, group, name, detail, area, packs, unitHint } -> the list the PDF and the screens show. */
 const buildMaterialList = (buckets) => {

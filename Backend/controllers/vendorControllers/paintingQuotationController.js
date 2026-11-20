@@ -92,6 +92,7 @@ exports.getExtras = async (req, res) => {
       success: true,
       data: {
         seepageRatePerSqft: card.seepageRatePerSqft || 0,
+        crackSeal: { price: card.crackSealPrice || 0, coverageSqft: card.crackSealCoverageSqft || 0 },
         addOns: (card.vendorAddOns || []).filter((a) => a.isActive !== false).map((a) => ({ _id: a._id, name: a.name, description: a.description || '', price: a.price || 0, unit: a.unit || 'FIXED' }))
       }
     });

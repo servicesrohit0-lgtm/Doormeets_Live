@@ -10,7 +10,7 @@ const TD = 'padding:7px 8px;border-bottom:1px solid #e5e7eb';
 
 export const buildMaterialListHtml = (list, meta = {}) => {
   const rows = list?.rows || [];
-  const totals = Object.entries(list?.totals || {}).map(([u, v]) => `${v} ${u === 'L' ? 'litres' : 'kg'}`).join(' · ');
+  const totals = Object.entries(list?.totals || {}).map(([u, v]) => `${v} ${u === 'L' ? 'litres' : u === 'pack' ? (v === 1 ? 'pack' : 'packs') : 'kg'}`).join(' · ');
   const metaLines = [meta.customer && `Customer: ${meta.customer}`, meta.address && `Site: ${meta.address}`, meta.vendor && `Painter: ${meta.vendor}`, meta.reference && `Quotation: ${meta.reference}`]
     .filter(Boolean).map((l) => `<div>${esc(l)}</div>`).join('');
   let lastGroup = '';
@@ -38,7 +38,7 @@ export const buildMaterialListHtml = (list, meta = {}) => {
       <tbody>${body || '<tr><td colspan="5" style="padding:14px;color:#6b7280">No material to list.</td></tr>'}</tbody>
     </table>
     ${totals ? `<div style="margin-top:12px;padding:10px 12px;background:#fdf2f1;border-radius:8px;font-weight:700">Total: ${esc(totals)}</div>` : ''}
-    <div style="margin-top:12px;color:#6b7280;font-size:10px;line-height:1.5">Area to cover = painted area × number of coats / hath. Quantity = area ÷ coverage of one litre / kg. Packs are a suggested mix that covers the area; buy a little extra for wastage.</div>
+    <div style="margin-top:12px;color:#6b7280;font-size:10px;line-height:1.5">Area to cover = painted area × number of coats. Quantity = area ÷ coverage of one litre / kg. Packs are a suggested mix that covers the area; buy a little extra for wastage.</div>
   </div>`;
 };
 

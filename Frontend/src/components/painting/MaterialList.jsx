@@ -64,7 +64,7 @@ const MaterialList = ({ materialList, meta = {}, fileName = 'material-list', cla
 
       {totals.length > 0 && (
         <p className="mt-3 rounded-lg bg-gray-50 px-3 py-2 text-xs font-bold text-gray-800">
-          Total: {totals.map(([u, v]) => `${v} ${u === 'L' ? 'litres' : 'kg'}`).join(' · ')}
+          Total: {totals.map(([u, v]) => `${v} ${u === 'L' ? 'litres' : u === 'pack' ? (v === 1 ? 'pack' : 'packs') : 'kg'}`).join(' · ')}
         </p>
       )}
     </section>

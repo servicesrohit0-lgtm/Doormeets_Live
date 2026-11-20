@@ -29,8 +29,8 @@ test('putty hath and wall colour are priced per wall from the rate card and the 
   }], card);
 
   const lines = Object.fromEntries(out.additionalChargesInput.map((c) => [c.title, c.amount]));
-  assert.strictEqual(lines['Putty – double hath'], 900);
-  assert.strictEqual(lines['Putty – single hath'], 500);
+  assert.strictEqual(lines['Putty – 2 coats'], 900);
+  assert.strictEqual(lines['Putty – 1 coat'], 500);
   assert.strictEqual(lines['Colour – Desert Sand (L123)'], 300);
   assert.ok(!Object.keys(lines).some((t) => /Dulux Blue/.test(t)));
   assert.strictEqual(out.rooms[0].pricing.cost, 300 * 12, 'paint: 300 painted sqft x the tier rate');
@@ -64,10 +64,10 @@ test('triple / 4+ hath putty, primer coats, seepage patches and the vendor add-o
     addOns: [{ addOnId: String(rollerId), qty: 3 }, { addOnId: String(areaId), qty: 9 }, { addOnId: 'nope', qty: 1 }]
   });
   const lines = Object.fromEntries(out.additionalChargesInput.map((c) => [c.title, c.amount]));
-  assert.strictEqual(lines['Putty – triple hath'], 1200, '3 hath = its own rate');
-  assert.strictEqual(lines['Putty – 4 hath'], (12 + 5) * 100, '4 hath = 3-hath rate + the 1-hath rate');
-  assert.strictEqual(lines['Primer – double hath'], 100 * 4 * 2);
-  assert.strictEqual(lines['Sealer – triple hath'], 100 * 9, 'an admin-added finish is priced by hath like putty');
+  assert.strictEqual(lines['Putty – 3 coats'], 1200, '3 hath = its own rate');
+  assert.strictEqual(lines['Putty – 4 coats'], (12 + 5) * 100, '4 hath = 3-hath rate + the 1-hath rate');
+  assert.strictEqual(lines['Primer – 2 coats'], 100 * 4 * 2);
+  assert.strictEqual(lines['Sealer – 3 coats'], 100 * 9, 'an admin-added finish is priced by hath like putty');
   assert.strictEqual(lines['Seepage treatment'], 10 * 20, '4 x 2.5 sq ft at the admin rate; the empty patch is dropped');
   assert.strictEqual(lines.Roller, 450, 'fixed add-on x quantity');
   assert.strictEqual(lines.Masking, 400, 'per-sqft add-on x the painted area (200 sq ft)');

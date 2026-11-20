@@ -4,6 +4,7 @@ import { toast } from 'react-hot-toast';
 import { FiArrowLeft, FiUser, FiHome, FiCamera, FiPackage, FiActivity, FiPlus, FiTrash2, FiEdit2, FiCheckSquare, FiAlertCircle, FiClock, FiCheck, FiX, FiLayers } from 'react-icons/fi';
 import * as paintingService from '../../../../services/paintingService';
 import MaterialList from '../../../../../../components/painting/MaterialList';
+import RoomSummary from '../../../../../../components/painting/RoomSummary';
 import { FaRupeeSign } from 'react-icons/fa';
 
 const STATUS_LABELS = {
@@ -101,7 +102,7 @@ const RoomBreakdown = ({ rooms: allRooms }) => {
                       )}
                       {wall.paintingRequired !== false && wall.puttyCoats > 0 && (
                         <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 font-semibold">
-                          Putty {wall.puttyCoats === 1 ? 'single' : wall.puttyCoats === 2 ? 'double' : wall.puttyCoats === 3 ? 'triple' : wall.puttyCoats} hath{wall.puttyCost > 0 ? ` · ₹${Number(wall.puttyCost).toLocaleString('en-IN')}` : ''}
+                          Putty {wall.puttyCoats} coat{wall.puttyCoats === 1 ? '' : 's'}{wall.puttyCost > 0 ? ` · ₹${Number(wall.puttyCost).toLocaleString('en-IN')}` : ''}
                         </span>
                       )}
                       {wall.paintingRequired !== false && wall.colorName && (
@@ -138,6 +139,9 @@ const RoomBreakdown = ({ rooms: allRooms }) => {
                     <span className="font-bold text-orange-700">{ceilingArea} sqft</span>
                   </div>
                 )}
+
+                {/* what this room costs and the material it needs */}
+                <RoomSummary room={room} />
               </div>
             </div>
           );

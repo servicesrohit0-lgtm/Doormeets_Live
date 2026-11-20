@@ -63,12 +63,23 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
   const primerBuckets = new Map(); // coats -> { area, cost, rate }
   // Material list: the area (x coats) each material has to cover
   const materialBuckets = new Map();
+  // `cur` is the room being worked on: what it costs and the material it needs (shown room by room)
+  let cur = null;
+  const newRoomAcc = () => ({ materials: new Map(), cost: { paint: 0, putty: 0, primer: 0, finishes: 0, colour: 0, openings: 0, waterproofing: 0, seepage: 0, crackSeal: 0 } });
   const addMaterial = (key, group, name, detail, area, packs, unitHint) => {
     if (!(area > 0)) return;
-    const b = materialBuckets.get(key) || { key, group, name, detail, area: 0, packs, unitHint };
-    b.area = round2(b.area + area);
-    materialBuckets.set(key, b);
+    [materialBuckets, cur && cur.materials].filter(Boolean).forEach((map) => {
+      const b = map.get(key) || { key, group, name, detail, area: 0, packs, unitHint };
+      b.area = round2(b.area + area);
+      map.set(key, b);
+    });
   };
+  // crack seal: the admin gives the price of one pack and the area it covers
+  const crackPrice = Number(rateCard?.crackSealPrice) || 0;
+  const crackCoverage = Number(rateCard?.crackSealCoverageSqft) || 0;
+  const crackRate = crackCoverage > 0 ? round2(crackPrice / crackCoverage) : 0; // per sq ft, pro rata
+  const seepageRate = Number(rateCard?.seepageRatePerSqft) || 0;
+  let seepageWallArea = 0; let seepageWallCost = 0; let crackSealArea = 0; let crackSealCost = 0;
   // the admin's own extra finishes (id -> rates); a switched-off one is not charged
   const extraDefs = new Map((rateCard?.extraFinishes || []).filter((f) => f.isActive !== false).map((f) => [String(f._id), f]));
   const extraBuckets = new Map(); // `${id}:${coats}` -> { name, coats, area, cost, rate }
@@ -99,7 +110,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     if (coats) {
       const rate = puttyRateFor(coats);
       const cost = round2(area * rate);
-      out.puttyRate = rate; out.puttyCost = cost; finishTotal += cost;
+      out.puttyRate = rate; out.puttyCost = cost; finishTotal += cost; if (cur) cur.cost.putty += cost;
       const b = puttyBuckets.get(coats) || { area: 0, cost: 0, rate };
       b.area = round2(b.area + area); b.cost = round2(b.cost + cost);
       puttyBuckets.set(coats, b);
@@ -107,7 +118,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     if (primerCoats) {
       const rate = primerRateFor(primerCoats);
       const cost = round2(area * rate);
-      out.primerRate = rate; out.primerCost = cost; finishTotal += cost;
+      out.primerRate = rate; out.primerCost = cost; finishTotal += cost; if (cur) cur.cost.primer += cost;
       const b = primerBuckets.get(primerCoats) || { area: 0, cost: 0, rate };
       b.area = round2(b.area + area); b.cost = round2(b.cost + cost);
       primerBuckets.set(primerCoats, b);
@@ -117,7 +128,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
       if (!n) continue;
       const rate = hathRate(n, Number(def.singleRate) || 0, Number(def.doubleRate) || 0, Number(def.tripleRate) || 0);
       const cost = round2(area * rate);
-      out.extraCoats[fid] = n; out.extraCost = round2(out.extraCost + cost); finishTotal += cost;
+      out.extraCoats[fid] = n; out.extraCost = round2(out.extraCost + cost); finishTotal += cost; if (cur) cur.cost.finishes += cost;
       const key = `${fid}:${n}`;
       const b = extraBuckets.get(key) || { name: def.name, coats: n, area: 0, cost: 0, rate };
       b.area = round2(b.area + area); b.cost = round2(b.cost + cost);
@@ -128,7 +139,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
       const rate = Number(color.ratePerSqft) || 0;
       const cost = round2(area * rate);
       Object.assign(out, { colorId: color._id, colorName: color.name, colorCode: color.code, colorHex: color.hex || '', colorImage: color.image || '', colorRate: rate, colorCost: cost });
-      finishTotal += cost;
+      finishTotal += cost; if (cur) cur.cost.colour += cost;
       if (cost > 0 || rate > 0) {
         const b = colorBuckets.get(String(color._id)) || { name: color.name, code: color.code, area: 0, cost: 0, rate };
         b.area = round2(b.area + area); b.cost = round2(b.cost + cost);
@@ -148,10 +159,19 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
   const wpBuckets = new Map();
   const unpricedRooms = [];
 
+  // The fields that make up a "finish" (what the vendor picks per wall, or once for a whole room)
+  const FINISH_FIELDS = ['puttyCoats', 'primerCoats', 'extraCoats', 'paintCoats', 'colorId'];
+  const pickFinish = (x) => Object.fromEntries(FINISH_FIELDS.map((k) => [k, x?.[k]]));
+
   const computedRooms = (roomsInput || []).map((room) => {
     const scope = room.scope === 'EXTERIOR' ? 'EXTERIOR' : 'INTERIOR';
+    cur = newRoomAcc();
+    // ROOM mode: one setting for the room, every wall (and the ceiling) follows it. WALL mode: each wall as the vendor set it.
+    const roomWise = room.finishMode === 'ROOM' && room.finish && typeof room.finish === 'object';
+    const withRoomFinish = (x) => (roomWise ? { ...x, ...pickFinish(room.finish) } : x);
 
-    const walls = (room.walls || []).map((wall) => {
+    const walls = (room.walls || []).map((wallInput) => {
+      const wall = withRoomFinish(wallInput);
       const { gross, deductionArea, netArea, doorsArea, windowsArea, cupboardsArea } = computeWallArea(wall);
       const paintingRequired = wall.paintingRequired !== false;
       const repairType = ['NONE', 'PUTTY', 'PRIMER'].includes(wall.repairType) ? wall.repairType : 'NONE';
@@ -162,7 +182,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
         const area = waterproofingAreaOf(wp);
         const info = wpRate.get(wp.type) || { rate: 0, label: wp.type };
         const cost = round2(area * info.rate);
-        waterproofingTotal += cost;
+        waterproofingTotal += cost; if (cur) cur.cost.waterproofing += cost;
         if (area > 0) {
           const b = wpBuckets.get(wp.type) || { label: info.label, area: 0, cost: 0, rate: info.rate };
           b.area = round2(b.area + area);
@@ -183,7 +203,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
           }
           const rate = Number(paint.pricePerSqft) || 0;
           const cost = round2(itemArea * rate);
-          openingTotal += cost;
+          openingTotal += cost; if (cur) cur.cost.openings += cost;
           addMaterial(`opening:${paint._id}`, 'opening', paint.name, 'Doors & windows', itemArea, paint.packs, 'L');
           const b = openingBuckets.get(String(paint._id)) || { name: paint.name, rate, area: 0, cost: 0, doors: 0, windows: 0 };
           b.area = round2(b.area + itemArea);
@@ -194,10 +214,26 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
         });
       });
 
+      // seepage ticked on this wall: the damp patch (width x height) and the crack-seal area, at the admin's rates
+      let seepage;
+      if (wall.seepage && wall.seepage.enabled) {
+        const sw = Math.max(0, Number(wall.seepage.width) || 0);
+        const sh = Math.max(0, Number(wall.seepage.height) || 0);
+        const sArea = round2(sw * sh);
+        const sCost = round2(sArea * seepageRate);
+        const cArea = round2(Math.max(0, Number(wall.seepage.crackSealArea) || 0));
+        const cCost = round2(cArea * crackRate);
+        seepageWallArea += sArea; seepageWallCost += sCost; crackSealArea += cArea; crackSealCost += cCost;
+        cur.cost.seepage += sCost; cur.cost.crackSeal += cCost;
+        if (cArea > 0 && crackCoverage > 0) addMaterial('crackseal', 'crackseal', 'Crack seal', `1 pack covers ${crackCoverage} sq ft`, cArea, [{ size: 1, unit: 'pack', coverageSqft: crackCoverage }], 'pack');
+        seepage = { enabled: true, width: sw, height: sh, area: sArea, rate: seepageRate, cost: sCost, crackSealArea: cArea, crackSealRate: crackRate, crackSealCost: cCost };
+      }
+
       const finish = finishOf(wall, paintedArea, room.brandId, room.tierId);
       return {
         ...wall,
         ...finish,
+        seepage,
         photos: (Array.isArray(wall.photos) ? wall.photos : []).filter((u) => typeof u === 'string' && u.trim()).slice(0, 6),
         deductions,
         grossArea: gross,
@@ -218,7 +254,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
       const required = ceiling.paintingRequired !== false;
       roomCeilingArea = required ? gross : 0;
       ceilingArea += roomCeilingArea;
-      const finish = finishOf(ceiling, roomCeilingArea, room.brandId, room.tierId);
+      const finish = finishOf(withRoomFinish(ceiling), roomCeilingArea, room.brandId, room.tierId);
       ceiling = {
         ...ceiling,
         ...finish,
@@ -239,6 +275,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
       const rate = Number(tier.ratePerSqft) || 0;
       const cost = round2(roomPainted * rate);
       pricing = { brandName: brand.name, tierName: tier.name, ratePerSqft: rate, area: roomPainted, cost };
+      cur.cost.paint += cost;
       const key = `${brand._id}:${tier._id}:${scope}`;
       const b = lineBuckets.get(key) || { brand: brand.name, tier: tier.name, scope, rate, area: 0, cost: 0 };
       b.area = round2(b.area + roomPainted);
@@ -249,7 +286,15 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     }
 
     // Empty-string ids (an unpicked room from the app) must become null, or the ObjectId cast fails.
-    return { ...room, brandId: room.brandId || null, tierId: room.tierId || null, scope, walls, ceiling, sqft: roomPainted, pricing: pricing || undefined };
+    // what this room costs and the material it needs, so the vendor and admin can read the quotation room by room
+    const rc = Object.fromEntries(Object.entries(cur.cost).map(([k, v]) => [k, round2(v)]));
+    rc.total = round2(Object.values(rc).reduce((t, v) => t + v, 0));
+    const roomMaterials = buildMaterialList(cur.materials);
+    cur = null;
+    return {
+      ...room, brandId: room.brandId || null, tierId: room.tierId || null, scope, walls, ceiling, sqft: roomPainted, pricing: pricing || undefined,
+      finishMode: roomWise ? 'ROOM' : 'WALL', finish: roomWise ? pickFinish(room.finish) : undefined, cost: rc, materialList: roomMaterials
+    };
   });
 
   const additionalChargesInput = [];
@@ -268,7 +313,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     additionalChargesInput.push({ title: b.label, amount: b.cost, remarks: `${b.area} sqft @ ₹${b.rate}/sqft` });
   }
 
-  const coatName = (n) => (n === 1 ? 'single hath' : n === 2 ? 'double hath' : n === 3 ? 'triple hath' : `${n} hath`);
+  const coatName = (n) => `${n} coat${n === 1 ? '' : 's'}`;
   for (const [coats, b] of puttyBuckets.entries()) {
     additionalChargesInput.push({ title: `Putty – ${coatName(coats)}`, amount: b.cost, remarks: `${b.area} sqft @ ₹${b.rate}/sqft` });
   }
@@ -289,17 +334,21 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
 
   // ── What the vendor added at the end: seepage patches and the admin add-ons ──
   const paintedTotal = round2(interiorArea + exteriorArea + ceilingArea);
-  const seepageRate = Number(rateCard?.seepageRatePerSqft) || 0;
   const seepageItems = (Array.isArray(extrasInput?.seepage) ? extrasInput.seepage : []).slice(0, 50).map((s) => {
     const width = Math.max(0, Number(s?.width) || 0);
     const height = Math.max(0, Number(s?.height) || 0);
     const area = round2(width * height);
     return { label: String(s?.label || '').slice(0, 80), width, height, area, rate: seepageRate, cost: round2(area * seepageRate) };
   }).filter((s) => s.area > 0);
-  const seepageArea = round2(seepageItems.reduce((t, s) => t + s.area, 0));
-  const seepageTotal = round2(seepageItems.reduce((t, s) => t + s.cost, 0));
-  if (seepageItems.length) {
-    additionalChargesInput.push({ title: 'Seepage treatment', amount: seepageTotal, remarks: `${seepageItems.length} patch${seepageItems.length === 1 ? '' : 'es'}: ${seepageArea} sqft @ ₹${seepageRate}/sqft` });
+  const listArea = round2(seepageItems.reduce((t, s) => t + s.area, 0));
+  const listCost = round2(seepageItems.reduce((t, s) => t + s.cost, 0));
+  const seepageArea = round2(seepageWallArea + listArea);
+  const seepageTotal = round2(seepageWallCost + listCost);
+  if (seepageTotal > 0 || seepageArea > 0) {
+    additionalChargesInput.push({ title: 'Seepage treatment', amount: seepageTotal, remarks: `${seepageArea} sqft @ ₹${seepageRate}/sqft` });
+  }
+  if (crackSealCost > 0 || crackSealArea > 0) {
+    additionalChargesInput.push({ title: 'Crack seal', amount: round2(crackSealCost), remarks: `${round2(crackSealArea)} sqft (₹${crackPrice} per ${crackCoverage} sq ft)` });
   }
 
   const addOnCatalog = new Map((rateCard?.vendorAddOns || []).filter((a) => a.isActive !== false).map((a) => [String(a._id), a]));
@@ -337,7 +386,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     categoryBreakdown: {
       interiors: round2(interiorCost),
       exteriors: round2(exteriorCost),
-      others: round2(waterproofingTotal + openingTotal + finishTotal + seepageTotal + addOnTotal),
+      others: round2(waterproofingTotal + openingTotal + finishTotal + seepageTotal + crackSealCost + addOnTotal),
       delivery: deliveryCharge
     },
     totals: { labourCost: 0, waterproofingCost: round2(waterproofingTotal), openingPaintCost: round2(openingTotal), finishCost: round2(finishTotal) },

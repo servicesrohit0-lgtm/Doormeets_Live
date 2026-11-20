@@ -16,7 +16,7 @@ const Rate = ({ label, value, onChange }) => (
 const blank = { single: '', double: '', triple: '' };
 const four = (r) => (Number(r.triple) || 0) + (Number(r.single) || 0);
 
-/** One finish: its name (fixed for Putty / Primer, editable for the ones the admin adds) and its 1 / 2 / 3 hath rates. */
+/** One finish: its name (fixed for Putty / Primer, editable for the ones the admin adds) and its 1 / 2 / 3 coat rates. */
 const FinishBlock = ({ title, note, rates, onChange, name, onName, onRemove, packs, onPacks, onSavePacks, unit = 'L' }) => (
   <div className="border-t border-gray-100 first:border-t-0 pt-4 first:pt-0">
     <div className="flex items-start justify-between gap-3">
@@ -27,14 +27,14 @@ const FinishBlock = ({ title, note, rates, onChange, name, onName, onRemove, pac
         ) : (
           <h3 className="text-base font-bold text-gray-900">{title}</h3>
         )}
-        <p className="text-xs text-gray-400 mt-1">{note} 4 or more hath = the 3-hath rate + the 1-hath rate for every hath beyond the third (4 hath now = ₹{four(rates)}/sq ft).</p>
+        <p className="text-xs text-gray-400 mt-1">{note} 4 or more coats = the 3-coat rate + the 1-coat rate for every coat beyond the third (4 coats now = ₹{four(rates)}/sq ft).</p>
       </div>
       {onRemove && <button type="button" onClick={onRemove} className="p-2 rounded-lg text-red-400 hover:bg-red-50 shrink-0" title="Remove"><FiTrash2 className="w-4 h-4" /></button>}
     </div>
     <div className="flex flex-wrap items-end gap-4 mt-3">
-      <Rate label="Single hath (1 coat)" value={rates.single} onChange={(v) => onChange({ ...rates, single: v })} />
-      <Rate label="Double hath (2 coats)" value={rates.double} onChange={(v) => onChange({ ...rates, double: v })} />
-      <Rate label="Triple hath (3 coats)" value={rates.triple} onChange={(v) => onChange({ ...rates, triple: v })} />
+      <Rate label="1 coat" value={rates.single} onChange={(v) => onChange({ ...rates, single: v })} />
+      <Rate label="2 coats" value={rates.double} onChange={(v) => onChange({ ...rates, double: v })} />
+      <Rate label="3 coats" value={rates.triple} onChange={(v) => onChange({ ...rates, triple: v })} />
     </div>
     <div className="mt-3"><PacksEditor value={packs || []} defaultUnit={unit} onChange={onPacks} onSave={onSavePacks} /></div>
   </div>
@@ -42,8 +42,8 @@ const FinishBlock = ({ title, note, rates, onChange, name, onName, onRemove, pac
 
 /**
  * Finish rates (₹ per sq ft of the wall): Putty, Primer and any other finish the admin adds — each priced for
- * 1 / 2 / 3 hath (4 or more = the 3-hath rate + the 1-hath rate for each extra hath) — and seepage treatment.
- * The vendor picks the hath of each finish per wall with + / −.
+ * 1 / 2 / 3 coats (4 or more = the 3-coat rate + the 1-coat rate for each extra coat) — and seepage treatment + crack seal.
+ * The vendor picks the coats of each finish, for a whole room or wall by wall, with + / −.
  */
 const PuttyRatesCard = () => {
   const [putty, setPutty] = useState(blank);
@@ -52,6 +52,7 @@ const PuttyRatesCard = () => {
   const [primerPacks, setPrimerPacks] = useState([]);
   const [extras, setExtras] = useState([]); // { _id?, name, single, double, triple, packs, isActive }
   const [seepage, setSeepage] = useState('');
+  const [crack, setCrack] = useState({ price: '', coverage: '' }); // crack seal: ₹ per pack, and the sq ft one pack covers
   const [saving, setSaving] = useState(false);
   const [adding, setAdding] = useState(false); // the "name this finish" popup
   const [newName, setNewName] = useState('');
@@ -68,6 +69,7 @@ const PuttyRatesCard = () => {
       setPrimerPacks(packsToForm(d.primerPacks));
       setExtras((d.extraFinishes || []).map((f) => ({ _id: f._id, name: f.name, single: s(f.singleRate), double: s(f.doubleRate), triple: s(f.tripleRate), packs: packsToForm(f.packs), isActive: f.isActive !== false })));
       setSeepage(s(d.seepageRatePerSqft));
+      setCrack({ price: s(d.crackSealPrice), coverage: s(d.crackSealCoverageSqft) });
     }).catch(() => {});
   }, []);
 
@@ -83,7 +85,7 @@ const PuttyRatesCard = () => {
   const setExtra = (i, patch) => setExtras((l) => l.map((x, idx) => (idx === i ? { ...x, ...patch } : x)));
 
   const save = async () => {
-    const all = [putty, primer, ...extras.filter((x) => x.name.trim())].flatMap((r) => [r.single, r.double, r.triple]).concat(seepage);
+    const all = [putty, primer, ...extras.filter((x) => x.name.trim())].flatMap((r) => [r.single, r.double, r.triple]).concat(seepage, crack.price, crack.coverage);
     if (all.some((v) => v === '' || Number.isNaN(Number(v)) || Number(v) < 0)) { toast.error('Enter every rate (0 or more)'); return false; }
     try {
       setSaving(true);
@@ -91,6 +93,7 @@ const PuttyRatesCard = () => {
         puttySingleRate: Number(putty.single), puttyDoubleRate: Number(putty.double), puttyTripleRate: Number(putty.triple),
         primerSingleRate: Number(primer.single), primerDoubleRate: Number(primer.double), primerTripleRate: Number(primer.triple),
         seepageRatePerSqft: Number(seepage),
+        crackSealPrice: Number(crack.price), crackSealCoverageSqft: Number(crack.coverage),
         puttyPacks: packsForSave(puttyPacks), primerPacks: packsForSave(primerPacks),
         extraFinishes: extras.filter((x) => x.name.trim()).map((x) => ({
           ...(x._id ? { _id: x._id } : {}), name: x.name.trim(), singleRate: Number(x.single), doubleRate: Number(x.double), tripleRate: Number(x.triple), packs: packsForSave(x.packs), isActive: x.isActive !== false
@@ -116,7 +119,7 @@ const PuttyRatesCard = () => {
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-base font-bold text-gray-900">Finish rates</h3>
-          <p className="text-xs text-gray-400 mt-0.5">Putty, Primer and any other finish you add here. The vendor picks how many hath of each a wall gets (with + / −); wall area × the rate is added to the quotation as its own line.</p>
+          <p className="text-xs text-gray-400 mt-0.5">Putty, Primer and any other finish you add here. The vendor picks how many coats of each (with + / −), for a whole room or wall by wall; area × the rate is added to the quotation as its own line.</p>
         </div>
         <button type="button" onClick={() => setAdding(true)}
           className="shrink-0 flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold"><FiPlus /> Add finish</button>
@@ -131,10 +134,22 @@ const PuttyRatesCard = () => {
       ))}
 
       <div className="border-t border-gray-100 pt-4">
-        <h3 className="text-base font-bold text-gray-900">Seepage</h3>
-        <p className="text-xs text-gray-400 mt-0.5">Charged on the width × height the vendor enters for each damp patch.</p>
+        <h3 className="text-base font-bold text-gray-900">Seepage &amp; crack seal</h3>
+        <p className="text-xs text-gray-400 mt-0.5">The vendor ticks "Seepage" on a wall while measuring and enters the damp patch (width × height) and the area of crack seal. Seepage is charged per sq ft of the patch; crack seal is charged from the pack price and the area one pack covers.</p>
         <div className="flex flex-wrap items-end gap-4 mt-3">
           <Rate label="Seepage treatment" value={seepage} onChange={setSeepage} />
+          <label className="block">
+            <span className="block text-[11px] font-bold text-gray-500 mb-1">Crack seal: price of one pack</span>
+            <div className="relative w-44"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">₹</span>
+              <input type="number" min="0" step="0.5" value={crack.price} onChange={(e) => setCrack((c) => ({ ...c, price: e.target.value }))} className="w-full border border-gray-200 rounded-xl pl-7 pr-3 py-2.5 text-sm outline-none focus:border-blue-500" /></div>
+          </label>
+          <label className="block">
+            <span className="block text-[11px] font-bold text-gray-500 mb-1">One pack covers</span>
+            <div className="relative w-44">
+              <input type="number" min="0" step="0.5" value={crack.coverage} onChange={(e) => setCrack((c) => ({ ...c, coverage: e.target.value }))} className="w-full border border-gray-200 rounded-xl pl-3 pr-14 py-2.5 text-sm outline-none focus:border-blue-500" />
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-gray-400">sq ft</span></div>
+          </label>
+          <p className="text-[11px] text-gray-500 pb-3">{Number(crack.coverage) > 0 ? `= ₹${Math.round((Number(crack.price) || 0) / Number(crack.coverage) * 100) / 100} per sq ft` : 'Enter the area one pack covers'}</p>
         </div>
       </div>
 
@@ -143,7 +158,7 @@ const PuttyRatesCard = () => {
           <div className="bg-white rounded-2xl w-full max-w-sm p-6 space-y-4">
             <div>
               <h3 className="text-base font-bold text-gray-900">Add finish</h3>
-              <p className="text-xs text-gray-400 mt-0.5">Name it (for example Sealer or Texture). Then set its single, double and triple hath rates.</p>
+              <p className="text-xs text-gray-400 mt-0.5">Name it (for example Sealer or Texture). Then set its 1, 2 and 3 coat rates.</p>
             </div>
             <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={60} placeholder="Finish name"
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); confirmAdd(); } }}

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'react-hot-toast';
 import { createPortal } from 'react-dom';
 import MaterialList from '../../../../components/painting/MaterialList';
+import RoomSummary from '../../../../components/painting/RoomSummary';
 import {
   FiArrowLeft, FiArrowRight, FiCheck, FiPlus, FiTrash2, FiMapPin, FiPhone, FiHome, FiChevronDown, FiChevronUp,
   FiSend, FiX, FiLayers, FiDroplet, FiFileText, FiImage, FiSearch
@@ -23,7 +24,7 @@ import {
 /**
  * The vendor's site survey, in three steps:
  *   1  Measure      every room's walls (+ ceiling) and the doors / windows / cupboards to subtract
- *   2  Finish       per wall: putty (none / single / double hath), paint hath, colour from the admin's list;
+ *   2  Finish       for a whole room or wall by wall: putty / primer / other finishes by coats, paint coats, colour;
  *                   at the end: paint for the doors & windows measured in step 1
  *   3  Review       the whole quotation, priced by the server — sent to the customer from here
  * The price is worked out by the server (area x the admin's rates) as the vendor goes; nothing the
@@ -73,22 +74,26 @@ const Swatch = ({ color, size = 'w-9 h-9' }) => (
     style={color?.image ? { backgroundImage: `url(${color.image})`, backgroundSize: 'cover', backgroundPosition: 'center' } : { background: color?.hex || color?.colorHex || '#e5e7eb' }} />
 );
 
-// Putty: 1 / 2 / 3 hath have their own rate; 4 or more = the 3-hath rate + the 1-hath rate for each hath beyond 3.
-const hathLabel = (n) => (n === 1 ? 'single hath' : n === 2 ? 'double hath' : n === 3 ? 'triple hath' : `${n} hath`);
-const hathRateFor = (n, p = {}) => {
+// Putty / primer / finishes: 1, 2 and 3 coats have their own rate; 4 or more = the 3-coat rate + the 1-coat rate for each coat beyond 3.
+const coatLabel = (n) => `${n} coat${n === 1 ? '' : 's'}`;
+// which coats are done: 1 -> "1st coat", 2 -> "1st + 2nd coat"
+const coatWords = (n) => (n === 1 ? '1st coat' : n === 2 ? '1st + 2nd coat' : n === 3 ? '1st, 2nd & 3rd coat' : `${n} coats`);
+const FINISH_KEYS = ['puttyCoats', 'primerCoats', 'extraCoats', 'paintCoats', 'colorId'];
+const pickFinish = (x) => ({ puttyCoats: x?.puttyCoats || 0, primerCoats: x?.primerCoats || 0, extraCoats: x?.extraCoats || {}, paintCoats: x?.paintCoats || 2, colorId: x?.colorId || null });
+const coatRateFor = (n, p = {}) => {
   const r1 = Number(p.single) || 0; const r2 = Number(p.double) || 0; const r3 = Number(p.triple) || 0;
   if (!n || n < 1) return 0;
   if (n === 1) return r1;
   if (n === 2) return r2;
   return Math.round((r3 + (n - 3) * r1) * 100) / 100;
 };
-const puttyRateFor = hathRateFor;
+const puttyRateFor = coatRateFor;
 
-const Stepper = ({ value, onChange, min = 0, max = 10, disabled, unit = 'hath' }) => (
+const Stepper = ({ value, onChange, min = 0, max = 10, disabled, unit = 'coat' }) => (
   <div className="inline-flex items-center rounded-full border border-gray-200 bg-white shadow-sm overflow-hidden shrink-0">
     <button type="button" disabled={disabled || value <= min} onClick={() => onChange(Math.max(min, value - 1))}
       className="w-9 h-9 flex items-center justify-center text-lg font-bold text-gray-600 active:bg-gray-100 disabled:opacity-30" aria-label="Less">−</button>
-    <span className={`min-w-[64px] px-1 text-center text-xs font-bold ${value ? 'text-gray-900' : 'text-gray-400'}`}>{value === 0 ? 'None' : `${value} ${unit}`}</span>
+    <span className={`min-w-[64px] px-1 text-center text-xs font-bold ${value ? 'text-gray-900' : 'text-gray-400'}`}>{value === 0 ? 'None' : `${value} ${unit}${value === 1 ? '' : 's'}`}</span>
     <button type="button" disabled={disabled || value >= max} onClick={() => onChange(Math.min(max, value + 1))}
       className="w-9 h-9 flex items-center justify-center text-lg font-bold active:bg-red-50 disabled:opacity-30" style={{ color: RED }} aria-label="More">+</button>
   </div>
@@ -167,7 +172,55 @@ const WallPhotos = ({ wall, onChange, readOnly }) => {
   );
 };
 
-const MeasureWall = ({ wall, onChange, onRemove, canRemove, readOnly }) => {
+/** Seepage on this wall: tick it, enter the damp patch (width x height) and the area of crack seal; the cost follows the admin's rates. */
+const WallSeepage = ({ wall, onChange, readOnly, extras }) => {
+  const sp = wall.seepage || {};
+  const on = !!sp.enabled;
+  const rate = Number(extras?.seepageRatePerSqft) || 0;
+  const crack = extras?.crackSeal || {};
+  const crackRate = Number(crack.coverageSqft) > 0 ? (Number(crack.price) || 0) / Number(crack.coverageSqft) : 0;
+  const set = (patch) => onChange({ ...wall, seepage: { ...sp, ...patch } });
+  const area = Math.round((Number(sp.width) || 0) * (Number(sp.height) || 0) * 100) / 100;
+  const cost = Math.round(area * rate * 100) / 100;
+  const crackArea = Number(sp.crackSealArea) || 0;
+  const crackCost = Math.round(crackArea * crackRate * 100) / 100;
+  return (
+    <div className={`mt-2.5 rounded-xl border ${on ? 'border-amber-300 bg-amber-50/50' : 'border-gray-200 bg-white'} px-3 py-2.5`}>
+      <label className="flex items-center gap-2 cursor-pointer">
+        <input type="checkbox" disabled={readOnly} checked={on} onChange={(e) => set({ enabled: e.target.checked })} className="w-4 h-4 accent-[#B33A35]" />
+        <span className="text-xs font-bold text-gray-800">Seepage on this wall</span>
+        {on && (area > 0 || crackArea > 0) && <span className="ml-auto text-[11px] font-bold text-amber-800">₹{(cost + crackCost).toLocaleString('en-IN')}</span>}
+      </label>
+      {on && (
+        <div className="mt-2.5 space-y-2.5">
+          <div className="flex items-end gap-2">
+            <label className="flex-1 min-w-0">
+              <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1">Seepage width (ft)</span>
+              <Input value={sp.width} disabled={readOnly} onChange={(v) => set({ width: v })} placeholder="0" />
+            </label>
+            <span className="pb-2.5 text-gray-300 text-sm">×</span>
+            <label className="flex-1 min-w-0">
+              <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1">Height (ft)</span>
+              <Input value={sp.height} disabled={readOnly} onChange={(v) => set({ height: v })} placeholder="0" />
+            </label>
+          </div>
+          <p className="text-[11px] text-gray-500">{area} sq ft × ₹{rate}/sq ft = <b className="text-gray-800">₹{cost.toLocaleString('en-IN')}</b>{rate <= 0 ? ' (admin has not set the seepage rate yet)' : ''}</p>
+          <label className="block">
+            <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1">Crack seal area (sq ft)</span>
+            <Input value={sp.crackSealArea} disabled={readOnly} onChange={(v) => set({ crackSealArea: v })} placeholder="0" />
+          </label>
+          <p className="text-[11px] text-gray-500">
+            {Number(crack.coverageSqft) > 0
+              ? <>{crackArea} sq ft × ₹{Math.round(crackRate * 100) / 100}/sq ft (₹{crack.price} per {crack.coverageSqft} sq ft pack) = <b className="text-gray-800">₹{crackCost.toLocaleString('en-IN')}</b></>
+              : 'Admin has not set the crack seal price and coverage yet.'}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const MeasureWall = ({ wall, onChange, onRemove, canRemove, readOnly, extras }) => {
   const [open, setOpen] = useState(false);
   const deducted = sumDeductions(wall);
   const net = wallNet(wall);
@@ -198,6 +251,8 @@ const MeasureWall = ({ wall, onChange, onRemove, canRemove, readOnly }) => {
       </div>
 
       <WallPhotos wall={wall} readOnly={readOnly} onChange={onChange} />
+
+      <WallSeepage wall={wall} readOnly={readOnly} onChange={onChange} extras={extras} />
 
       <button type="button" onClick={() => setOpen((o) => !o)} className="mt-2 flex items-center gap-1 text-[11px] font-bold" style={{ color: RED }}>
         {open ? <FiChevronUp /> : <FiChevronDown />}
@@ -234,7 +289,7 @@ const MeasureWall = ({ wall, onChange, onRemove, canRemove, readOnly }) => {
   );
 };
 
-const MeasureRoom = ({ room, onChange, onRemove, readOnly }) => {
+const MeasureRoom = ({ room, onChange, onRemove, readOnly, extras }) => {
   const total = roomArea(room);
   const setWall = (id, next) => onChange({ ...room, walls: room.walls.map((w) => (w._localId === id ? next : w)) });
   const removeWall = (id) => onChange({ ...room, walls: room.walls.filter((w) => w._localId !== id) });
@@ -257,7 +312,7 @@ const MeasureRoom = ({ room, onChange, onRemove, readOnly }) => {
 
       <div className="mt-3 space-y-2">
         {room.walls.map((w) => (
-          <MeasureWall key={w._localId} wall={w} readOnly={readOnly} onChange={(next) => setWall(w._localId, next)} onRemove={() => removeWall(w._localId)} canRemove={room.walls.length > 1} />
+          <MeasureWall key={w._localId} wall={w} readOnly={readOnly} extras={extras} onChange={(next) => setWall(w._localId, next)} onRemove={() => removeWall(w._localId)} canRemove={room.walls.length > 1} />
         ))}
         <button type="button" disabled={readOnly} onClick={addWall} className="text-xs font-bold flex items-center gap-1 px-1 disabled:opacity-30" style={{ color: RED }}><FiPlus className="w-3.5 h-3.5" /> Add wall</button>
       </div>
@@ -352,7 +407,7 @@ const FinishRow = ({ title, areaSqft, item, onChange, colors, putty, primer, ext
   const puttyRate = puttyRateFor(Number(item.puttyCoats) || 0, putty);
   const puttyCoats = Number(item.puttyCoats) || 0;
   const primerCoats = Number(item.primerCoats) || 0;
-  const primerRate = hathRateFor(primerCoats, primer);
+  const primerRate = coatRateFor(primerCoats, primer);
   return (
     <div className={`rounded-xl border p-3 ${painted ? 'border-gray-100 bg-gray-50/60' : 'border-dashed border-gray-200 bg-white opacity-70'}`}>
       <div className="flex items-center justify-between gap-2">
@@ -369,23 +424,23 @@ const FinishRow = ({ title, areaSqft, item, onChange, colors, putty, primer, ext
 
       {painted && (
         <div className="mt-2 divide-y divide-gray-100">
-          <FinishLine label="Putty" note={puttyCoats > 0 ? `${hathLabel(puttyCoats)} · ₹${puttyRate}/sq ft${puttyCoats > 3 ? ` (3 hath ₹${putty.triple || 0} + ${puttyCoats - 3} × 1 hath ₹${putty.single || 0})` : ''}` : 'Not needed'}>
+          <FinishLine label="Putty" note={puttyCoats > 0 ? `${coatWords(puttyCoats)} of putty · ₹${puttyRate}/sq ft${puttyCoats > 3 ? ` (3 coats ₹${putty.triple || 0} + ${puttyCoats - 3} × 1 coat ₹${putty.single || 0})` : ''}` : 'Not needed'}>
             <Stepper disabled={readOnly} value={puttyCoats} max={10} onChange={(n) => onChange({ ...item, puttyCoats: n })} />
           </FinishLine>
-          <FinishLine label="Primer" note={primerCoats > 0 ? `${hathLabel(primerCoats)} · ₹${primerRate}/sq ft` : 'Not needed'}>
+          <FinishLine label="Primer" note={primerCoats > 0 ? `${coatWords(primerCoats)} of primer · ₹${primerRate}/sq ft` : 'Not needed'}>
             <Stepper disabled={readOnly} value={primerCoats} max={10} onChange={(n) => onChange({ ...item, primerCoats: n })} />
           </FinishLine>
           {(extraFinishes || []).map((f) => {
             const n = Number(item.extraCoats?.[f._id]) || 0;
             return (
-              <FinishLine key={f._id} label={f.name} note={n > 0 ? `${hathLabel(n)} · ₹${hathRateFor(n, f)}/sq ft` : 'Not needed'}>
+              <FinishLine key={f._id} label={f.name} note={n > 0 ? `${coatWords(n)} of ${f.name.toLowerCase()} · ₹${coatRateFor(n, f)}/sq ft` : 'Not needed'}>
                 <Stepper disabled={readOnly} value={n} max={10} onChange={(v) => onChange({ ...item, extraCoats: { ...(item.extraCoats || {}), [f._id]: v } })} />
               </FinishLine>
             );
           })}
-          <FinishLine label="Paint" note={`${Number(item.paintCoats) === 1 ? 'Single' : 'Double'} hath`}>
+          <FinishLine label="Paint" note={`${coatLabel(Number(item.paintCoats) === 1 ? 1 : 2)} of paint`}>
             <Segmented disabled={readOnly} value={item.paintCoats || 2} onChange={(v) => onChange({ ...item, paintCoats: Number(v) })}
-              options={[{ value: 1, label: 'Single' }, { value: 2, label: 'Double' }]} />
+              options={[{ value: 1, label: '1 coat' }, { value: 2, label: '2 coats' }]} />
           </FinishLine>
           <div className="pt-2.5">
             <p className="text-[13px] font-bold text-gray-900 mb-1.5">Colour</p>
@@ -410,15 +465,19 @@ const FinishRoom = ({ room, onChange, colors, putty, primer, extraFinishes, read
   const walls = room.walls.filter(isMeasured);
   const ceiling = room.ceiling || {};
   const hasCeiling = ceilingGross(room) > 0;
+  const roomWise = room.finishMode === 'ROOM';
   const setWall = (id, next) => onChange({ ...room, walls: room.walls.map((w) => (w._localId === id ? next : w)) });
   const setCeiling = (next) => onChange({ ...room, ceiling: next });
-  // same putty / hath / colour for every wall of the room (and its ceiling)
-  const applyAll = (from) => {
-    const f = { puttyCoats: from.puttyCoats || 0, primerCoats: from.primerCoats || 0, extraCoats: from.extraCoats || {}, paintCoats: from.paintCoats || 2, colorId: from.colorId || null };
-    onChange({ ...room, walls: room.walls.map((w) => (isMeasured(w) ? { ...w, ...f } : w)), ceiling: hasCeiling ? { ...ceiling, ...f } : ceiling });
-    toast.success('Applied to every wall of this room');
+  // ROOM mode: one setting for the room; every wall and the ceiling follow it
+  const applyRoomFinish = (f) => ({
+    ...room, finishMode: 'ROOM', finish: pickFinish(f),
+    walls: room.walls.map((w) => (isMeasured(w) ? { ...w, ...pickFinish(f) } : w)),
+    ceiling: hasCeiling ? { ...ceiling, ...pickFinish(f) } : ceiling
+  });
+  const setMode = (wise) => {
+    if (wise) onChange(applyRoomFinish(room.finish || walls[0] || {}));
+    else onChange({ ...room, finishMode: 'WALL' });
   };
-  const first = walls[0];
 
   return (
     <section className="bg-white rounded-2xl border border-gray-200 p-4">
@@ -431,14 +490,28 @@ const FinishRoom = ({ room, onChange, colors, putty, primer, extraFinishes, read
       </button>
       {open && (
         <div className="mt-3 space-y-2">
-          {!readOnly && first && walls.length > 1 && (
-            <button type="button" onClick={() => applyAll(first)} className="text-[11px] font-bold underline-offset-2 hover:underline" style={{ color: RED }}>Use {first.name}'s finish for every wall of this room</button>
-          )}
-          {walls.map((w) => (
-            <FinishRow key={w._localId} title={w.name} areaSqft={wallNet(w)} item={w} colors={colors} putty={putty} primer={primer} extraFinishes={extraFinishes} readOnly={readOnly} canToggle onChange={(next) => setWall(w._localId, next)} />
-          ))}
-          {hasCeiling && (
-            <FinishRow title="Ceiling" areaSqft={ceilingGross(room)} item={ceiling} colors={colors} putty={putty} primer={primer} extraFinishes={extraFinishes} readOnly={readOnly} canToggle onChange={setCeiling} />
+          <div className="flex rounded-xl border border-gray-200 bg-gray-50 p-1 gap-1">
+            {[[true, 'Whole room', 'one setting for every wall'], [false, 'Wall by wall', 'each wall its own']].map(([wise, label, hint]) => (
+              <button key={label} type="button" disabled={readOnly} onClick={() => (roomWise !== wise ? setMode(wise) : null)}
+                className={`flex-1 rounded-lg px-3 py-2 text-left transition ${roomWise === wise ? 'bg-white shadow-sm ring-1 ring-[#B33A35]/30' : 'text-gray-500'}`}>
+                <span className={`block text-xs font-bold ${roomWise === wise ? 'text-[#B33A35]' : 'text-gray-700'}`}>{label}</span>
+                <span className="block text-[10px] text-gray-400">{hint}</span>
+              </button>
+            ))}
+          </div>
+
+          {roomWise ? (
+            <FinishRow title={`${room.name} — all walls${hasCeiling ? ' + ceiling' : ''}`} areaSqft={roomArea(room)} item={room.finish || pickFinish(walls[0])}
+              colors={colors} putty={putty} primer={primer} extraFinishes={extraFinishes} readOnly={readOnly} onChange={(next) => onChange(applyRoomFinish(next))} />
+          ) : (
+            <>
+              {walls.map((w) => (
+                <FinishRow key={w._localId} title={w.name} areaSqft={wallNet(w)} item={w} colors={colors} putty={putty} primer={primer} extraFinishes={extraFinishes} readOnly={readOnly} canToggle onChange={(next) => setWall(w._localId, next)} />
+              ))}
+              {hasCeiling && (
+                <FinishRow title="Ceiling" areaSqft={ceilingGross(room)} item={ceiling} colors={colors} putty={putty} primer={primer} extraFinishes={extraFinishes} readOnly={readOnly} canToggle onChange={setCeiling} />
+              )}
+            </>
           )}
         </div>
       )}
@@ -446,87 +519,44 @@ const FinishRoom = ({ room, onChange, colors, putty, primer, extraFinishes, read
   );
 };
 
-/** Last part of step 2: seepage patches (width x height at the admin's rate) and the admin's add-ons (Roller ...). */
-const ExtrasSection = ({ extras, seepage, setSeepage, picked, setPicked, readOnly }) => {
-  const rate = Number(extras.seepageRatePerSqft) || 0;
-  const rows = seepage || [];
-  const setRow = (i, patch) => setSeepage(rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
-  const areaOf = (r) => Math.round((Number(r.width) || 0) * (Number(r.height) || 0) * 100) / 100;
-  const seepageTotal = Math.round(rows.reduce((t, r) => t + areaOf(r), 0) * rate * 100) / 100;
+/** Last part of step 2: the admin's add-ons (Roller ...). Seepage is ticked on the wall itself, in step 1. */
+const ExtrasSection = ({ extras, picked, setPicked, readOnly }) => {
   const pickedOf = (id) => picked.find((p) => String(p.addOnId) === String(id));
   const toggle = (a) => setPicked(pickedOf(a._id) ? picked.filter((p) => String(p.addOnId) !== String(a._id)) : [...picked, { addOnId: String(a._id), qty: 1 }]);
   const setQty = (a, qty) => setPicked(picked.map((p) => (String(p.addOnId) === String(a._id) ? { ...p, qty: Math.max(1, Math.min(999, qty)) } : p)));
   const addOns = extras.addOns || [];
+  if (!addOns.length) return null;
 
   return (
-    <div className="space-y-3">
-      {(
-        <section className="bg-white rounded-2xl border border-gray-200 p-4">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-sm font-bold text-gray-900">Seepage</p>
-              <p className="text-[11px] text-gray-400">Damp / seepage patches that need treatment. Enter each patch's width and height — charged at ₹{rate}/sq ft.{rate <= 0 ? ' (Admin has not set the seepage rate yet, so it is charged ₹0.)' : ''}</p>
-            </div>
-            {!readOnly && (
-              <button type="button" onClick={() => setSeepage([...rows, { label: '', width: '', height: '' }])}
-                className="shrink-0 inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-[11px] font-bold text-white" style={{ background: RED }}><FiPlus /> Add seepage</button>
-            )}
-          </div>
-          {rows.length === 0 ? (
-            <p className="mt-3 text-[11px] text-gray-400">No seepage. Tap "Add seepage" if any wall has damp patches.</p>
-          ) : (
-            <div className="mt-3 space-y-2">
-              {rows.map((r, i) => (
-                <div key={i} className="flex flex-wrap items-center gap-2 rounded-xl border border-gray-100 bg-gray-50/60 p-2.5">
-                  <input disabled={readOnly} value={r.label || ''} onChange={(e) => setRow(i, { label: e.target.value })} placeholder="Where? e.g. Bathroom wall"
-                    className="flex-1 min-w-[130px] border border-gray-200 rounded-lg px-3 py-2 text-xs outline-none focus:border-gray-400" />
-                  <input disabled={readOnly} type="number" min="0" step="0.1" value={r.width} onChange={(e) => setRow(i, { width: e.target.value })} placeholder="Width ft"
-                    className="w-24 border border-gray-200 rounded-lg px-3 py-2 text-xs outline-none focus:border-gray-400" />
-                  <span className="text-xs text-gray-400">×</span>
-                  <input disabled={readOnly} type="number" min="0" step="0.1" value={r.height} onChange={(e) => setRow(i, { height: e.target.value })} placeholder="Height ft"
-                    className="w-24 border border-gray-200 rounded-lg px-3 py-2 text-xs outline-none focus:border-gray-400" />
-                  <span className="text-[11px] font-semibold text-gray-600 w-28 text-right">{areaOf(r)} sq ft · ₹{Math.round(areaOf(r) * rate * 100) / 100}</span>
-                  {!readOnly && <button type="button" onClick={() => setSeepage(rows.filter((_, idx) => idx !== i))} className="p-1.5 rounded-lg text-red-400 hover:bg-red-50" title="Remove"><FiTrash2 className="w-4 h-4" /></button>}
+    <section className="bg-white rounded-2xl border border-gray-200 p-4">
+      <p className="text-sm font-bold text-gray-900">Add-ons</p>
+      <p className="text-[11px] text-gray-400">Extras you can add to this quotation. Their price is set by admin.</p>
+      <div className="mt-3 space-y-2">
+        {addOns.map((a) => {
+          const p = pickedOf(a._id);
+          const perSqft = a.unit === 'PER_SQFT';
+          return (
+            <div key={a._id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${p ? 'border-[#B33A35] bg-red-50/30' : 'border-gray-100'}`}>
+              <label className="flex items-center gap-2 flex-1 min-w-[160px] cursor-pointer">
+                <input type="checkbox" disabled={readOnly} checked={!!p} onChange={() => toggle(a)} className="accent-[#B33A35]" />
+                <span>
+                  <span className="block text-xs font-bold text-gray-900">{a.name}</span>
+                  <span className="block text-[10px] text-gray-500">{a.description ? `${a.description} · ` : ''}₹{a.price}{perSqft ? '/sq ft of painted area' : ' each'}</span>
+                </span>
+              </label>
+              {p && !perSqft && (
+                <div className="inline-flex items-center rounded-lg border border-gray-200 bg-white overflow-hidden">
+                  <button type="button" disabled={readOnly || p.qty <= 1} onClick={() => setQty(a, p.qty - 1)} className="w-7 h-7 font-bold text-gray-600 hover:bg-gray-50 disabled:opacity-30">−</button>
+                  <span className="min-w-[32px] text-center text-xs font-bold">{p.qty}</span>
+                  <button type="button" disabled={readOnly} onClick={() => setQty(a, p.qty + 1)} className="w-7 h-7 font-bold text-gray-600 hover:bg-gray-50">+</button>
                 </div>
-              ))}
-              <p className="text-right text-xs font-bold text-gray-800">Seepage total: ₹{seepageTotal.toLocaleString('en-IN')}</p>
+              )}
+              {p && !perSqft && <span className="text-xs font-bold text-gray-800 w-20 text-right">₹{(a.price * p.qty).toLocaleString('en-IN')}</span>}
             </div>
-          )}
-        </section>
-      )}
-
-      {addOns.length > 0 && (
-        <section className="bg-white rounded-2xl border border-gray-200 p-4">
-          <p className="text-sm font-bold text-gray-900">Add-ons</p>
-          <p className="text-[11px] text-gray-400">Extras you can add to this quotation. Their price is set by admin.</p>
-          <div className="mt-3 space-y-2">
-            {addOns.map((a) => {
-              const p = pickedOf(a._id);
-              const perSqft = a.unit === 'PER_SQFT';
-              return (
-                <div key={a._id} className={`flex flex-wrap items-center gap-3 rounded-xl border p-3 ${p ? 'border-[#B33A35] bg-red-50/30' : 'border-gray-100'}`}>
-                  <label className="flex items-center gap-2 flex-1 min-w-[160px] cursor-pointer">
-                    <input type="checkbox" disabled={readOnly} checked={!!p} onChange={() => toggle(a)} className="accent-[#B33A35]" />
-                    <span>
-                      <span className="block text-xs font-bold text-gray-900">{a.name}</span>
-                      <span className="block text-[10px] text-gray-500">{a.description ? `${a.description} · ` : ''}₹{a.price}{perSqft ? '/sq ft of painted area' : ' each'}</span>
-                    </span>
-                  </label>
-                  {p && !perSqft && (
-                    <div className="inline-flex items-center rounded-lg border border-gray-200 bg-white overflow-hidden">
-                      <button type="button" disabled={readOnly || p.qty <= 1} onClick={() => setQty(a, p.qty - 1)} className="w-7 h-7 font-bold text-gray-600 hover:bg-gray-50 disabled:opacity-30">−</button>
-                      <span className="min-w-[32px] text-center text-xs font-bold">{p.qty}</span>
-                      <button type="button" disabled={readOnly} onClick={() => setQty(a, p.qty + 1)} className="w-7 h-7 font-bold text-gray-600 hover:bg-gray-50">+</button>
-                    </div>
-                  )}
-                  {p && !perSqft && <span className="text-xs font-bold text-gray-800 w-20 text-right">₹{(a.price * p.qty).toLocaleString('en-IN')}</span>}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-    </div>
+          );
+        })}
+      </div>
+    </section>
   );
 };
 
@@ -613,7 +643,6 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
   const [primer, setPrimer] = useState({ single: 0, double: 0, triple: 0 });
   const [extraFinishes, setExtraFinishes] = useState([]);
   const [extras, setExtras] = useState({ seepageRatePerSqft: 0, addOns: [] });
-  const [seepage, setSeepage] = useState([]);
   const [pickedAddOns, setPickedAddOns] = useState([]);
   const [templateName, setTemplateName] = useState('');
   const [custEstimate, setCustEstimate] = useState(consultation.estimate || null);
@@ -641,7 +670,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
         const [existing, brandRes, paintRes] = await Promise.all([
           getQuotationByConsultationId(consultation._id), getPaintingBrands(), getOpeningPaints().catch(() => null)
         ]);
-        getPaintingExtras().then((r) => { if (!cancelled && r?.success) setExtras(r.data || { seepageRatePerSqft: 0, addOns: [] }); }).catch(() => {});
+        getPaintingExtras().then((r) => { if (!cancelled && r?.success) setExtras(r.data || { seepageRatePerSqft: 0, crackSeal: {}, addOns: [] }); }).catch(() => {});
         if (cancelled) return;
         setPaints(paintRes?.success ? (paintRes.data || []) : []);
         const list = brandRes?.success ? (brandRes.data || []).filter((b) => (b.tiers || []).length > 0) : [];
@@ -658,7 +687,6 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
             walls: (r.walls || []).map((w) => ({ ...w, _localId: `w_${Math.random()}` }))
           }));
           setRooms(loaded);
-          setSeepage((q.vendorExtras?.seepage || []).map((s) => ({ label: s.label || '', width: s.width, height: s.height })));
           setPickedAddOns((q.vendorExtras?.addOns || []).map((a) => ({ addOnId: String(a.addOnId), qty: a.qty || 1 })));
           const first = loaded.find((r) => r.brandId && r.tierId);
           if (first) { setBrandId(String(first.brandId)); setTierId(String(first.tierId)); }
@@ -706,7 +734,6 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
     const payload = {
       consultationId: consultation._id,
       rooms: stripLocalIds(withPaint(rooms)),
-      seepage: seepage.filter((s) => (Number(s.width) || 0) * (Number(s.height) || 0) > 0).map((s) => ({ label: s.label || '', width: Number(s.width), height: Number(s.height) })),
       extraAddOns: pickedAddOns,
       discount: { type: 'NONE', value: 0, reason: '' },
       painterCategory: 'POD',
@@ -729,14 +756,14 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
     } finally {
       setPricing(false);
     }
-  }, [consultation._id, rooms, details, withPaint, seepage, pickedAddOns]);
+  }, [consultation._id, rooms, details, withPaint, pickedAddOns]);
 
   // live price: re-calculated shortly after any change, once there is something measured
   useEffect(() => {
     if (!ready.current || loading || totalArea <= 0 || readOnly) return undefined;
     const t = setTimeout(() => { priceNow(); }, 700);
     return () => clearTimeout(t);
-  }, [rooms, brandId, tierId, details, totalArea, loading, priceNow, readOnly, seepage, pickedAddOns]);
+  }, [rooms, brandId, tierId, details, totalArea, loading, priceNow, readOnly, pickedAddOns]);
 
   const updateRoom = (id, next) => setRooms((list) => list.map((r) => (r._localId === id ? next : r)));
   const removeRoom = (id) => setRooms((list) => list.filter((r) => r._localId !== id));
@@ -875,7 +902,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
               <h2 className="text-[11px] font-bold text-gray-400 uppercase tracking-wider px-1 mb-2">Step 1 · Measure rooms &amp; walls</h2>
               <div className="space-y-3">
                 {rooms.map((r) => (
-                  <MeasureRoom key={r._localId} room={r} readOnly={readOnly} onChange={(next) => updateRoom(r._localId, next)} onRemove={rooms.length > 1 ? () => removeRoom(r._localId) : null} />
+                  <MeasureRoom key={r._localId} room={r} readOnly={readOnly} extras={extras} onChange={(next) => updateRoom(r._localId, next)} onRemove={rooms.length > 1 ? () => removeRoom(r._localId) : null} />
                 ))}
               </div>
               {!readOnly && (
@@ -928,7 +955,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
                 <div className="space-y-3">
                   {measuredRooms.map((r) => <FinishRoom key={r._localId} room={r} colors={colors} putty={putty} primer={primer} extraFinishes={extraFinishes} readOnly={readOnly} onChange={(next) => updateRoom(r._localId, next)} />)}
                   <OpeningsPaint rooms={measuredRooms} paints={paints} readOnly={readOnly} onChange={updateRoom} />
-                  <ExtrasSection extras={extras} seepage={seepage} setSeepage={setSeepage} picked={pickedAddOns} setPicked={setPickedAddOns} readOnly={readOnly} />
+                  <ExtrasSection extras={extras} picked={pickedAddOns} setPicked={setPickedAddOns} readOnly={readOnly} />
                 </div>
               )}
             </div>
@@ -962,10 +989,10 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
                                 <p className="text-xs font-bold text-gray-800">{w.name} <span className="font-medium text-gray-400">· {w.width}×{w.height}{sumDeductions(w) ? ` − ${sumDeductions(w)}` : ''} = {wallNet(w)} sq ft</span></p>
                                 <p className="text-[11px] text-gray-500 truncate">
                                   {w.paintingRequired === false ? 'Not painted' : [
-                                    w.puttyCoats ? `Putty ${hathLabel(w.puttyCoats)}` : 'No putty',
-                                    w.primerCoats ? `Primer ${hathLabel(w.primerCoats)}` : '',
-                                    ...extraFinishes.filter((f) => w.extraCoats?.[f._id]).map((f) => `${f.name} ${hathLabel(w.extraCoats[f._id])}`),
-                                    `paint ${Number(w.paintCoats) === 1 ? 'single' : 'double'} hath`,
+                                    w.puttyCoats ? `Putty ${coatLabel(w.puttyCoats)}` : 'No putty',
+                                    w.primerCoats ? `Primer ${coatLabel(w.primerCoats)}` : '',
+                                    ...extraFinishes.filter((f) => w.extraCoats?.[f._id]).map((f) => `${f.name} ${coatLabel(w.extraCoats[f._id])}`),
+                                    `paint ${coatLabel(Number(w.paintCoats) === 1 ? 1 : 2)}`,
                                     c ? `${c.name} (${c.code})` : 'no colour'
                                   ].filter(Boolean).join(' · ')}
                                 </p>
@@ -974,9 +1001,12 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
                           );
                         })}
                         {ceilingGross(r) > 0 && (
-                          <li className="px-4 py-2.5 text-xs text-gray-600">Ceiling · {ceilingGross(r)} sq ft{r.ceiling.puttyCoats ? ` · putty ${hathLabel(r.ceiling.puttyCoats)}` : ''}</li>
+                          <li className="px-4 py-2.5 text-xs text-gray-600">Ceiling · {ceilingGross(r)} sq ft{r.ceiling.puttyCoats ? ` · putty ${coatLabel(r.ceiling.puttyCoats)}` : ''}</li>
                         )}
                       </ul>
+                      {server && (server.cost || server.materialList) && (
+                        <div className="border-t border-gray-100 bg-gray-50/60 p-3"><RoomSummary room={server} /></div>
+                      )}
                     </section>
                   );
                 })}

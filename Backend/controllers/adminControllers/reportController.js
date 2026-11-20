@@ -93,11 +93,13 @@ const getFinanceOverview = async (req, res) => {
     ]);
 
     // 3. Payment Method Breakdown (Keep this based on Booking model)
+    const methodRange = istRange(startDate, endDate);
     const paymentMethods = await Booking.aggregate([
       {
         $match: {
           ...bookingMatch,
-          status: BOOKING_STATUS.COMPLETED
+          status: BOOKING_STATUS.COMPLETED,
+          ...(methodRange ? { completedAt: { $gte: methodRange.from, $lte: methodRange.to } } : {})
         }
       },
       {
@@ -145,96 +147,114 @@ const getFinanceOverview = async (req, res) => {
  * Get Payment Transactions (Main Report)
  * Detailed transaction log
  */
+// The report's dates are the admin's calendar days in IST: 20 Oct to 20 Nov means 00:00 on the 20th to 23:59:59 on the
+// 20th (IST) whatever time zone the server runs in. (They used to be parsed in the server's zone, so on a UTC server the
+// range was shifted by 5½ hours.)
+const istRange = (startDate, endDate) => {
+  const ok = (v) => /^\d{4}-\d{2}-\d{2}/.test(String(v || ''));
+  if (!ok(startDate) || !ok(endDate)) return null;
+  const from = new Date(`${String(startDate).slice(0, 10)}T00:00:00.000+05:30`);
+  const to = new Date(`${String(endDate).slice(0, 10)}T23:59:59.999+05:30`);
+  return Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) ? null : { from, to };
+};
+const istText = (d) => (d ? new Date(d).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '') : '');
+const money2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+/**
+ * Get Payment Transactions (Main Report)
+ *
+ * One row per booking whose money has come in: COMPLETED and PAID, dated by the day it was completed (the same basis as
+ * the dashboard). Cancelled, unpaid and still-running bookings are not transactions and are left out, so every figure
+ * adds up:
+ *   amount          what the customer paid (the vendor bill's grand total, else the booking's final amount)
+ *   platformFee     the platform's share: the vendor bill's company revenue, else the booking's adminCommission
+ *   vendorEarnings  the vendor's share: the vendor bill's earning, else the booking's vendorShare
+ *   tax             the GST on the bill
+ * The totals cover EVERY row of the date range (not just the page on screen) and the CSV has every row.
+ */
 const getPaymentTransactions = async (req, res) => {
   try {
     const { startDate, endDate, paymentMethod, status, page = 1, limit = 50, format = 'json' } = req.query;
+    const { PAID_PAYMENT_STATUSES } = require('../../utils/constants');
 
-    const query = {};
-
-    if (startDate && endDate) {
-      query.createdAt = {
-        $gte: new Date(startDate),
-        $lte: new Date(new Date(endDate).setHours(23, 59, 59, 999))
-      };
-    }
-
+    const query = { status: status || BOOKING_STATUS.COMPLETED };
+    if (!status) query.paymentStatus = { $in: PAID_PAYMENT_STATUSES };
+    const range = istRange(startDate, endDate);
+    if (range) query.completedAt = { $gte: range.from, $lte: range.to };
     if (paymentMethod) query.paymentMethod = paymentMethod;
-    if (status) query.status = status;
 
     const bookingFilter = await getBookingQueryFilter(req.user);
     addScope(query, bookingFilter);
 
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-
-    const bookings = await Booking.find(query)
+    const SELECT = 'bookingNumber finalAmount paymentMethod paymentStatus status createdAt completedAt razorpayPaymentId vendorBillId vendorId userId serviceId vendorShare adminCommission';
+    const rowsOf = async (bookings) => {
+      const bills = await VendorBill.find({ bookingId: { $in: bookings.map((b) => b._id) } }).lean();
+      const billMap = {};
+      bills.forEach((b) => { billMap[b.bookingId.toString()] = b; });
+      return bookings.map((b) => {
+        const bill = billMap[b._id.toString()];
+        const vendorObj = b.vendorId;
+        const vName = vendorObj ? (vendorObj.name?.trim() || vendorObj.businessName?.trim()) : null;
+        const vPhone = vendorObj?.phone?.trim();
+        const vendorDisplay = vendorObj ? (vName || (vPhone ? `Vendor ${vPhone}` : 'Vendor')) : 'Unassigned';
+        const amount = money2(bill?.grandTotal ?? b.finalAmount);
+        return {
+          date: b.completedAt || b.createdAt,
+          bookingNumber: b.bookingNumber,
+          service: b.serviceId?.title || 'N/A',
+          customer: b.userId?.name || 'Guest',
+          vendor: vendorDisplay,
+          amount,
+          platformFee: money2(bill?.companyRevenue ?? b.adminCommission ?? 0),
+          vendorEarnings: money2(bill?.vendorTotalEarning ?? b.vendorShare ?? 0),
+          tax: money2(bill?.totalGST ?? 0),
+          paymentMethod: b.paymentMethod || 'N/A',
+          paymentStatus: b.paymentStatus || 'N/A',
+          bookingStatus: b.status,
+          transactionId: b.razorpayPaymentId || '-'
+        };
+      });
+    };
+    const populated = (q) => q
       .populate('userId', 'name phone')
       .populate('vendorId', 'name businessName phone')
       .populate('serviceId', 'title')
-      .select('bookingNumber finalAmount paymentMethod paymentStatus status createdAt completedAt razorpayPaymentId vendorBillId vendorId userId serviceId')
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(parseInt(limit))
-      .lean();
+      .select(SELECT);
 
-    const total = await Booking.countDocuments(query);
-
-    // Fetch VendorBills for these bookings
-    const bookingIds = bookings.map(b => b._id);
-    const bills = await VendorBill.find({ bookingId: { $in: bookingIds } }).lean();
-    const billMap = {};
-    bills.forEach(b => { billMap[b.bookingId.toString()] = b; });
-
-    const reportData = bookings.map(b => {
-      const bill = billMap[b._id.toString()];
-      const vendorObj = b.vendorId;
-      const vName = vendorObj ? (vendorObj.name?.trim() || vendorObj.businessName?.trim()) : null;
-      const vPhone = vendorObj?.phone?.trim();
-      let vendorDisplay = 'Unassigned';
-      if (vendorObj) {
-        if (vName) vendorDisplay = vName;
-        else if (vPhone) vendorDisplay = `Vendor ${vPhone}`;
-        else vendorDisplay = 'Vendor';
-      }
-
-      return {
-        date: b.createdAt,
-        bookingNumber: b.bookingNumber,
-        service: b.serviceId?.title || 'N/A',
-        customer: b.userId?.name || 'Guest',
-        vendor: vendorDisplay,
-        amount: bill?.grandTotal || b.finalAmount || 0,
-        platformFee: bill?.companyRevenue || (b.finalAmount ? b.finalAmount * 0.2 : 0),
-        vendorEarnings: bill?.vendorTotalEarning || (b.finalAmount ? b.finalAmount * 0.8 : 0),
-        tax: bill?.totalGST || 0,
-        paymentMethod: b.paymentMethod || 'N/A',
-        paymentStatus: b.paymentStatus || 'N/A',
-        bookingStatus: b.status,
-        transactionId: b.razorpayPaymentId || '-'
-      };
-    });
-
-    // Calculate totals matching exactly what is mapped above
-    const totalsResult = reportData.reduce((acc, row) => {
+    // totals: every row of the range, not only the page on screen
+    const totalCount = await Booking.countDocuments(query);
+    const everyRow = await rowsOf(await populated(Booking.find(query).sort({ completedAt: -1 }).limit(50000)).lean());
+    const totalsResult = everyRow.reduce((acc, row) => {
       acc.totalAmount += row.amount;
       acc.totalCommission += row.platformFee;
       acc.totalVendorEarnings += row.vendorEarnings;
       acc.totalTax += row.tax;
       return acc;
     }, { totalAmount: 0, totalCommission: 0, totalVendorEarnings: 0, totalTax: 0 });
+    Object.keys(totalsResult).forEach((k) => { totalsResult[k] = money2(totalsResult[k]); });
+    totalsResult.transactions = totalCount;
 
     if (format === 'csv') {
-      return sendCSV(res, reportData, 'payment_transactions');
+      // the whole range, dates as readable IST text, a totals line at the end
+      const csvRows = everyRow.map((r) => ({ ...r, date: istText(r.date) }));
+      if (csvRows.length) {
+        csvRows.push({ date: 'TOTAL', bookingNumber: `${csvRows.length} bookings`, service: '', customer: '', vendor: '', amount: totalsResult.totalAmount, platformFee: totalsResult.totalCommission, vendorEarnings: totalsResult.totalVendorEarnings, tax: totalsResult.totalTax, paymentMethod: '', paymentStatus: '', bookingStatus: '', transactionId: '' });
+      }
+      return sendCSV(res, csvRows, 'payment_transactions');
     }
+
+    const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
+    const reportData = everyRow.slice(skip, skip + parseInt(limit, 10));
 
     res.status(200).json({
       success: true,
       data: reportData,
       totals: totalsResult,
       pagination: {
-        page: parseInt(page),
-        limit: parseInt(limit),
-        total,
-        pages: Math.ceil(total / parseInt(limit))
+        page: parseInt(page, 10),
+        limit: parseInt(limit, 10),
+        total: totalCount,
+        pages: Math.max(1, Math.ceil(totalCount / parseInt(limit, 10)))
       }
     });
 
@@ -265,8 +285,8 @@ const getGSTRReport = async (req, res) => {
 
     if (startDate && endDate) {
       query.completedAt = {
-        $gte: new Date(startDate),
-        $lte: new Date(new Date(endDate).setHours(23, 59, 59, 999))
+        $gte: (istRange(startDate, endDate) || {}).from || new Date(startDate),
+        $lte: (istRange(startDate, endDate) || {}).to || new Date(new Date(endDate).setHours(23, 59, 59, 999))
       };
     }
 
@@ -363,8 +383,8 @@ const getTDSReport = async (req, res) => {
 
     if (startDate && endDate) {
       query.completedAt = {
-        $gte: new Date(startDate),
-        $lte: new Date(new Date(endDate).setHours(23, 59, 59, 999))
+        $gte: (istRange(startDate, endDate) || {}).from || new Date(startDate),
+        $lte: (istRange(startDate, endDate) || {}).to || new Date(new Date(endDate).setHours(23, 59, 59, 999))
       };
     }
 
@@ -458,8 +478,8 @@ const getCODReport = async (req, res) => {
       dateFilter.status = BOOKING_STATUS.COMPLETED; // Ensure completed
       // We can use completedAt or cashCollectedAt
       dateFilter.completedAt = {
-        $gte: new Date(startDate),
-        $lte: new Date(new Date(endDate).setHours(23, 59, 59, 999))
+        $gte: (istRange(startDate, endDate) || {}).from || new Date(startDate),
+        $lte: (istRange(startDate, endDate) || {}).to || new Date(new Date(endDate).setHours(23, 59, 59, 999))
       };
     }
 
@@ -568,8 +588,8 @@ const getRevenueBreakdown = async (req, res) => {
     const dateFilter = {};
     if (startDate && endDate) {
       dateFilter.completedAt = {
-        $gte: new Date(startDate),
-        $lte: new Date(new Date(endDate).setHours(23, 59, 59, 999))
+        $gte: (istRange(startDate, endDate) || {}).from || new Date(startDate),
+        $lte: (istRange(startDate, endDate) || {}).to || new Date(new Date(endDate).setHours(23, 59, 59, 999))
       };
     }
 
@@ -577,8 +597,8 @@ const getRevenueBreakdown = async (req, res) => {
     const billDateFilter = {};
     if (startDate && endDate) {
       billDateFilter.paidAt = {
-        $gte: new Date(startDate),
-        $lte: new Date(new Date(endDate).setHours(23, 59, 59, 999))
+        $gte: (istRange(startDate, endDate) || {}).from || new Date(startDate),
+        $lte: (istRange(startDate, endDate) || {}).to || new Date(new Date(endDate).setHours(23, 59, 59, 999))
       };
     }
 

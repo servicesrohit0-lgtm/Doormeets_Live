@@ -18,18 +18,24 @@ const rateCardSchema = new mongoose.Schema({
   puttyDoubleRate: { type: Number, default: 0, min: 0 },
   // 3 hath. 4 or more hath = the 3-hath rate + the 1-hath rate for every hath beyond the third.
   puttyTripleRate: { type: Number, default: 0, min: 0 },
+  // what one pack covers (e.g. 1 L = 200 sq ft, 250 ml = 50 sq ft): used for the material list
+  puttyPacks: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] },
   // Primer, per sq ft for one coat (the vendor picks how many coats).
   primerRate: { type: Number, default: 0, min: 0 },
   // Primer by hath, like putty (blank double / triple fall back to single x 2 / x 3).
   primerSingleRate: { type: Number, default: 0, min: 0 },
   primerDoubleRate: { type: Number, default: 0, min: 0 },
   primerTripleRate: { type: Number, default: 0, min: 0 },
+  // what one pack covers (e.g. 1 L = 200 sq ft, 250 ml = 50 sq ft): used for the material list
+  primerPacks: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] },
   // Any other finish the admin adds (Sealer, Texture base ...): the vendor picks its hath per wall like putty.
   extraFinishes: [{
     name: { type: String, required: true, trim: true },
     singleRate: { type: Number, default: 0, min: 0 },
     doubleRate: { type: Number, default: 0, min: 0 },
     tripleRate: { type: Number, default: 0, min: 0 },
+    // what one pack covers (e.g. 1 L = 200 sq ft, 250 ml = 50 sq ft): used for the material list
+    packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] },
     isActive: { type: Boolean, default: true }
   }],
   // Seepage treatment, per sq ft of the affected patch (the vendor enters its width x height).
@@ -63,6 +69,8 @@ const rateCardSchema = new mongoose.Schema({
     name: { type: String, required: true, trim: true },
     description: { type: String, default: '', trim: true },
     pricePerSqft: { type: Number, default: 0, min: 0 },
+    // what one pack covers (e.g. 1 L = 200 sq ft, 250 ml = 50 sq ft): used for the material list
+    packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] },
     isActive: { type: Boolean, default: true }
   }],
   waterproofing: [{

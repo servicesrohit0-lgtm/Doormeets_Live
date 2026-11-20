@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-hot-toast';
+import MaterialList from '../../../../components/painting/MaterialList';
 import {
   FiArrowLeft, FiArrowRight, FiCheck, FiPlus, FiTrash2, FiMapPin, FiPhone, FiHome, FiChevronDown, FiChevronUp,
   FiSend, FiX, FiLayers, FiDroplet, FiFileText, FiImage
@@ -962,6 +963,9 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
                 </div>
               </div>
             </section>
+
+            {/* material list (litres of paint, kg of putty / primer ...) */}
+            <MaterialList materialList={quote?.materialList} fileName={`material-list-${consultation._id}`} meta={{ customer: customerName, address }} />
 
             {/* price */}
             <section className="bg-white rounded-2xl border border-gray-200 p-4">

@@ -32,7 +32,8 @@ const deriveInputs = async (body, settingsSnapshot, propertyType = '') => {
       categoryBreakdown: null,
       gstPercentage: null,
       unpricedRooms: [],
-      vendorExtras: undefined
+      vendorExtras: undefined,
+      materialList: undefined
     };
   }
   // Simple pricing: area x the brand tier's ₹/sqft the vendor picked for each room, plus the rate
@@ -49,7 +50,8 @@ const deriveInputs = async (body, settingsSnapshot, propertyType = '') => {
     categoryBreakdown: derived.categoryBreakdown,
     gstPercentage: Number(rateCard.gstPercentage),
     unpricedRooms: derived.unpricedRooms,
-    vendorExtras: derived.vendorExtras
+    vendorExtras: derived.vendorExtras,
+    materialList: derived.materialList
   };
 };
 
@@ -185,7 +187,7 @@ exports.createQuotation = async (req, res) => {
     const activeSettings = await PaintingSettings.findOne({ isDefault: true }).populate('activeVersionId');
     const settingsSnapshot = activeSettings?.activeVersionId?.snapshot || null;
 
-    const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms, vendorExtras } =
+    const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms, vendorExtras, materialList } =
       await deriveInputs(req.body, settingsSnapshot, consultation.propertyType);
     const effectiveGst = derivedGst !== null && derivedGst !== undefined && Number.isFinite(derivedGst) ? derivedGst : gstPercentage;
 
@@ -244,6 +246,7 @@ exports.createQuotation = async (req, res) => {
       deliveryCharge: categoryBreakdown ? categoryBreakdown.delivery : 0,
       categoryBreakdown: categoryBreakdown || undefined,
       vendorExtras: vendorExtras || null,
+      materialList: materialList || null,
 
       // Settings & Engine Audit Metadata
       settingsProfileId: activeSettings ? activeSettings._id : null,
@@ -331,7 +334,7 @@ exports.updateQuotation = async (req, res) => {
       }
     }
 
-    const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms, vendorExtras } =
+    const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms, vendorExtras, materialList } =
       await deriveInputs(req.body, settingsSnapshot, (await PaintingConsultation.findById(quotation.consultationId).select('propertyType').lean())?.propertyType);
     const effectiveGst = derivedGst !== null && derivedGst !== undefined && Number.isFinite(derivedGst) ? derivedGst : gstPercentage;
 
@@ -375,6 +378,7 @@ exports.updateQuotation = async (req, res) => {
     quotation.painterCategory = painterCategory === 'SMB' || painterCategory === 'POD' ? painterCategory : quotation.painterCategory;
     quotation.jobStartDate = jobStartDate !== undefined ? (jobStartDate || null) : quotation.jobStartDate;
     if (vendorExtras !== undefined) quotation.vendorExtras = vendorExtras;
+    if (materialList !== undefined) quotation.materialList = materialList;
     if (categoryBreakdown) {
       quotation.categoryBreakdown = categoryBreakdown;
       quotation.deliveryCharge = categoryBreakdown.delivery;

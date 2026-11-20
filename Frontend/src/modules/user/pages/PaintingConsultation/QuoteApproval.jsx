@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { quoteAction, previewQuote } from '../../services/paintingConsultationService';
+import MaterialList from '../../../../components/painting/MaterialList';
 import { money, sqft, Row, AreaSummary } from './quoteParts';
 
 const QuoteApproval = ({ consultation, onActionComplete }) => {
@@ -130,6 +131,8 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
             </div>
           </div>
         )}
+
+        <MaterialList materialList={quotation.materialList} fileName={`material-list-${quotation._id || 'painting'}`} meta={{ vendor: vendor?.name }} />
 
         <div className="space-y-1.5">
           <p className="text-xs font-bold text-dark-text">{chooseAddOns ? 'Final bill' : 'Price details'}</p>

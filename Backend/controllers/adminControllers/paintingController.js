@@ -110,6 +110,7 @@ const makeBrandCode = async (name, excludeId = null) => {
 
 // Tiers come from the admin form as [{ _id?, name, ratePerSqft, description?, status? }].
 // Returns { tiers } or { error }.
+const { normalizePacks } = require('../../utils/paintingMaterials');
 const normalizeTiers = (input) => {
   if (!Array.isArray(input)) return { tiers: undefined };
   const tiers = [];
@@ -127,6 +128,7 @@ const normalizeTiers = (input) => {
       name,
       ratePerSqft: Math.round(rate * 100) / 100,
       description: String(t.description || '').trim(),
+      packs: normalizePacks(t.packs),
       status: t.status !== false
     });
   }
@@ -182,6 +184,29 @@ exports.createBrand = async (req, res) => {
   } catch (error) {
     console.error('Error creating paint brand:', error);
     res.status(500).json({ success: false, message: 'Failed to create brand', error: error.message });
+  }
+};
+
+// PUT /api/admin/painting/brands/:id/tiers/:tierId/coverage — what one pack of this tier covers (material list).
+// Touches nothing else on the brand.
+exports.updateTierCoverage = async (req, res) => {
+  try {
+    const rows = Array.isArray(req.body.packs) ? req.body.packs : [];
+    const packs = normalizePacks(rows);
+    if (packs.length !== rows.length) {
+      return res.status(400).json({ success: false, message: 'Fill the size and the area for every pack, or remove the row.' });
+    }
+    const brand = await PaintBrand.findOneAndUpdate(
+      { _id: req.params.id, isDeleted: false, 'tiers._id': req.params.tierId },
+      { $set: { 'tiers.$.packs': packs, updatedBy: req.user?._id || null } },
+      { new: true }
+    );
+    if (!brand) return res.status(404).json({ success: false, message: 'Brand or tier not found' });
+    const tier = brand.tiers.id(req.params.tierId);
+    res.json({ success: true, message: 'Coverage saved', data: { _id: tier._id, packs: tier.packs } });
+  } catch (error) {
+    console.error('Error saving tier coverage:', error);
+    res.status(500).json({ success: false, message: 'Could not save the coverage' });
   }
 };
 
@@ -1273,7 +1298,7 @@ exports.updateRateCard = async (req, res) => {
   try {
     const PaintingRateCard = require('../../models/PaintingRateCard');
     const card = await PaintingRateCard.getCard();
-    const { gstPercentage, deliveryCharge, waterproofing, addOns, openingPaints, advancePercent, vendorProfitPercent, puttySingleRate, puttyDoubleRate, puttyTripleRate, primerRate, primerSingleRate, primerDoubleRate, primerTripleRate, extraFinishes, seepageRatePerSqft, vendorAddOns } = req.body || {};
+    const { gstPercentage, deliveryCharge, waterproofing, addOns, openingPaints, advancePercent, vendorProfitPercent, puttySingleRate, puttyDoubleRate, puttyTripleRate, puttyPacks, primerPacks, primerRate, primerSingleRate, primerDoubleRate, primerTripleRate, extraFinishes, seepageRatePerSqft, vendorAddOns } = req.body || {};
 
     const num = (v, label) => {
       const n = Number(v);
@@ -1286,6 +1311,8 @@ exports.updateRateCard = async (req, res) => {
     if (puttySingleRate !== undefined) card.puttySingleRate = num(puttySingleRate, 'Putty (single coat) rate');
     if (puttyDoubleRate !== undefined) card.puttyDoubleRate = num(puttyDoubleRate, 'Putty (double coat) rate');
     if (puttyTripleRate !== undefined) card.puttyTripleRate = num(puttyTripleRate, 'Putty (triple hath) rate');
+    if (puttyPacks !== undefined) card.puttyPacks = normalizePacks(puttyPacks);
+    if (primerPacks !== undefined) card.primerPacks = normalizePacks(primerPacks);
     if (primerRate !== undefined) card.primerRate = num(primerRate, 'Primer rate');
     if (primerSingleRate !== undefined) card.primerSingleRate = num(primerSingleRate, 'Primer (single hath) rate');
     if (primerDoubleRate !== undefined) card.primerDoubleRate = num(primerDoubleRate, 'Primer (double hath) rate');
@@ -1299,6 +1326,7 @@ exports.updateRateCard = async (req, res) => {
           singleRate: num(f.singleRate || 0, `${String(f.name).trim()} (single hath) rate`),
           doubleRate: num(f.doubleRate || 0, `${String(f.name).trim()} (double hath) rate`),
           tripleRate: num(f.tripleRate || 0, `${String(f.name).trim()} (triple hath) rate`),
+          packs: normalizePacks(f.packs),
           isActive: f.isActive !== false
         }));
     }
@@ -1354,6 +1382,7 @@ exports.updateRateCard = async (req, res) => {
           name: String(a.name).trim(),
           description: String(a.description || '').trim(),
           pricePerSqft: num(a.pricePerSqft, `${String(a.name).trim()} price`),
+          packs: normalizePacks(a.packs),
           isActive: a.isActive !== false
         }));
     }

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { FiSave, FiPlus, FiTrash2 } from 'react-icons/fi';
 import * as paintingService from '../../../../services/paintingService';
+import PacksEditor, { packsToForm, packsForSave } from './PacksEditor';
 
 const Rate = ({ label, value, onChange }) => (
   <label className="block">
@@ -16,7 +17,7 @@ const blank = { single: '', double: '', triple: '' };
 const four = (r) => (Number(r.triple) || 0) + (Number(r.single) || 0);
 
 /** One finish: its name (fixed for Putty / Primer, editable for the ones the admin adds) and its 1 / 2 / 3 hath rates. */
-const FinishBlock = ({ title, note, rates, onChange, name, onName, onRemove }) => (
+const FinishBlock = ({ title, note, rates, onChange, name, onName, onRemove, packs, onPacks, onSavePacks, unit = 'L' }) => (
   <div className="border-t border-gray-100 first:border-t-0 pt-4 first:pt-0">
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0 flex-1">
@@ -35,6 +36,7 @@ const FinishBlock = ({ title, note, rates, onChange, name, onName, onRemove }) =
       <Rate label="Double hath (2 coats)" value={rates.double} onChange={(v) => onChange({ ...rates, double: v })} />
       <Rate label="Triple hath (3 coats)" value={rates.triple} onChange={(v) => onChange({ ...rates, triple: v })} />
     </div>
+    <div className="mt-3"><PacksEditor value={packs || []} defaultUnit={unit} onChange={onPacks} onSave={onSavePacks} /></div>
   </div>
 );
 
@@ -46,7 +48,9 @@ const FinishBlock = ({ title, note, rates, onChange, name, onName, onRemove }) =
 const PuttyRatesCard = () => {
   const [putty, setPutty] = useState(blank);
   const [primer, setPrimer] = useState(blank);
-  const [extras, setExtras] = useState([]); // { _id?, name, single, double, triple, isActive }
+  const [puttyPacks, setPuttyPacks] = useState([]);
+  const [primerPacks, setPrimerPacks] = useState([]);
+  const [extras, setExtras] = useState([]); // { _id?, name, single, double, triple, packs, isActive }
   const [seepage, setSeepage] = useState('');
   const [saving, setSaving] = useState(false);
   const [adding, setAdding] = useState(false); // the "name this finish" popup
@@ -60,7 +64,9 @@ const PuttyRatesCard = () => {
       setPutty({ single: s(d.puttySingleRate), double: s(d.puttyDoubleRate), triple: s(d.puttyTripleRate) });
       const p1 = d.primerSingleRate || d.primerRate || 0;
       setPrimer({ single: s(p1), double: s(d.primerDoubleRate || p1 * 2), triple: s(d.primerTripleRate || p1 * 3) });
-      setExtras((d.extraFinishes || []).map((f) => ({ _id: f._id, name: f.name, single: s(f.singleRate), double: s(f.doubleRate), triple: s(f.tripleRate), isActive: f.isActive !== false })));
+      setPuttyPacks(packsToForm(d.puttyPacks));
+      setPrimerPacks(packsToForm(d.primerPacks));
+      setExtras((d.extraFinishes || []).map((f) => ({ _id: f._id, name: f.name, single: s(f.singleRate), double: s(f.doubleRate), triple: s(f.tripleRate), packs: packsToForm(f.packs), isActive: f.isActive !== false })));
       setSeepage(s(d.seepageRatePerSqft));
     }).catch(() => {});
   }, []);
@@ -69,7 +75,7 @@ const PuttyRatesCard = () => {
     const name = newName.trim();
     if (!name) return toast.error('Enter the finish name');
     if (['putty', 'primer'].includes(name.toLowerCase()) || extras.some((x) => x.name.trim().toLowerCase() === name.toLowerCase())) return toast.error('That finish is already in the list');
-    setExtras((l) => [...l, { name, single: '0', double: '0', triple: '0', isActive: true }]);
+    setExtras((l) => [...l, { name, single: '0', double: '0', triple: '0', packs: [], isActive: true }]);
     setNewName(''); setAdding(false);
     toast.success(`${name} added. Set its rates and save.`);
   };
@@ -78,23 +84,28 @@ const PuttyRatesCard = () => {
 
   const save = async () => {
     const all = [putty, primer, ...extras.filter((x) => x.name.trim())].flatMap((r) => [r.single, r.double, r.triple]).concat(seepage);
-    if (all.some((v) => v === '' || Number.isNaN(Number(v)) || Number(v) < 0)) return toast.error('Enter every rate (0 or more)');
+    if (all.some((v) => v === '' || Number.isNaN(Number(v)) || Number(v) < 0)) { toast.error('Enter every rate (0 or more)'); return false; }
     try {
       setSaving(true);
       const res = await paintingService.updateRateCard({
         puttySingleRate: Number(putty.single), puttyDoubleRate: Number(putty.double), puttyTripleRate: Number(putty.triple),
         primerSingleRate: Number(primer.single), primerDoubleRate: Number(primer.double), primerTripleRate: Number(primer.triple),
         seepageRatePerSqft: Number(seepage),
+        puttyPacks: packsForSave(puttyPacks), primerPacks: packsForSave(primerPacks),
         extraFinishes: extras.filter((x) => x.name.trim()).map((x) => ({
-          ...(x._id ? { _id: x._id } : {}), name: x.name.trim(), singleRate: Number(x.single), doubleRate: Number(x.double), tripleRate: Number(x.triple), isActive: x.isActive !== false
+          ...(x._id ? { _id: x._id } : {}), name: x.name.trim(), singleRate: Number(x.single), doubleRate: Number(x.double), tripleRate: Number(x.triple), packs: packsForSave(x.packs), isActive: x.isActive !== false
         }))
       });
       if (res.success) {
-        setExtras((res.data?.extraFinishes || []).map((f) => ({ _id: f._id, name: f.name, single: String(f.singleRate), double: String(f.doubleRate), triple: String(f.tripleRate), isActive: f.isActive !== false })));
-        toast.success('Rates saved');
-      } else toast.error(res.message || 'Could not save');
+        setExtras((res.data?.extraFinishes || []).map((f) => ({ _id: f._id, name: f.name, single: String(f.singleRate), double: String(f.doubleRate), triple: String(f.tripleRate), packs: packsToForm(f.packs), isActive: f.isActive !== false })));
+        toast.success('Rates and coverage saved');
+        return true;
+      }
+      toast.error(res.message || 'Could not save');
+      return false;
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not save');
+      return false;
     } finally {
       setSaving(false);
     }
@@ -111,11 +122,11 @@ const PuttyRatesCard = () => {
           className="shrink-0 flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold"><FiPlus /> Add finish</button>
       </div>
 
-      <FinishBlock title="Putty" note="Put on each wall before paint." rates={putty} onChange={setPutty} />
-      <FinishBlock title="Primer" note="First coat under the paint." rates={primer} onChange={setPrimer} />
+      <FinishBlock title="Putty" note="Put on each wall before paint." rates={putty} onChange={setPutty} packs={puttyPacks} onPacks={setPuttyPacks} onSavePacks={() => save()} unit="kg" />
+      <FinishBlock title="Primer" note="First coat under the paint." rates={primer} onChange={setPrimer} packs={primerPacks} onPacks={setPrimerPacks} onSavePacks={() => save()} />
       {extras.map((x, i) => (
         <FinishBlock key={x._id || i} name={x.name} onName={(v) => setExtra(i, { name: v })} note="Another finish the vendor can add on a wall."
-          rates={x} onChange={(r) => setExtra(i, { single: r.single, double: r.double, triple: r.triple })}
+          rates={x} onChange={(r) => setExtra(i, { single: r.single, double: r.double, triple: r.triple })} packs={x.packs} onPacks={(p) => setExtra(i, { packs: p })} onSavePacks={() => save()}
           onRemove={() => setExtras((l) => l.filter((_, idx) => idx !== i))} />
       ))}
 

@@ -23,6 +23,12 @@ export const updateBrand = async (id, data) => {
   return response.data;
 };
 
+// What one pack of a brand tier covers (material list). Saves only that, nothing else on the brand.
+export const updateTierCoverage = async (brandId, tierId, packs) => {
+  const response = await api.put(`/admin/painting/brands/${brandId}/tiers/${tierId}/coverage`, { packs });
+  return response.data;
+};
+
 export const updateBrandStatus = async (id, status) => {
   const response = await api.patch(`/admin/painting/brands/${id}/status`, { status });
   return response.data;

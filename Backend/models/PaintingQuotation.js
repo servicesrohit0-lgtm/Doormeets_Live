@@ -355,6 +355,8 @@ const paintingQuotationSchema = new mongoose.Schema({
   addOns: [selectedAddOnSchema],
   // What the vendor added at the end of the quotation: seepage patches (width x height) and the admin add-ons.
   vendorExtras: { type: mongoose.Schema.Types.Mixed, default: null },
+  // Litres of paint, kg of putty / primer ... the job needs (see utils/paintingMaterials.js). Worked out when the vendor prices the quote.
+  materialList: { type: mongoose.Schema.Types.Mixed, default: null },
   // Set when the customer confirms the final bill, which is what sends it on to admin.
   customerConfirmedAt: { type: Date, default: null },
   discount: discountDetailsSchema,

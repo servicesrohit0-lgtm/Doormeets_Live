@@ -1,6 +1,7 @@
 const PaintBrand = require('../models/PaintBrand');
 const PaintColor = require('../models/PaintColor');
 const { computeWallArea } = require('./paintingRoomCalculator');
+const { buildMaterialList } = require('./paintingMaterials');
 
 /**
  * Room-by-room painting estimate priced the simple way:
@@ -60,6 +61,14 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
   const hathRate = (n, a, b, c) => (n <= 0 ? 0 : n === 1 ? a : n === 2 ? b : round2(c + (n - 3) * a));
   const primerRateFor = (n) => hathRate(n, p1, p2, p3);
   const primerBuckets = new Map(); // coats -> { area, cost, rate }
+  // Material list: the area (x coats) each material has to cover
+  const materialBuckets = new Map();
+  const addMaterial = (key, group, name, detail, area, packs, unitHint) => {
+    if (!(area > 0)) return;
+    const b = materialBuckets.get(key) || { key, group, name, detail, area: 0, packs, unitHint };
+    b.area = round2(b.area + area);
+    materialBuckets.set(key, b);
+  };
   // the admin's own extra finishes (id -> rates); a switched-off one is not charged
   const extraDefs = new Map((rateCard?.extraFinishes || []).filter((f) => f.isActive !== false).map((f) => [String(f._id), f]));
   const extraBuckets = new Map(); // `${id}:${coats}` -> { name, coats, area, cost, rate }
@@ -68,12 +77,25 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
   let finishTotal = 0;
 
   /** Price the finish of one painted surface of `area` sq ft in a room of `brandId`. */
-  const finishOf = (item, area, brandId) => {
+  const finishOf = (item, area, brandId, tierId) => {
     const coats = Math.min(10, Math.max(0, Math.floor(Number(item.puttyCoats) || 0)));
     const primerCoats = Math.min(10, Math.max(0, Math.floor(Number(item.primerCoats) || 0)));
     const paintCoats = Number(item.paintCoats) === 1 ? 1 : 2;
     const out = { puttyCoats: coats, primerCoats, primerRate: 0, primerCost: 0, extraCoats: {}, extraCost: 0, paintCoats, puttyRate: 0, puttyCost: 0, colorId: null, colorName: '', colorCode: '', colorHex: '', colorImage: '', colorRate: 0, colorCost: 0 };
     if (!(area > 0)) return out;
+
+    // material: the paint (area x its hath) ...
+    const brandDoc = brandId ? brandMap.get(String(brandId)) : null;
+    const tierDoc = brandDoc && tierId ? (brandDoc.tiers || []).find((t) => String(t._id) === String(tierId)) : null;
+    if (tierDoc) addMaterial(`paint:${tierDoc._id}`, 'paint', `${brandDoc.name} ${tierDoc.name}`, 'Wall paint', area * paintCoats, tierDoc.packs, 'L');
+    // ... putty, primer and the admin's other finishes (area x their hath)
+    if (coats) addMaterial('putty', 'putty', 'Putty', 'Wall putty', area * coats, rateCard?.puttyPacks, 'kg');
+    if (primerCoats) addMaterial('primer', 'primer', 'Primer', 'Wall primer', area * primerCoats, rateCard?.primerPacks, 'L');
+    for (const [fid, def] of extraDefs.entries()) {
+      const n = Math.min(10, Math.max(0, Math.floor(Number(item.extraCoats?.[fid]) || 0)));
+      if (n) addMaterial(`finish:${fid}`, 'finish', def.name, 'Other finish', area * n, def.packs, 'L');
+    }
+
     if (coats) {
       const rate = puttyRateFor(coats);
       const cost = round2(area * rate);
@@ -162,6 +184,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
           const rate = Number(paint.pricePerSqft) || 0;
           const cost = round2(itemArea * rate);
           openingTotal += cost;
+          addMaterial(`opening:${paint._id}`, 'opening', paint.name, 'Doors & windows', itemArea, paint.packs, 'L');
           const b = openingBuckets.get(String(paint._id)) || { name: paint.name, rate, area: 0, cost: 0, doors: 0, windows: 0 };
           b.area = round2(b.area + itemArea);
           b.cost = round2(b.cost + cost);
@@ -171,7 +194,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
         });
       });
 
-      const finish = finishOf(wall, paintedArea, room.brandId);
+      const finish = finishOf(wall, paintedArea, room.brandId, room.tierId);
       return {
         ...wall,
         ...finish,
@@ -195,7 +218,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
       const required = ceiling.paintingRequired !== false;
       roomCeilingArea = required ? gross : 0;
       ceilingArea += roomCeilingArea;
-      const finish = finishOf(ceiling, roomCeilingArea, room.brandId);
+      const finish = finishOf(ceiling, roomCeilingArea, room.brandId, room.tierId);
       ceiling = {
         ...ceiling,
         ...finish,
@@ -319,7 +342,8 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     },
     totals: { labourCost: 0, waterproofingCost: round2(waterproofingTotal), openingPaintCost: round2(openingTotal), finishCost: round2(finishTotal) },
     unpricedRooms,
-    vendorExtras
+    vendorExtras,
+    materialList: buildMaterialList(materialBuckets)
   };
 };
 

@@ -6,6 +6,7 @@ import uploadToCloudinary from '../../../../../../utils/cloudinaryUpload';
 import OpeningPaintsCard from './OpeningPaintsCard';
 import PuttyRatesCard from './PuttyRatesCard';
 import VendorAddOnsCard from './VendorAddOnsCard';
+import PacksEditor, { packsToForm, packsForSave } from './PacksEditor';
 
 // Painting prices in one place. Admin adds a brand, then types what 1 sq ft costs for each of its
 // tiers (Economy / Premium / Luxury ...) — paint and labour together. The few extra charges (GST,
@@ -15,6 +16,49 @@ import VendorAddOnsCard from './VendorAddOnsCard';
 const inr = (n) => `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const SUGGESTED_TIERS = ['Economy', 'Premium', 'Luxury'];
 const emptyForm = () => ({ _id: null, name: '', logo: '', tiers: [{ name: 'Economy', ratePerSqft: '' }, { name: 'Premium', ratePerSqft: '' }] });
+
+const packText = (p) => `${p.size} ${p.unit} = ${p.coverageSqft} sq ft`;
+
+/** One tier (Economy / Premium / Luxury ...) of a brand: its price, and below it what one pack covers, with its own Save. */
+const TierRow = ({ brand, tier, onSaved }) => {
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState(() => packsToForm(tier.packs));
+  const saved = tier.packs || [];
+
+  const save = async (packs) => {
+    try {
+      const res = await paintingService.updateTierCoverage(brand._id, tier._id, packs);
+      if (!res.success) { toast.error(res.message || 'Could not save the coverage'); return false; }
+      onSaved(brand._id, tier._id, res.data?.packs || packs);
+      toast.success(`${brand.name} ${tier.name}: coverage saved`);
+      return true;
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not save the coverage');
+      return false;
+    }
+  };
+
+  return (
+    <div className="px-3 py-2.5 text-sm">
+      <div className="flex items-center justify-between">
+        <span className="font-semibold text-gray-800">{tier.name}</span>
+        <span className="font-bold text-gray-900">{inr(tier.ratePerSqft)}<span className="text-[11px] font-medium text-gray-400"> / sq ft</span></span>
+      </div>
+      <button type="button" onClick={() => setOpen((o) => !o)} className="mt-1 w-full text-left">
+        {saved.length ? (
+          <span className="flex flex-wrap items-center gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mr-1">Coverage</span>
+            {saved.map((p, i) => <span key={i} className="rounded-md bg-emerald-50 border border-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">{packText(p)}</span>)}
+            <span className="text-[10px] font-bold text-blue-600 ml-1">{open ? 'Hide' : 'Edit'}</span>
+          </span>
+        ) : (
+          <span className="text-[11px] font-bold text-amber-600">Coverage not set — click to add (1 L covers … sq ft)</span>
+        )}
+      </button>
+      {open && <div className="mt-2"><PacksEditor value={rows} defaultUnit="L" onChange={setRows} onSave={save} /></div>}
+    </div>
+  );
+};
 
 const BrandRatesPage = () => {
   const [brands, setBrands] = useState([]);
@@ -42,7 +86,7 @@ const BrandRatesPage = () => {
     _id: b._id,
     name: b.name,
     logo: b.logo?.url || '',
-    tiers: (b.tiers || []).map((t) => ({ _id: t._id, name: t.name, ratePerSqft: t.ratePerSqft, status: t.status }))
+    tiers: (b.tiers || []).map((t) => ({ _id: t._id, name: t.name, ratePerSqft: t.ratePerSqft, status: t.status, packs: packsToForm(t.packs) }))
   });
 
   const setTier = (i, patch) => setForm((f) => ({ ...f, tiers: f.tiers.map((t, idx) => (idx === i ? { ...t, ...patch } : t)) }));
@@ -73,7 +117,7 @@ const BrandRatesPage = () => {
     const payload = {
       name: form.name.trim(),
       logo: form.logo ? { url: form.logo, publicId: '' } : { url: null, publicId: null },
-      tiers: tiers.map((t) => ({ ...(t._id ? { _id: t._id } : {}), name: t.name.trim(), ratePerSqft: Number(t.ratePerSqft), status: t.status !== false }))
+      tiers: tiers.map((t) => ({ ...(t._id ? { _id: t._id } : {}), name: t.name.trim(), ratePerSqft: Number(t.ratePerSqft), status: t.status !== false, packs: packsForSave(t.packs) }))
     };
     try {
       setSaving(true);
@@ -159,10 +203,7 @@ const BrandRatesPage = () => {
                 <div className="mt-3 divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden">
                   {(b.tiers || []).length === 0 && <p className="px-3 py-2.5 text-xs text-amber-600">No tiers yet — vendors can't use this brand. Click edit to add prices.</p>}
                   {(b.tiers || []).map((t) => (
-                    <div key={t._id} className="flex items-center justify-between px-3 py-2.5 text-sm">
-                      <span className="font-semibold text-gray-800">{t.name}</span>
-                      <span className="font-bold text-gray-900">{inr(t.ratePerSqft)}<span className="text-[11px] font-medium text-gray-400"> / sq ft</span></span>
-                    </div>
+                    <TierRow key={t._id} brand={b} tier={t} onSaved={(brandId, tierId, packs) => setBrands((list) => list.map((x) => (x._id !== brandId ? x : { ...x, tiers: x.tiers.map((y) => (y._id === tierId ? { ...y, packs } : y)) })))} />
                   ))}
                 </div>
               </div>
@@ -212,7 +253,8 @@ const BrandRatesPage = () => {
               </div>
               <div className="space-y-2">
                 {form.tiers.map((t, i) => (
-                  <div key={t._id || i} className="flex items-center gap-2">
+                  <div key={t._id || i} className="space-y-2">
+                  <div className="flex items-center gap-2">
                     <input
                       value={t.name}
                       onChange={(e) => setTier(i, { name: e.target.value })}
@@ -230,6 +272,8 @@ const BrandRatesPage = () => {
                       />
                     </div>
                     <button onClick={() => removeTier(i)} className="p-2 rounded-lg text-red-400 hover:bg-red-50" title="Remove"><FiTrash2 className="w-4 h-4" /></button>
+                  </div>
+                  <PacksEditor value={t.packs || []} defaultUnit="L" onChange={(packs) => setTier(i, { packs })} />
                   </div>
                 ))}
               </div>

@@ -8,6 +8,7 @@ const {
   createBrand,
   updateBrand,
   updateBrandStatus,
+  updateTierCoverage,
   reorderBrands,
   deleteBrand,
   getProducts,
@@ -79,6 +80,7 @@ router.route('/painting/brands/:id')
   .put(updateBrand)
   .delete(deleteBrand);
 
+router.put('/painting/brands/:id/tiers/:tierId/coverage', updateTierCoverage);
 router.route('/painting/brands/:id/status')
   .patch(updateBrandStatus);
 

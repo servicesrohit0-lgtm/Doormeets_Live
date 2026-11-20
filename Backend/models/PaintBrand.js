@@ -6,6 +6,8 @@ const tierSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   ratePerSqft: { type: Number, required: true, min: 0 },
   description: { type: String, default: '', trim: true },
+  // what one pack covers (e.g. 1 L = 200 sq ft, 250 ml = 50 sq ft): used for the material list
+  packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] },
   status: { type: Boolean, default: true }
 }, { _id: true });
 

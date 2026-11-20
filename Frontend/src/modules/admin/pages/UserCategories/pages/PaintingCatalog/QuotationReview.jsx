@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-hot-toast';
 import { FiArrowLeft, FiUser, FiHome, FiCamera, FiPackage, FiActivity, FiPlus, FiTrash2, FiEdit2, FiCheckSquare, FiAlertCircle, FiClock, FiCheck, FiX, FiLayers } from 'react-icons/fi';
 import * as paintingService from '../../../../services/paintingService';
+import MaterialList from '../../../../../../components/painting/MaterialList';
 import { FaRupeeSign } from 'react-icons/fa';
 
 const STATUS_LABELS = {
@@ -713,6 +714,9 @@ const QuotationReview = ({ quotationId, onBack }) => {
 
           {/* 2b. Room-by-room scope, as the vendor actually measured it */}
           <RoomBreakdown rooms={quotation.rooms} />
+
+          {/* Material list: litres of paint, kg of putty / primer ... (PDF) */}
+          <MaterialList materialList={quotation.materialList} fileName={`material-list-${quotation._id}`} meta={{ customer: quotation.customerId?.name, vendor: quotation.vendorId?.name }} />
 
           {/* Products & labour only exist on the old-style quotes; the simple ₹/sq ft quote prices area x tier below */}
           {!quotation.categoryBreakdown && (<>

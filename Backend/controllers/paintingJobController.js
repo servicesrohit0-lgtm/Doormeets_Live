@@ -6,7 +6,7 @@ const PaintingQuotation = require('../models/PaintingQuotation');
 const Vendor = require('../models/Vendor');
 const { createOrder, verifyPayment } = require('../services/razorpayService');
 const { getZoneMatchFilter } = require('../utils/adminFilterHelper');
-const { dayKeyOf, todayKey, dateOfKey, toDayKey, log, notify, emitToVendors, maskAadhaar, settlementOf } = require('../services/paintingJobService');
+const { dayKeyOf, todayKey, dateOfKey, toDayKey, log, notify, emitToVendors, maskAadhaar, settlementOf, settleJobPayout } = require('../services/paintingJobService');
 
 /**
  * The painting work after the customer accepted a quotation — see models/PaintingJob.js for the
@@ -116,6 +116,10 @@ const shape = (job, who) => {
     // the customer gives this code to the painter to confirm the work is finished
     ...(who === 'user' && j.status === 'COMPLETION_PENDING' ? { otp: j.completion?.otp || null } : {})
   };
+  if (who !== 'admin' && out.payout) {
+    const { platformShare, platformGst, platformNet, ...mine } = out.payout;
+    out.payout = who === 'vendor' ? mine : { settled: !!out.payout.settled };
+  }
   if (who !== 'admin') {
     delete out.offeredVendorIds;
     delete out.declinedVendorIds;
@@ -233,6 +237,13 @@ exports.adminGet = async (req, res) => {
     } catch (e) {
       console.error('[PaintingJob] settlement failed:', e.message);
     }
+    try {
+      // every money line of this job: the customer's online payments and the vendor payout entries
+      data.ledger = await require('../models/Transaction').find({ 'metadata.paintingJobId': String(job._id) })
+        .select('type amount status paymentMethod description createdAt').sort({ createdAt: 1 }).lean();
+    } catch (e) {
+      data.ledger = [];
+    }
     res.json({ success: true, data });
   } catch (error) {
     console.error('[PaintingJob] adminGet error:', error);
@@ -293,6 +304,7 @@ exports.adminMarkPaid = async (req, res) => {
     if (kind === 'advance' && job.status === 'ADVANCE_PENDING') job.status = 'READY_TO_ASSIGN';
     log(job, 'ADMIN', adminName(req), `${kind === 'advance' ? 'Advance' : 'Balance'} ₹${job[kind].amount} marked received (${job[kind].method})`, job[kind].note);
     await job.save();
+    await settleJobPayout(job); // the vendor is paid once the work is complete and everything is paid
     res.json({ success: true, message: 'Payment recorded.', data: shape(job, 'admin') });
   } catch (error) {
     console.error('[PaintingJob] adminMarkPaid error:', error);
@@ -601,6 +613,11 @@ exports.vendorRequestCompletion = async (req, res) => {
     const job = await vendorLoad(req);
     if (!job || !isMine(job, req)) return fail(res, 404, 'Job not found');
     if (!['IN_PROGRESS', 'COMPLETION_PENDING'].includes(job.status)) return fail(res, 409, 'Report the work first; the job can be completed after that.');
+    // the work is complete only when every visit day has been done and reported (the vendor is paid after that)
+    const pendingVisits = (job.visits || []).filter((v) => v.status !== 'done');
+    if (pendingVisits.length) {
+      return fail(res, 409, `${pendingVisits.length} visit day${pendingVisits.length === 1 ? '' : 's'} still to be done (${pendingVisits.map((v) => v.dayKey).join(', ')}). Report each day's work first; the job can be completed after the last visit.`);
+    }
     job.completion.otp = String(crypto.randomInt(1000, 10000));
     job.completion.otpExpiresAt = new Date(Date.now() + 48 * 3600 * 1000);
     job.completion.requestedAt = new Date();
@@ -631,6 +648,7 @@ exports.vendorVerifyCompletion = async (req, res) => {
     await job.save();
     notify({ userId: job.userId, title: 'Painting completed', message: job.balance.amount > 0 ? `Pay the balance ₹${job.balance.amount} in the app.` : 'Thank you! Your painting work is complete.', relatedId: job._id, data: { jobId: job._id } });
     require('../services/paintingJobService').notifyAdmins('Painting job completed', `${job.jobNumber} is complete. Balance ₹${job.balance.amount}.`, job._id);
+    await settleJobPayout(job); // nothing owed by the customer -> the vendor is paid now
     res.json({ success: true, message: 'Work completed.', data: shape(job, 'vendor') });
   } catch (error) {
     console.error('[PaintingJob] vendorVerifyCompletion error:', error);
@@ -650,6 +668,7 @@ exports.vendorCollectCash = async (req, res) => {
     job.balance.markedBy = 'Vendor';
     log(job, 'VENDOR', '', `Balance ₹${job.balance.amount} collected in cash`);
     await job.save();
+    await settleJobPayout(job);
     res.json({ success: true, message: 'Cash collection recorded.', data: shape(job, 'vendor') });
   } catch (error) {
     console.error('[PaintingJob] vendorCollectCash error:', error);
@@ -730,6 +749,7 @@ exports.userVerifyPayment = async (req, res) => {
     } catch (txErr) {
       console.error('[PaintingJob] transaction ledger write failed:', txErr.message);
     }
+    await settleJobPayout(job);
     if (kind === 'advance') require('../services/paintingJobService').notifyAdmins('Painting advance paid', `${job.customerName || 'Customer'} paid ₹${job.advance.amount} for ${job.jobNumber}. Assign the job.`, job._id);
     res.json({ success: true, message: 'Payment successful.', data: shape(job, 'user') });
   } catch (error) {

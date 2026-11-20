@@ -424,12 +424,20 @@ const JobDetail = ({ id, onBack }) => {
         </section>
 
         {/* completion */}
-        {job.status === 'IN_PROGRESS' && (
-          <button type="button" disabled={!!busy} onClick={() => run('complete', () => requestCompletion(job._id))}
-            className="w-full py-3 rounded-xl border-2 text-sm font-bold disabled:opacity-50" style={{ borderColor: '#059669', color: '#059669' }}>
-            {busy === 'complete' ? 'Please wait…' : 'Whole work complete'}
-          </button>
-        )}
+        {job.status === 'IN_PROGRESS' && (() => {
+          const left = (job.visits || []).filter((v) => v.status !== 'done').length;
+          return (
+            <div className="space-y-1.5">
+              <button type="button" disabled={!!busy || left > 0} onClick={() => run('complete', () => requestCompletion(job._id))}
+                className="w-full py-3 rounded-xl border-2 text-sm font-bold disabled:opacity-40" style={{ borderColor: '#059669', color: '#059669' }}>
+                {busy === 'complete' ? 'Please wait…' : 'Whole work complete'}
+              </button>
+              <p className="text-[11px] text-center text-gray-500">
+                {left > 0 ? `${left} visit day${left === 1 ? '' : 's'} still to be done. After the last visit you can mark the work complete, and your payout is added once the customer has paid.` : 'All visits are done. Mark the work complete to get your payout.'}
+              </p>
+            </div>
+          );
+        })()}
         {job.status === 'COMPLETION_PENDING' && (
           <section className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-3">
             <p className="text-sm font-bold text-gray-900">Customer's completion code</p>
@@ -451,6 +459,17 @@ const JobDetail = ({ id, onBack }) => {
               </>
             ) : (
               <p className="text-xs text-emerald-800">Payment received{job.balance?.method ? ` (${job.balance.method})` : ''}.</p>
+            )}
+            {job.payout?.settled ? (
+              <div className="rounded-xl bg-white border border-emerald-200 p-3 text-xs text-gray-700 space-y-1">
+                <p className="text-sm font-bold text-emerald-800">Your payout</p>
+                <p className="flex justify-between"><span>Your earning ({job.payout.vendorPercent}% of {money(job.payout.total)}, less tax)</span><b>{money(job.payout.vendorNet)}</b></p>
+                {job.payout.creditedToWallet > 0 && <p className="flex justify-between text-emerald-700"><span>Added to your wallet</span><b>{money(job.payout.creditedToWallet)}</b></p>}
+                {job.payout.cashKept > 0 && <p className="flex justify-between"><span>Collected in cash (kept by you)</span><b>{money(job.payout.cashKept)}</b></p>}
+                {job.payout.adminDue > 0 && <p className="flex justify-between text-amber-700"><span>Cash to deposit with admin</span><b>{money(job.payout.adminDue)}</b></p>}
+              </div>
+            ) : (
+              <p className="text-[11px] text-emerald-700">Your payout is added as soon as the customer has paid the full amount.</p>
             )}
           </section>
         )}

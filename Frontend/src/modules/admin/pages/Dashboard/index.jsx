@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { FiUser, FiBriefcase, FiUsers, FiShoppingBag, FiActivity, FiCreditCard, FiPercent, FiTrendingDown, FiClock, FiFileText } from 'react-icons/fi';
 import RevenueLineChart from '../../components/dashboard/RevenueLineChart';
+import PaintingRevenue from '../../components/dashboard/PaintingRevenue';
 import BookingsBarChart from '../../components/dashboard/BookingsBarChart';
 import BookingStatusPieChart from '../../components/dashboard/BookingStatusPieChart';
 import PaymentBreakdownPieChart from '../../components/dashboard/PaymentBreakdownPieChart';
@@ -394,6 +395,8 @@ const AdminDashboard = () => {
           {adminStatsCards.map((card, index) => renderStatsCard(card, index + statsCards.length + vendorStatsCards.length))}
         </div>
       </section>
+
+      <PaintingRevenue />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <RevenueLineChart data={revenueData} period={period} />

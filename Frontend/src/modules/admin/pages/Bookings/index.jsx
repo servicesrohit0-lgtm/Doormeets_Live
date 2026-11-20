@@ -25,6 +25,38 @@ const BookingStatsCard = ({ title, count, icon: Icon, colorClass, bgClass, iconB
   </div>
 );
 
+/**
+ * Payment of a booking at a glance: the amount, how it is paid and whether the money has come in
+ * (Paid online / Cash collected / Pay at home - pending / Refunded ...). The painting work has its own
+ * advance and balance, shown on the booking page.
+ */
+const PaymentCell = ({ booking }) => {
+  const method = String(booking.paymentMethod || '').toLowerCase();
+  const status = String(booking.paymentStatus || '').toLowerCase();
+  const paidStatuses = ['success', 'completed', 'paid'];
+  const online = ['online', 'razorpay', 'upi', 'card', 'netbanking'].includes(method);
+  const wallet = method === 'wallet';
+  const cod = ['pay_at_home', 'cash', 'cod'].includes(method);
+  const money = (n) => `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+
+  let label; let cls;
+  if (status === 'refunded') { label = 'Refunded'; cls = 'bg-purple-100 text-purple-700'; }
+  else if (booking.status === 'cancelled' || booking.status === 'no_vendors') { label = status === 'pending' ? 'Not paid' : 'Cancelled'; cls = 'bg-gray-100 text-gray-600'; }
+  else if (booking.cashCollected) { label = 'Cash collected'; cls = 'bg-emerald-100 text-emerald-700'; }
+  else if (paidStatuses.includes(status)) { label = online ? 'Paid online' : wallet ? 'Paid by wallet' : 'Paid'; cls = 'bg-emerald-100 text-emerald-700'; }
+  else if (status === 'partially_paid') { label = `Advance paid ${money(booking.codAdvanceAmount)}`; cls = 'bg-sky-100 text-sky-700'; }
+  else if (status === 'failed') { label = 'Payment failed'; cls = 'bg-red-100 text-red-700'; }
+  else { label = cod ? 'Pay at home · due' : 'Payment pending'; cls = 'bg-amber-100 text-amber-800'; }
+
+  return (
+    <div className="leading-tight">
+      <p className="text-xs font-bold text-gray-900">{money(booking.finalAmount ?? booking.totalAmount)}</p>
+      <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide ${cls}`}>{label}</span>
+      <p className="mt-0.5 text-[10px] capitalize text-gray-400">{(booking.paymentMethod || '—').replace(/_/g, ' ')}</p>
+    </div>
+  );
+};
+
 const Bookings = () => {
   const { can } = useAdminRole();
   const canCancelBooking = can('bookings_all', 'refund');
@@ -353,18 +385,18 @@ const Bookings = () => {
                     </td>
                     <td className="px-4 py-3">
                       <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider
-                            ${booking.status === 'completed' ? 'bg-green-100 text-green-700' :
+                            ${booking.paintingWorkPending ? 'bg-amber-100 text-amber-800' : booking.status === 'completed' ? 'bg-green-100 text-green-700' :
                           (booking.status === 'cancelled' || booking.status === 'no_vendors') ? 'bg-red-100 text-red-700' :
                             booking.status === 'in_progress' ? 'bg-purple-100 text-purple-700' :
                               'bg-yellow-100 text-yellow-700'}`}>
                         {/* no_vendors is already a fully-cancelled, fully-refunded terminal state
                             (set only by admin cancelling a pending_admin booking) — label it
                             plainly as cancelled so it doesn't look pending and invite a re-cancel. */}
-                        {booking.status === 'no_vendors' ? 'cancelled' : booking.status?.replace('_', ' ')}
+                        {booking.paintingWorkPending ? 'painting in progress' : booking.status === 'no_vendors' ? 'cancelled' : booking.status?.replace('_', ' ')}
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      <span className="text-[11px] text-gray-600 capitalize font-medium">{booking.paymentMethod?.replace('_', ' ')}</span>
+                      <PaymentCell booking={booking} />
                     </td>
                     <td className="px-4 py-3">
                       <span className="text-[10px] text-gray-600 font-medium">

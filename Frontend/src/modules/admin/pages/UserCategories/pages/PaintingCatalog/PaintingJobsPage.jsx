@@ -82,11 +82,28 @@ const SBlock = ({ title, children, accent }) => (
     <div className="px-4 pb-2 divide-y divide-gray-100">{children}</div>
   </div>
 );
-export const JobSettlement = ({ settlement: st, jobStatus }) => {
+const LEDGER_LABEL = { payment: 'Customer paid (online)', earnings_credit: 'Vendor earning', cash_collection: 'Admin due from vendor (cash)' };
+
+export const JobSettlement = ({ settlement: st, jobStatus, ledger = [] }) => {
   if (!st) return null;
   const owes = st.vendorOwesPlatform;
   return (
     <div className="space-y-3">
+      {st.settled ? (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <p className="font-bold">Vendor payout settled{st.settled.at ? ` · ${new Date(st.settled.at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}</p>
+          <p className="mt-1">
+            Vendor earning <b>{inr(st.vendor.netPayout)}</b> ({st.vendor.percent}% of {inr(st.total)}, less vendor tax).{' '}
+            {st.settled.creditedToWallet > 0 && <>Added to the vendor wallet: <b>{inr(st.settled.creditedToWallet)}</b>. </>}
+            {st.settled.cashKept > 0 && <>Kept in cash by the vendor: <b>{inr(st.settled.cashKept)}</b>. </>}
+            {st.settled.adminDue > 0 && <>Due from the vendor to admin: <b>{inr(st.settled.adminDue)}</b> (added to the vendor's dues).</>}
+          </p>
+          <p className="mt-1 text-[11px] opacity-70">These figures are locked: changing the vendor % in Painting Settings later does not change this job.</p>
+        </div>
+      ) : jobStatus === 'COMPLETED' ? (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">The work is complete. The vendor is paid as soon as the customer has paid everything (advance and balance).</div>
+      ) : null}
+
       <SBlock title="Customer payment">
         <SRow label="Job total" hint={`incl. GST ${st.billGst.percentage}% = ${inr(st.billGst.amount)}`} value={inr(st.total)} strong />
         <SRow label="Advance" value={inr(st.customerPaid.advance)} />
@@ -121,6 +138,23 @@ export const JobSettlement = ({ settlement: st, jobStatus }) => {
           {!st.complete && jobStatus !== 'COMPLETED' && <span className="block text-[11px] opacity-70 mt-1">Preview — the balance is still to come, so these figures change until the work is complete and fully paid.</span>}
         </div>
       )}
+
+      {ledger.length > 0 && (
+        <SBlock title="Money record">
+          <ul className="divide-y divide-gray-100">
+            {ledger.map((t) => (
+              <li key={t._id} className="flex items-start justify-between gap-3 py-2 text-sm">
+                <span className="min-w-0">
+                  <span className="block font-semibold text-gray-800">{LEDGER_LABEL[t.type] || t.type}</span>
+                  <span className="block text-[11px] text-gray-500">{t.description}</span>
+                  <span className="block text-[10px] text-gray-400">{new Date(t.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>
+                </span>
+                <span className="shrink-0 font-bold text-gray-900">{inr(t.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </SBlock>
+      )}
     </div>
   );
 };
@@ -134,6 +168,8 @@ const ASSIGNABLE = ['AWAITING_APPROVAL', 'ADVANCE_PENDING', 'READY_TO_ASSIGN', '
  */
 export const AssignWorkCard = ({ job, onDone }) => {
   const [busy, setBusy] = useState('');
+  // red toasts are hidden in this app, so a refused assign has to be shown here, in the card
+  const [err, setErr] = useState('');
   const [vendors, setVendors] = useState([]);
   const [plan, setPlan] = useState(() => ({
     mode: 'assign', vendorId: '', paintersPlanned: job.paintersPlanned || 2, planMode: 'daily',
@@ -160,18 +196,23 @@ export const AssignWorkCard = ({ job, onDone }) => {
   const run = async (key, fn) => {
     try {
       setBusy(key);
+      setErr('');
       const res = await fn();
       if (res.success) { toast.success(res.message || 'Saved'); await onDone?.(); }
+      else setErr(res.message || 'Could not do that.');
     } catch (e) {
-      toast.error(e?.response?.data?.message || 'Something went wrong');
+      setErr(e?.response?.data?.message || 'Something went wrong. Please try again.');
     } finally {
       setBusy('');
     }
   };
 
   const dispatch = () => {
-    if (plan.mode === 'assign' && !plan.vendorId) return toast.error('Pick the vendor');
-    if (!days.length) return toast.error('Set the visit days');
+    setErr('');
+    if (!quoteApproved) return setErr('Approve the quotation first (use the "Approve quotation" button above). Then the work can be assigned.');
+    if (plan.mode === 'assign' && !plan.vendorId) return setErr('Pick the vendor to assign.');
+    if (!days.length) return setErr('Set the visit days (a start date and number of visits).');
+    if (!(Number(plan.paintersPlanned) > 0)) return setErr('Enter how many painters will work.');
     if (advanceUnpaid && !window.confirm(`The advance${job.advance?.amount ? ` of ₹${job.advance.amount}` : ''} is not paid yet. Assign the work anyway? The customer can still pay it later.`)) return;
     run('dispatch', () => svc.dispatchPaintingJob(job._id, {
       mode: plan.mode,
@@ -188,9 +229,13 @@ export const AssignWorkCard = ({ job, onDone }) => {
               {!quoteApproved && (
                 <p className="mb-3 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5 flex items-start gap-2">
                   <FiAlertCircle className="mt-0.5 shrink-0" />
-                  <span>Approve the quotation first (status: {q.status || '—'}) — then the work can be assigned.{' '}
+                  <span className="flex-1">The quotation is not approved yet (status: {String(q.status || '—').replace(/_/g, ' ').toLowerCase()}). The work can be assigned only after you approve it.{' '}
                     <a href={`/admin/user-categories/templates/PAINTING/manage?tab=quotations&quotation=${q._id || job.quotationId}`} className="font-bold underline">Open quotation</a>
                   </span>
+                  <button type="button" disabled={!!busy} onClick={() => run('approve', () => svc.approveQuotation(q._id || job.quotationId, {}))}
+                    className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60">
+                    {busy === 'approve' ? 'Approving…' : 'Approve quotation'}
+                  </button>
                 </p>
               )}
               {advanceUnpaid && quoteApproved && (
@@ -288,6 +333,12 @@ export const AssignWorkCard = ({ job, onDone }) => {
                 ))}
                 {!days.length && <span className="text-xs text-gray-400">No days yet.</span>}
               </div>
+
+              {err && (
+                <p className="mt-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm font-semibold text-red-700">
+                  <FiAlertCircle className="mt-0.5 shrink-0" /> <span>{err}</span>
+                </p>
+              )}
 
               <div className="flex justify-end mt-4">
                 <button type="button" disabled={busy === 'dispatch'} onClick={dispatch} className={`${BTN} bg-blue-600 text-white hover:bg-blue-700`}>
@@ -539,7 +590,7 @@ export const JobDrawer = ({ id, onClose, onChanged = () => {} }) => {
           )}
 
           {job.settlement && (job.vendorId || job.advance?.status === 'paid' || job.balance?.status === 'paid') && (
-            <Card title="Payment & settlement" icon={FiLock}><JobSettlement settlement={job.settlement} jobStatus={job.status} /></Card>
+            <Card title="Payment & settlement" icon={FiLock}><JobSettlement settlement={job.settlement} jobStatus={job.status} ledger={job.ledger} /></Card>
           )}
 
           {/* timeline */}

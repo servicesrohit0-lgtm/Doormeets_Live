@@ -161,7 +161,7 @@ const PaintingJobPanel = ({ bookingId }) => {
       {full?.settlement && (full.vendorId || full.advance?.status === 'paid' || full.balance?.status === 'paid') && (
         <div>
           <p className="text-xs font-bold text-gray-700 mb-2">Payment & settlement</p>
-          <JobSettlement settlement={full.settlement} jobStatus={full.status} />
+          <JobSettlement settlement={full.settlement} jobStatus={full.status} ledger={full.ledger} />
         </div>
       )}
 

@@ -11,7 +11,8 @@ const {
   getWorkerQueryFilter,
   getBookingQueryFilter,
   getCityOnlyFilter,
-  getAggregateMatchFilter
+  getAggregateMatchFilter,
+  getZoneMatchFilter
 } = require('../../utils/adminFilterHelper');
 
 /**
@@ -213,6 +214,93 @@ const getDashboardStats = async (req, res) => {
       success: false,
       message: 'Failed to fetch dashboard stats. Please try again.'
     });
+  }
+};
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const money2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const istMonthKey = (d) => {
+  const t = new Date(d.getTime() + 5.5 * 3600 * 1000);
+  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`;
+};
+
+/**
+ * GET /api/admin/dashboard/painting-revenue?months=12
+ *
+ * Painting revenue (the painting WORK: jobs after the customer accepted a quotation) and, month by month, the total
+ * of painting + every other booking:
+ *   painting revenue = value of the COMPLETED painting jobs, in the month they were completed
+ *   other bookings   = completed and paid bookings (the survey fee included), in the month they were completed
+ *   month total      = painting + other bookings
+ * plus the money side of painting: collected (online / cash), still to collect, the platform profit and the vendor payouts.
+ */
+const getPaintingRevenue = async (req, res) => {
+  try {
+    const PaintingJob = require('../../models/PaintingJob');
+    const months = Math.min(24, Math.max(1, parseInt(req.query.months, 10) || 12));
+    const now = new Date();
+    const keys = [];
+    for (let i = months - 1; i >= 0; i -= 1) {
+      const t = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      keys.push(`${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`);
+    }
+    const from = new Date(`${keys[0]}-01T00:00:00+05:30`);
+
+    const jobScope = await getZoneMatchFilter(req.user, 'zoneId');
+    const bookingScope = await getAggregateMatchFilter(req.user, 'booking');
+    const tz = 'Asia/Kolkata';
+
+    const [paintMonthly, otherMonthly, all] = await Promise.all([
+      PaintingJob.aggregate([
+        { $match: { ...jobScope, status: 'COMPLETED' } },
+        { $addFields: { doneAt: { $ifNull: ['$completion.completedAt', '$updatedAt'] } } },
+        { $match: { doneAt: { $gte: from } } },
+        { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$doneAt', timezone: tz } }, revenue: { $sum: '$totalAmount' }, jobs: { $sum: 1 } } }
+      ]),
+      Booking.aggregate([
+        { $match: { ...bookingScope, status: BOOKING_STATUS.COMPLETED, paymentStatus: { $in: PAID_PAYMENT_STATUSES }, completedAt: { $gte: from } } },
+        { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$completedAt', timezone: tz } }, revenue: { $sum: '$finalAmount' }, bookings: { $sum: 1 } } }
+      ]),
+      PaintingJob.find({ ...jobScope, status: { $ne: 'CANCELLED' } })
+        .select('status totalAmount advance balance payout completion updatedAt').lean()
+    ]);
+
+    const paintBy = new Map(paintMonthly.map((r) => [r._id, r]));
+    const otherBy = new Map(otherMonthly.map((r) => [r._id, r]));
+    const monthly = keys.map((k) => {
+      const [y, m] = k.split('-').map(Number);
+      const painting = money2(paintBy.get(k)?.revenue);
+      const other = money2(otherBy.get(k)?.revenue);
+      return { month: k, label: `${MONTHS[m - 1]} ${y}`, painting, otherBookings: other, total: money2(painting + other), paintingJobs: paintBy.get(k)?.jobs || 0, otherCount: otherBy.get(k)?.bookings || 0 };
+    });
+
+    // money side, all time (every non-cancelled job)
+    const paid = (p) => (p?.status === 'paid' ? Number(p.amount) || 0 : 0);
+    const sum = { jobs: all.length, completedJobs: 0, completedValue: 0, inProgressValue: 0, collectedOnline: 0, collectedCash: 0, toCollect: 0, platformProfit: 0, vendorPayouts: 0, paidToWallet: 0, cashKept: 0, adminDue: 0, unsettledJobs: 0 };
+    all.forEach((j) => {
+      const total = Number(j.totalAmount) || 0;
+      if (j.status === 'COMPLETED') { sum.completedJobs += 1; sum.completedValue += total; } else sum.inProgressValue += total;
+      [j.advance, j.balance].forEach((p) => { const a = paid(p); if (a > 0) { if (p.method === 'online') sum.collectedOnline += a; else sum.collectedCash += a; } });
+      sum.toCollect += Math.max(0, total - paid(j.advance) - paid(j.balance));
+      if (j.payout?.settled) {
+        sum.platformProfit += Number(j.payout.platformNet) || 0;
+        sum.vendorPayouts += Number(j.payout.vendorNet) || 0;
+        sum.paidToWallet += Number(j.payout.creditedToWallet) || 0;
+        sum.cashKept += Number(j.payout.cashKept) || 0;
+        sum.adminDue += Number(j.payout.adminDue) || 0;
+      } else if (j.status === 'COMPLETED') sum.unsettledJobs += 1;
+    });
+    Object.keys(sum).forEach((k) => { if (!['jobs', 'completedJobs', 'unsettledJobs'].includes(k)) sum[k] = money2(sum[k]); });
+    sum.collected = money2(sum.collectedOnline + sum.collectedCash);
+
+    const thisKey = istMonthKey(now);
+    const thisMonth = monthly.find((m) => m.month === thisKey) || { painting: 0, otherBookings: 0, total: 0, paintingJobs: 0 };
+    const yearTotals = monthly.reduce((t, m) => ({ painting: t.painting + m.painting, otherBookings: t.otherBookings + m.otherBookings, total: t.total + m.total }), { painting: 0, otherBookings: 0, total: 0 });
+
+    res.status(200).json({ success: true, data: { months, monthly, thisMonth, periodTotals: { painting: money2(yearTotals.painting), otherBookings: money2(yearTotals.otherBookings), total: money2(yearTotals.total) }, painting: sum } });
+  } catch (error) {
+    console.error('Get painting revenue error:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch painting revenue. Please try again.' });
   }
 };
 
@@ -419,6 +507,7 @@ const getUserGrowthMetrics = async (req, res) => {
 module.exports = {
   getDashboardStats,
   getRevenueAnalytics,
+  getPaintingRevenue,
   getBookingTrends,
   getUserGrowthMetrics
 };

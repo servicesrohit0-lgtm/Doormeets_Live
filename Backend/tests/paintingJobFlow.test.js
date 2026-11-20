@@ -165,6 +165,10 @@ test('painting work: quote with door paint -> accept with date -> advance -> bro
   assert.strictEqual(adminView.body.data.progress.percent, 40);
   assert.strictEqual(adminView.body.data.workAreas[0].room, 'Bedroom');
 
+  // the job cannot be completed while visit days are still to be done
+  const tooEarly = await call(jobs.vendorRequestCompletion, { params: { id: job._id }, user: { id: painterA._id } });
+  assert.strictEqual(tooEarly.statusCode, 409, 'every visit must be done first');
+  await PaintingJob.updateOne({ _id: job._id }, { $set: { 'visits.$[].status': 'done' } });
   ok(await call(jobs.vendorRequestCompletion, { params: { id: job._id }, user: { id: painterA._id } }));
   const mine = await call(jobs.userList, { user: { id: customer._id } });
   const code = mine.body.data[0].completion.otp;

@@ -1,0 +1,132 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+
+const { settleJobPayout, settlementOf } = require('../services/paintingJobService');
+const jobs = require('../controllers/paintingJobController');
+const PaintingJob = require('../models/PaintingJob');
+const PaintingRateCard = require('../models/PaintingRateCard');
+const Transaction = require('../models/Transaction');
+const Vendor = require('../models/Vendor');
+const User = require('../models/User');
+
+/**
+ * The vendor is paid for a painting job once the work is complete and the customer has paid everything:
+ * the earning (the vendor % from Painting Settings, minus the vendor taxes) goes to the wallet, stays in hand as cash,
+ * or is owed back to admin, depending on who holds the customer's money.
+ */
+let mongod;
+const res = () => { const o = {}; o.status = (c) => { o.statusCode = c; return o; }; o.json = (b) => { o.body = b; o.statusCode = o.statusCode || 200; return o; }; return o; };
+const ph = () => `9${Math.floor(100000000 + Math.random() * 899999999)}`;
+const r2 = (n) => Math.round(n * 100) / 100;
+test.before(async () => { mongod = await MongoMemoryServer.create(); await mongoose.connect(mongod.getUri(), { dbName: 'painting-payout-test' }); });
+test.after(async () => { await mongoose.disconnect(); if (mongod) await mongod.stop(); });
+
+const setup = async (pct = 80) => {
+  const card = await PaintingRateCard.getCard();
+  card.vendorProfitPercent = pct; card.gstPercentage = 18; await card.save();
+  const vendor = await Vendor.create({ name: `V${Math.random()}`, phone: ph(), approvalStatus: 'approved', isActive: true, wallet: { credits: 0, dues: 0, earnings: 0, totalCashCollected: 0 } });
+  const user = await User.create({ name: 'Cust', phone: ph(), isActive: true });
+  return { vendor, user };
+};
+const mkJob = (vendor, user, { total, advance, balance, status = 'COMPLETED' }) => PaintingJob.create({
+  consultationId: new mongoose.Types.ObjectId(), quotationId: new mongoose.Types.ObjectId(), userId: user._id, vendorId: vendor._id, status, totalAmount: total,
+  advance: { amount: advance.amount, status: advance.status || 'paid', method: advance.method || '' },
+  balance: { amount: balance.amount, status: balance.status || 'paid', method: balance.method || '' }
+});
+
+test('all cash: the vendor keeps their earning in hand and owes admin the rest (wallet dues)', async () => {
+  const { vendor, user } = await setup(80);
+  const job = await mkJob(vendor, user, { total: 1000, advance: { amount: 400, method: 'cash' }, balance: { amount: 600, method: 'cash' } });
+  const out = await settleJobPayout(job);
+  assert.ok(out, 'settled');
+  const j = await PaintingJob.findById(job._id);
+  assert.strictEqual(j.payout.settled, true);
+  assert.strictEqual(j.payout.vendorShare, 800, '80% of 1000 (the Painting Settings %)');
+  assert.ok(j.payout.vendorNet > 0 && j.payout.vendorNet <= 800, 'net of the vendor taxes');
+  assert.strictEqual(j.payout.heldByVendor, 1000);
+  assert.strictEqual(j.payout.creditedToWallet, 0);
+  assert.strictEqual(j.payout.adminDue, r2(1000 - j.payout.vendorNet), 'the vendor holds more than their earning');
+  const v = await Vendor.findById(vendor._id);
+  assert.strictEqual(v.wallet.dues, j.payout.adminDue);
+  assert.strictEqual(v.wallet.credits, 0, 'cash earnings are not added to the withdrawable wallet');
+  assert.strictEqual(v.wallet.totalCashCollected, 1000);
+  const tx = await Transaction.find({ vendorId: vendor._id });
+  assert.ok(tx.some((t) => t.type === 'cash_collection' && t.amount === j.payout.adminDue && /painting job/i.test(t.description)));
+  assert.ok(tx.some((t) => t.type === 'earnings_credit' && /not added to wallet/i.test(t.description)));
+});
+
+test('advance online + balance cash: the platform owes the vendor the difference, credited to the wallet', async () => {
+  const { vendor, user } = await setup(80);
+  const job = await mkJob(vendor, user, { total: 1000, advance: { amount: 400, method: 'online' }, balance: { amount: 600, method: 'cash' } });
+  await settleJobPayout(job);
+  const j = await PaintingJob.findById(job._id);
+  const N = j.payout.vendorNet;
+  assert.strictEqual(j.payout.heldByPlatform, 400);
+  assert.strictEqual(j.payout.heldByVendor, 600);
+  assert.strictEqual(j.payout.cashKept, 600, 'the 600 cash is already in hand');
+  assert.strictEqual(j.payout.creditedToWallet, r2(N - 600), 'the rest of the earning comes to the wallet');
+  assert.strictEqual(j.payout.adminDue, 0);
+  const v = await Vendor.findById(vendor._id);
+  assert.strictEqual(v.wallet.earnings, j.payout.creditedToWallet);
+  assert.ok(v.wallet.credits > 0);
+  assert.strictEqual(v.wallet.dues, 0);
+  const tx = await Transaction.find({ vendorId: vendor._id, type: 'earnings_credit' });
+  assert.ok(tx.some((t) => t.amount === j.payout.creditedToWallet && t.metadata?.addedToWallet === true && t.metadata?.paintingJobId === String(job._id)));
+});
+
+test('everything online: the whole earning goes to the wallet', async () => {
+  const { vendor, user } = await setup(70);
+  const job = await mkJob(vendor, user, { total: 2000, advance: { amount: 500, method: 'online' }, balance: { amount: 1500, method: 'online' } });
+  await settleJobPayout(job);
+  const j = await PaintingJob.findById(job._id);
+  assert.strictEqual(j.payout.vendorShare, 1400, 'the vendor % set by admin (70%) is what is used');
+  assert.strictEqual(j.payout.creditedToWallet, j.payout.vendorNet);
+  assert.strictEqual(j.payout.cashKept, 0);
+  assert.strictEqual((await Vendor.findById(vendor._id)).wallet.earnings, j.payout.vendorNet);
+});
+
+test('paid once only; not before the customer has paid; a later % change does not alter a settled job', async () => {
+  const { vendor, user } = await setup(80);
+  const job = await mkJob(vendor, user, { total: 1000, advance: { amount: 400, method: 'online' }, balance: { amount: 600, status: 'pending' } });
+  assert.strictEqual(await settleJobPayout(job), null, 'the balance is still to come');
+  await PaintingJob.updateOne({ _id: job._id }, { $set: { 'balance.status': 'paid', 'balance.method': 'online' } });
+  assert.ok(await settleJobPayout(job));
+  assert.strictEqual(await settleJobPayout(job), null, 'a second call changes nothing');
+  const v1 = await Vendor.findById(vendor._id);
+
+  const card = await PaintingRateCard.getCard(); card.vendorProfitPercent = 10; await card.save();
+  const j = await PaintingJob.findById(job._id);
+  const st = await settlementOf(j, { quotation: null, vendor: v1 });
+  assert.strictEqual(st.vendor.share, 800, 'the settled job keeps the figures it was paid with');
+  assert.ok(st.settled && st.settled.creditedToWallet > 0);
+  assert.strictEqual((await Vendor.findById(vendor._id)).wallet.earnings, v1.wallet.earnings);
+});
+
+test('the flow: collecting the balance in cash is what triggers the payout', async () => {
+  const { vendor, user } = await setup(80);
+  const job = await mkJob(vendor, user, { total: 1000, advance: { amount: 400, method: 'online' }, balance: { amount: 600, status: 'pending' } });
+  const out = res();
+  await jobs.vendorCollectCash({ params: { id: String(job._id) }, user: { id: vendor._id }, body: {} }, out);
+  assert.strictEqual(out.statusCode, 200, JSON.stringify(out.body));
+  assert.strictEqual((await PaintingJob.findById(job._id)).payout.settled, true);
+  const vendorView = res();
+  await jobs.vendorGet({ params: { id: String(job._id) }, user: { id: vendor._id } }, vendorView);
+  assert.strictEqual(vendorView.body.data.payout.platformNet, undefined, 'the vendor never sees the platform share');
+  assert.ok(vendorView.body.data.payout.vendorNet > 0);
+});
+
+test('the vendor is paid only after ALL the visit days are done', async () => {
+  const { vendor, user } = await setup(80);
+  const job = await mkJob(vendor, user, { total: 1000, advance: { amount: 400, method: 'online' }, balance: { amount: 600, method: 'online' } });
+  await PaintingJob.updateOne({ _id: job._id }, { $set: { visits: [
+    { date: new Date(), dayKey: '2099-01-10', status: 'done' },
+    { date: new Date(), dayKey: '2099-01-12', status: 'scheduled' }
+  ] } });
+  assert.strictEqual(await settleJobPayout(job), null, 'a visit day is still to be done');
+  assert.strictEqual((await Vendor.findById(vendor._id)).wallet.earnings, 0);
+  await PaintingJob.updateOne({ _id: job._id }, { $set: { 'visits.$[].status': 'done' } });
+  assert.ok(await settleJobPayout(job), 'all visits done and everything paid');
+  assert.ok((await Vendor.findById(vendor._id)).wallet.earnings > 0);
+});

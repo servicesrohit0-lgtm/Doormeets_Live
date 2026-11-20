@@ -35,3 +35,12 @@ export const getUserGrowthMetrics = async (days = 30) => {
     throw error;
   }
 };
+
+export const getPaintingRevenue = async (params) => {
+  try {
+    const response = await api.get('/admin/dashboard/painting-revenue', { params });
+    return response.data;
+  } catch (error) {
+    throw error;
+  }
+};

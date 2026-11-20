@@ -126,6 +126,28 @@ const paintingJobSchema = new mongoose.Schema({
     completedAt: { type: Date, default: null }
   },
 
+  // The vendor's payout, worked out ONCE when the work is complete and fully paid (see settleJobPayout in
+  // paintingJobService). A snapshot: changing the vendor % in Painting Settings later never alters a settled job.
+  payout: {
+    settled: { type: Boolean, default: false },
+    settledAt: { type: Date, default: null },
+    vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', default: null },
+    total: { type: Number, default: 0 },            // job total (GST inclusive)
+    vendorPercent: { type: Number, default: 0 },    // the % set in Painting Settings at that moment
+    vendorShare: { type: Number, default: 0 },      // total x vendorPercent
+    vendorSgst: { type: Number, default: 0 },
+    vendorCgst: { type: Number, default: 0 },
+    vendorNet: { type: Number, default: 0 },        // what the vendor earns (share - vendor taxes)
+    platformShare: { type: Number, default: 0 },
+    platformGst: { type: Number, default: 0 },
+    platformNet: { type: Number, default: 0 },
+    heldByVendor: { type: Number, default: 0 },     // customer money the vendor collected in cash
+    heldByPlatform: { type: Number, default: 0 },   // customer money that was paid online (the platform has it)
+    creditedToWallet: { type: Number, default: 0 }, // paid to the vendor's wallet (platform held more than the platform share)
+    cashKept: { type: Number, default: 0 },         // earning the vendor already holds in cash
+    adminDue: { type: Number, default: 0 }          // cash the vendor holds beyond their earning: owed to admin (wallet dues)
+  },
+
   timeline: [timelineSchema]
 }, { timestamps: true });
 

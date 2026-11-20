@@ -123,6 +123,22 @@ const getAllBookings = async (req, res) => {
       Booking.countDocuments(query)
     ]);
 
+    // Completed painting surveys whose painting work is still open are not finished: flag them for the list.
+    try {
+      const surveys = bookings.filter((b) => b.isConsultation && b.status === 'completed');
+      if (surveys.length) {
+        const PaintingConsultation = require('../../models/PaintingConsultation');
+        const PaintingJob = require('../../models/PaintingJob');
+        const cons = await PaintingConsultation.find({ bookingId: { $in: surveys.map((b) => b._id) }, status: 'QUOTE_ACCEPTED' }).select('_id bookingId').lean();
+        const jobs = cons.length ? await PaintingJob.find({ consultationId: { $in: cons.map((c) => c._id) } }).select('consultationId status').lean() : [];
+        const jobOf = new Map(jobs.map((j) => [String(j.consultationId), j.status]));
+        const pending = new Set(cons.filter((c) => !['COMPLETED', 'CANCELLED'].includes(jobOf.get(String(c._id)))).map((c) => String(c.bookingId)));
+        bookings.forEach((b) => { if (pending.has(String(b._id))) b.paintingWorkPending = true; });
+      }
+    } catch (pwErr) {
+      console.warn('Could not flag painting work in the booking list:', pwErr.message);
+    }
+
     res.status(200).json({
       success: true,
       data: bookings,
@@ -276,6 +292,14 @@ const getBookingById = async (req, res) => {
       }
     }
 
+    // Painting survey booking whose painting work is still open: it is not finished (and can be cancelled)
+    try {
+      const pw = await paintingWorkState(bObj);
+      if (pw.pending) { bObj.paintingWorkPending = true; bObj.paintingJobStatus = pw.job?.status || 'NOT_STARTED'; }
+    } catch (pwErr) {
+      console.warn('Could not read the painting work state:', pwErr.message);
+    }
+
     // Painting site survey: show the vendor's quotation on the booking
     bObj.isPaintingBooking = /paint/i.test(String(bObj.serviceCategory || ''));
     if (bObj.isConsultation) {
@@ -323,6 +347,23 @@ const getBookingById = async (req, res) => {
 /**
  * Cancel booking (admin)
  */
+/**
+ * A painting site-survey booking turns `completed` as soon as the survey is done, but the painting itself (the work the
+ * customer accepted the quote for) is not. While that work is still open the booking is NOT finished: the admin must
+ * still see it as in progress and be able to cancel it.
+ * Returns { pending, consultation, job } ; pending = the quote was accepted and the job is not completed / cancelled.
+ */
+const paintingWorkState = async (booking) => {
+  if (!booking || !booking.isConsultation) return { pending: false };
+  const PaintingConsultation = require('../../models/PaintingConsultation');
+  const PaintingJob = require('../../models/PaintingJob');
+  const consultation = await PaintingConsultation.findOne({ bookingId: booking._id }).select('_id status quotationId');
+  if (!consultation || consultation.status !== 'QUOTE_ACCEPTED') return { pending: false, consultation };
+  const job = await PaintingJob.findOne({ consultationId: consultation._id });
+  const pending = !job || !['COMPLETED', 'CANCELLED'].includes(job.status);
+  return { pending, consultation, job };
+};
+
 const cancelBooking = async (req, res) => {
   try {
     const errors = validationResult(req);
@@ -353,11 +394,32 @@ const cancelBooking = async (req, res) => {
       });
     }
 
-    if (booking.status === BOOKING_STATUS.COMPLETED) {
+    // A completed painting SURVEY whose painting work is still open can be cancelled: the survey itself was
+    // delivered (its payment / the partner's fee are left as they are), the painting work is what is cancelled.
+    const paintWork = booking.status === BOOKING_STATUS.COMPLETED ? await paintingWorkState(booking) : { pending: false };
+    const cancelPaintingWorkOnly = booking.status === BOOKING_STATUS.COMPLETED && paintWork.pending;
+
+    if (booking.status === BOOKING_STATUS.COMPLETED && !cancelPaintingWorkOnly) {
       return res.status(400).json({
         success: false,
         message: 'Cannot cancel completed booking'
       });
+    }
+
+    if (cancelPaintingWorkOnly) {
+      try {
+        if (paintWork.job) {
+          paintWork.job.status = 'CANCELLED';
+          await paintWork.job.save();
+        }
+        if (paintWork.consultation?.quotationId) {
+          await require('../../models/PaintingQuotation').updateOne({ _id: paintWork.consultation.quotationId }, { $set: { status: 'CUSTOMER_REJECTED' } });
+        }
+        await require('../../models/PaintingConsultation').updateOne({ _id: paintWork.consultation._id }, { $set: { status: 'QUOTE_DECLINED' } });
+      } catch (pwErr) {
+        console.error('[AdminCancel] Could not cancel the painting work:', pwErr);
+        return res.status(500).json({ success: false, message: 'Could not cancel the painting work. Please try again.' });
+      }
     }
 
     // Update booking
@@ -412,8 +474,8 @@ const cancelBooking = async (req, res) => {
         console.error('[AdminCancel] Error refunding wallet amount:', walletErr);
       }
     }
-    // Refund upfront payment to user's wallet if payment was successful
-    try {
+    // Refund upfront payment to user's wallet if payment was successful (not for a survey that was already delivered)
+    if (!cancelPaintingWorkOnly) try {
       const { refundBookingToWallet } = require('../../utils/bookingRefund');
       const refundAmt = await refundBookingToWallet(booking, {
         reason: `Refund of ₹${booking.finalAmount} for booking #${booking.bookingNumber} (${booking.serviceName || 'Service'}) (admin cancellation)`
@@ -425,8 +487,8 @@ const cancelBooking = async (req, res) => {
       console.error('[AdminCancel] Error refunding upfront payment to wallet:', refundErr);
     }
 
-    // Refund vendor acceptance fee (lead fee) on cancellation
-    try {
+    // Refund vendor acceptance fee (lead fee) on cancellation (the partner did the survey: not refunded then)
+    if (!cancelPaintingWorkOnly) try {
       const { refundVendorLeadFee } = require('./vendorBookingController');
       await refundVendorLeadFee(booking._id);
     } catch (refundErr) {

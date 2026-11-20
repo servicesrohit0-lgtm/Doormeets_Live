@@ -1367,7 +1367,7 @@ const BookingDetails = () => {
               refunds/notifications already ran on that first click. Keeping the Cancel button
               visible for it made admins click Cancel a second time for nothing, which only then
               actually flipped status to 'cancelled'. */}
-          {canCancel && !['cancelled', 'completed', 'no_vendors'].includes(booking.status) && (
+          {canCancel && (!['cancelled', 'completed', 'no_vendors'].includes(booking.status) || (booking.status === 'completed' && booking.paintingWorkPending)) && (
             <button
               onClick={() => setShowCancelModal(true)}
               className="px-4 py-2 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5"
@@ -1443,8 +1443,10 @@ const BookingDetails = () => {
               )}
               <div>
                 <p className="text-[10px] uppercase font-bold text-gray-400">Status</p>
-                <span className={`inline-block mt-1 text-xs font-bold px-2.5 py-1 rounded-full border ${statusBadgeClass(booking.status)}`}>
-                  {booking.status === 'no_vendors' ? 'CANCELLED (NO VENDOR)' : booking.status?.replace('_', ' ').toUpperCase()}
+                <span className={`inline-block mt-1 text-xs font-bold px-2.5 py-1 rounded-full border ${booking.paintingWorkPending && booking.status === 'completed' ? 'bg-amber-100 text-amber-800 border-amber-200' : statusBadgeClass(booking.status)}`}>
+                  {booking.paintingWorkPending && booking.status === 'completed'
+                    ? 'PAINTING WORK IN PROGRESS'
+                    : booking.status === 'no_vendors' ? 'CANCELLED (NO VENDOR)' : booking.status?.replace('_', ' ').toUpperCase()}
                 </span>
               </div>
               <div>

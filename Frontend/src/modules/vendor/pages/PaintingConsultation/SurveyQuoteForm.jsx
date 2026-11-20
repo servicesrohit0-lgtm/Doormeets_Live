@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-hot-toast';
+import { createPortal } from 'react-dom';
 import MaterialList from '../../../../components/painting/MaterialList';
 import {
   FiArrowLeft, FiArrowRight, FiCheck, FiPlus, FiTrash2, FiMapPin, FiPhone, FiHome, FiChevronDown, FiChevronUp,
-  FiSend, FiX, FiLayers, FiDroplet, FiFileText, FiImage
+  FiSend, FiX, FiLayers, FiDroplet, FiFileText, FiImage, FiSearch
 } from 'react-icons/fi';
 import { createRoomFromTemplate, createEmptyRoom, createEmptyWall, area } from './RoomScopingFlow/constants';
 import {
@@ -84,12 +85,23 @@ const hathRateFor = (n, p = {}) => {
 const puttyRateFor = hathRateFor;
 
 const Stepper = ({ value, onChange, min = 0, max = 10, disabled, unit = 'hath' }) => (
-  <div className="inline-flex items-center rounded-lg border border-gray-200 bg-white overflow-hidden">
+  <div className="inline-flex items-center rounded-full border border-gray-200 bg-white shadow-sm overflow-hidden shrink-0">
     <button type="button" disabled={disabled || value <= min} onClick={() => onChange(Math.max(min, value - 1))}
-      className="w-8 h-8 text-base font-bold text-gray-600 hover:bg-gray-50 disabled:opacity-30">−</button>
-    <span className="min-w-[88px] px-2 text-center text-[11px] font-bold text-gray-800">{value === 0 ? 'None' : `${value} ${unit}`}</span>
+      className="w-9 h-9 flex items-center justify-center text-lg font-bold text-gray-600 active:bg-gray-100 disabled:opacity-30" aria-label="Less">−</button>
+    <span className={`min-w-[64px] px-1 text-center text-xs font-bold ${value ? 'text-gray-900' : 'text-gray-400'}`}>{value === 0 ? 'None' : `${value} ${unit}`}</span>
     <button type="button" disabled={disabled || value >= max} onClick={() => onChange(Math.min(max, value + 1))}
-      className="w-8 h-8 text-base font-bold text-gray-600 hover:bg-gray-50 disabled:opacity-30">+</button>
+      className="w-9 h-9 flex items-center justify-center text-lg font-bold active:bg-red-50 disabled:opacity-30" style={{ color: RED }} aria-label="More">+</button>
+  </div>
+);
+
+/** One line of the finish list: the name (with its rate underneath) on the left, the stepper on the right. */
+const FinishLine = ({ label, note, children }) => (
+  <div className="flex items-center justify-between gap-3 py-2.5">
+    <div className="min-w-0">
+      <p className="text-[13px] font-bold text-gray-900 truncate">{label}</p>
+      {note ? <p className="text-[11px] text-gray-500 truncate">{note}</p> : null}
+    </div>
+    {children}
   </div>
 );
 
@@ -135,9 +147,9 @@ const WallPhotos = ({ wall, onChange, readOnly }) => {
   };
   if (readOnly && !photos.length) return null;
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-2">
+    <div className="mt-2.5 flex flex-wrap items-center gap-2">
       {photos.map((u, i) => (
-        <div key={u} className="relative w-14 h-14 rounded-lg overflow-hidden border border-gray-200 bg-white">
+        <div key={u} className="relative w-11 h-11 rounded-lg overflow-hidden border border-gray-200 bg-white">
           <a href={u} target="_blank" rel="noreferrer"><img src={u} alt={`${wall.name} ${i + 1}`} className="w-full h-full object-cover" /></a>
           {!readOnly && (
             <button type="button" onClick={() => onChange({ ...wall, photos: photos.filter((x) => x !== u) })}
@@ -146,8 +158,8 @@ const WallPhotos = ({ wall, onChange, readOnly }) => {
         </div>
       ))}
       {!readOnly && photos.length < 5 && (
-        <label className={`flex items-center gap-1.5 px-3 h-14 rounded-lg border border-dashed border-gray-300 bg-white text-[11px] font-bold text-gray-500 cursor-pointer hover:border-gray-400 ${busy ? 'opacity-60 pointer-events-none' : ''}`}>
-          <FiImage className="w-4 h-4" /> {busy ? 'Uploading…' : (photos.length ? 'Add more' : 'Add wall photo')}
+        <label className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-gray-200 bg-white text-[11px] font-bold text-gray-600 cursor-pointer active:bg-gray-50 ${busy ? 'opacity-60 pointer-events-none' : ''}`}>
+          <FiImage className="w-3.5 h-3.5" /> {busy ? 'Uploading…' : (photos.length ? 'Add more' : 'Add photo')}
           <input type="file" accept="image/*" multiple className="hidden" onChange={pick} />
         </label>
       )}
@@ -164,15 +176,25 @@ const MeasureWall = ({ wall, onChange, onRemove, canRemove, readOnly }) => {
 
   return (
     <div className="rounded-xl border border-gray-100 bg-gray-50/60 p-3">
-      <div className="flex items-center gap-2">
-        <span className="text-xs font-bold text-gray-700 w-14 shrink-0 truncate">{wall.name}</span>
-        <Input value={wall.width} disabled={readOnly} onChange={(v) => onChange({ ...wall, width: v })} placeholder="Length" />
-        <span className="text-gray-300 text-xs">×</span>
-        <Input value={wall.height} disabled={readOnly} onChange={(v) => onChange({ ...wall, height: v })} placeholder="Height" />
-        <span className="text-[11px] font-bold text-gray-500 w-16 text-right shrink-0">{net ? `${net} sq ft` : '—'}</span>
-        {canRemove && !readOnly && (
-          <button type="button" onClick={onRemove} className="p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50" aria-label="Remove wall"><FiTrash2 className="w-3.5 h-3.5" /></button>
-        )}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-bold text-gray-800 truncate">{wall.name}</span>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${net ? 'bg-[#FBEEED] text-[#B33A35]' : 'bg-gray-100 text-gray-400'}`}>{net ? `${net} sq ft` : 'Not measured'}</span>
+          {canRemove && !readOnly && (
+            <button type="button" onClick={onRemove} className="p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50" aria-label="Remove wall"><FiTrash2 className="w-4 h-4" /></button>
+          )}
+        </div>
+      </div>
+      <div className="mt-2.5 flex items-end gap-2">
+        <label className="flex-1 min-w-0">
+          <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1">Length (ft)</span>
+          <Input value={wall.width} disabled={readOnly} onChange={(v) => onChange({ ...wall, width: v })} placeholder="0" />
+        </label>
+        <span className="pb-2.5 text-gray-300 text-sm">×</span>
+        <label className="flex-1 min-w-0">
+          <span className="block text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1">Height (ft)</span>
+          <Input value={wall.height} disabled={readOnly} onChange={(v) => onChange({ ...wall, height: v })} placeholder="0" />
+        </label>
       </div>
 
       <WallPhotos wall={wall} readOnly={readOnly} onChange={onChange} />
@@ -263,31 +285,50 @@ const MeasureRoom = ({ room, onChange, onRemove, readOnly }) => {
 const ColorPicker = ({ colors, value, onPick, onClose }) => {
   const [q, setQ] = useState('');
   const shown = colors.filter((c) => !q.trim() || `${c.name} ${c.code}`.toLowerCase().includes(q.trim().toLowerCase()));
-  return (
-    <div className="fixed inset-0 z-[80] bg-black/50 flex items-end sm:items-center justify-center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl max-h-[88vh] flex flex-col">
-        <div className="px-5 pt-4 pb-3 border-b border-gray-100 flex items-center justify-between gap-3">
-          <h3 className="text-base font-bold text-gray-900">Choose a colour</h3>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-full bg-gray-100 text-gray-500"><FiX /></button>
+  // sits above the app's bottom bar and does not let the page scroll behind it
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+  const sheet = (
+    <div className="fixed inset-0 z-[2000] bg-black/50 flex items-end sm:items-center justify-center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl max-h-[88vh] flex flex-col shadow-2xl">
+        <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-gray-200 sm:hidden" />
+        <div className="px-5 pt-3 pb-3 flex items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-extrabold text-gray-900">Choose a colour</h3>
+            <p className="text-[11px] text-gray-400">{colors.length ? `${colors.length} shade${colors.length === 1 ? '' : 's'} for this brand` : 'Shades of the chosen brand'}</p>
+          </div>
+          <button type="button" onClick={onClose} className="w-9 h-9 flex items-center justify-center rounded-full bg-gray-100 text-gray-500 active:bg-gray-200" aria-label="Close"><FiX /></button>
         </div>
-        <div className="px-5 py-3 border-b border-gray-50">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or code" className="w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#B33A35]" />
+        <div className="px-5 pb-3">
+          <div className="relative">
+            <FiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or code" className="w-full border border-gray-200 bg-gray-50 rounded-xl pl-10 pr-3.5 py-2.5 text-sm focus:outline-none focus:bg-white focus:border-[#B33A35]" />
+          </div>
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-4">
-          <button type="button" onClick={() => onPick(null)} className={`w-full mb-3 text-left rounded-xl border px-3 py-2.5 text-xs font-bold ${!value ? 'border-[#B33A35] bg-[#FBEEED] text-[#B33A35]' : 'border-gray-200 text-gray-500'}`}>No colour chosen</button>
+        <div className="flex-1 overflow-y-auto px-5 pb-4">
+          {value ? (
+            <button type="button" onClick={() => onPick(null)} className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-gray-200 px-3 py-1.5 text-xs font-bold text-gray-600 active:bg-gray-50"><FiX className="w-3.5 h-3.5" /> Remove the chosen colour</button>
+          ) : null}
           {shown.length === 0 ? (
-            <p className="text-xs text-gray-400 py-6 text-center">{colors.length ? 'No colour matches.' : 'Admin has not added colours for this brand yet.'}</p>
+            <p className="text-xs text-gray-400 py-10 text-center">{colors.length ? 'No colour matches your search.' : 'Admin has not added colours for this brand yet.'}</p>
           ) : (
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-3">
               {shown.map((c) => {
                 const on = String(value) === String(c._id);
+                const hasLook = c.image || c.hex;
                 return (
-                  <button key={c._id} type="button" onClick={() => onPick(c)} className={`text-left rounded-xl border overflow-hidden transition ${on ? 'border-[#B33A35] ring-2 ring-[#B33A35]/20' : 'border-gray-200 hover:border-gray-300'}`}>
-                    <div className="h-16" style={c.image ? { backgroundImage: `url(${c.image})`, backgroundSize: 'cover', backgroundPosition: 'center' } : { background: c.hex || '#e5e7eb' }} />
-                    <div className="p-2.5">
-                      <p className="text-xs font-bold text-gray-900 truncate flex items-center justify-between gap-1">{c.name}{on && <FiCheck style={{ color: RED }} />}</p>
+                  <button key={c._id} type="button" onClick={() => onPick(c)} className={`relative text-left rounded-2xl border bg-white overflow-hidden transition active:scale-[0.98] ${on ? 'border-[#B33A35] ring-2 ring-[#B33A35]/25' : 'border-gray-200'}`}>
+                    <div className="h-20 flex items-center justify-center" style={c.image ? { backgroundImage: `url(${c.image})`, backgroundSize: 'cover', backgroundPosition: 'center' } : { background: c.hex || 'linear-gradient(135deg,#f3f4f6,#e5e7eb)' }}>
+                      {!hasLook && <FiDroplet className="text-gray-300 w-6 h-6" />}
+                    </div>
+                    {on && <span className="absolute top-2 right-2 w-6 h-6 rounded-full flex items-center justify-center text-white shadow" style={{ background: RED }}><FiCheck className="w-4 h-4" /></span>}
+                    <div className="px-3 py-2.5">
+                      <p className="text-[13px] font-bold text-gray-900 truncate">{c.name}</p>
                       <p className="text-[10px] font-mono text-gray-500 truncate">{c.code}</p>
-                      <p className="text-[10px] font-semibold text-gray-600 mt-0.5">{Number(c.ratePerSqft) > 0 ? `+₹${c.ratePerSqft}/sq ft` : 'No extra charge'}</p>
+                      <p className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${Number(c.ratePerSqft) > 0 ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>{Number(c.ratePerSqft) > 0 ? `+₹${c.ratePerSqft}/sq ft` : 'No extra charge'}</p>
                     </div>
                   </button>
                 );
@@ -295,9 +336,13 @@ const ColorPicker = ({ colors, value, onPick, onClose }) => {
             </div>
           )}
         </div>
+        <div className="px-5 py-3 border-t border-gray-100" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+          <button type="button" onClick={onClose} className="w-full rounded-xl bg-gray-900 py-3 text-sm font-bold text-white active:bg-black">Done</button>
+        </div>
       </div>
     </div>
   );
+  return createPortal(sheet, document.body);
 };
 
 const FinishRow = ({ title, areaSqft, item, onChange, colors, putty, primer, extraFinishes, readOnly, canToggle }) => {
@@ -323,43 +368,32 @@ const FinishRow = ({ title, areaSqft, item, onChange, colors, putty, primer, ext
       </div>
 
       {painted && (
-        <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2.5">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1">Putty</p>
+        <div className="mt-2 divide-y divide-gray-100">
+          <FinishLine label="Putty" note={puttyCoats > 0 ? `${hathLabel(puttyCoats)} · ₹${puttyRate}/sq ft${puttyCoats > 3 ? ` (3 hath ₹${putty.triple || 0} + ${puttyCoats - 3} × 1 hath ₹${putty.single || 0})` : ''}` : 'Not needed'}>
             <Stepper disabled={readOnly} value={puttyCoats} max={10} onChange={(n) => onChange({ ...item, puttyCoats: n })} />
-            {puttyCoats > 0 && (
-              <p className="text-[10px] text-gray-400 mt-1">
-                {hathLabel(puttyCoats)} · ₹{puttyRate}/sq ft{puttyCoats > 3 ? ` (3 hath ₹${putty.triple || 0} + ${puttyCoats - 3} × 1 hath ₹${putty.single || 0})` : ''}
-              </p>
-            )}
-          </div>
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1">Primer</p>
+          </FinishLine>
+          <FinishLine label="Primer" note={primerCoats > 0 ? `${hathLabel(primerCoats)} · ₹${primerRate}/sq ft` : 'Not needed'}>
             <Stepper disabled={readOnly} value={primerCoats} max={10} onChange={(n) => onChange({ ...item, primerCoats: n })} />
-            {primerCoats > 0 && <p className="text-[10px] text-gray-400 mt-1">{hathLabel(primerCoats)} · ₹{primerRate}/sq ft</p>}
-          </div>
+          </FinishLine>
           {(extraFinishes || []).map((f) => {
             const n = Number(item.extraCoats?.[f._id]) || 0;
             return (
-              <div key={f._id}>
-                <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1">{f.name}</p>
+              <FinishLine key={f._id} label={f.name} note={n > 0 ? `${hathLabel(n)} · ₹${hathRateFor(n, f)}/sq ft` : 'Not needed'}>
                 <Stepper disabled={readOnly} value={n} max={10} onChange={(v) => onChange({ ...item, extraCoats: { ...(item.extraCoats || {}), [f._id]: v } })} />
-                {n > 0 && <p className="text-[10px] text-gray-400 mt-1">{hathLabel(n)} · ₹{hathRateFor(n, f)}/sq ft</p>}
-              </div>
+              </FinishLine>
             );
           })}
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1">Paint</p>
+          <FinishLine label="Paint" note={`${Number(item.paintCoats) === 1 ? 'Single' : 'Double'} hath`}>
             <Segmented disabled={readOnly} value={item.paintCoats || 2} onChange={(v) => onChange({ ...item, paintCoats: Number(v) })}
-              options={[{ value: 1, label: 'Single hath' }, { value: 2, label: 'Double hath' }]} />
-          </div>
-          <div className="sm:col-span-2">
-            <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1">Colour</p>
-            <button type="button" disabled={readOnly} onClick={() => setPicking(true)} className="w-full flex items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2 text-left hover:border-gray-300 disabled:opacity-60">
-              {color ? <Swatch color={color} /> : <span className="w-9 h-9 rounded-lg border border-dashed border-gray-300 flex items-center justify-center text-gray-300 shrink-0"><FiImage /></span>}
+              options={[{ value: 1, label: 'Single' }, { value: 2, label: 'Double' }]} />
+          </FinishLine>
+          <div className="pt-2.5">
+            <p className="text-[13px] font-bold text-gray-900 mb-1.5">Colour</p>
+            <button type="button" disabled={readOnly} onClick={() => setPicking(true)} className="w-full flex items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-left active:bg-gray-50 disabled:opacity-60">
+              {color ? <Swatch color={color} size="w-10 h-10" /> : <span className="w-10 h-10 rounded-lg border border-dashed border-gray-300 flex items-center justify-center text-gray-300 shrink-0"><FiDroplet /></span>}
               <span className="min-w-0 flex-1">
-                <span className="block text-xs font-bold text-gray-900 truncate">{color ? color.name : 'Choose a colour'}</span>
-                <span className="block text-[10px] text-gray-500 truncate">{color ? `${color.code}${Number(color.ratePerSqft) > 0 ? ` · +₹${color.ratePerSqft}/sq ft` : ''}` : 'Optional'}</span>
+                <span className="block text-[13px] font-bold text-gray-900 truncate">{color ? color.name : 'Choose a colour'}</span>
+                <span className="block text-[11px] text-gray-500 truncate">{color ? `${color.code}${Number(color.ratePerSqft) > 0 ? ` · +₹${color.ratePerSqft}/sq ft` : ''}` : 'Optional'}</span>
               </span>
               <FiChevronDown className="text-gray-400 shrink-0" />
             </button>

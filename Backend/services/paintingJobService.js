@@ -141,7 +141,7 @@ const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
  * (online = platform, cash = the vendor) so the net cash movement between them is clear.
  * Computed from the job as it stands, so it is also a preview before the work is complete.
  */
-const settlementOf = async (job, { quotation, vendor } = {}) => {
+const settlementOf = async (job, { quotation, vendor, fresh = false } = {}) => {
   const PaintingRateCard = require('../models/PaintingRateCard');
   const Settings = require('../models/Settings');
   const { applyVendorDeductions, splitMarginGst, getVendorTaxPercents } = require('./commissionService');
@@ -168,11 +168,12 @@ const settlementOf = async (job, { quotation, vendor } = {}) => {
     if (amt > 0) heldBy[p.method === 'online' ? 'platform' : 'vendor'] += amt;
   });
   const vendorNet = d.net;
+  const locked = !fresh && job.payout?.settled ? job.payout : null; // a settled job keeps the figures it was settled with
   // positive = the vendor holds more cash than their own payout, so they owe the platform;
   // negative = the platform holds money that belongs to the vendor and has to pay it out.
   const vendorOwesPlatform = r2(heldBy.vendor - vendorNet);
 
-  return {
+  const result = {
     total,
     billGst: { amount: billGst, percentage: gstPct, note: 'GST included in the customer bill' },
     customerPaid: { advance: adv, balance: bal, total: r2(adv + bal), pending: r2(Math.max(0, total - adv - bal)) },
@@ -188,6 +189,95 @@ const settlementOf = async (job, { quotation, vendor } = {}) => {
     vendorOwesPlatform,
     complete: job.status === 'COMPLETED'
   };
+  if (locked) {
+    result.total = r2(locked.total);
+    result.platform = { percent: r2(100 - locked.vendorPercent), share: r2(locked.platformShare), gst: r2(locked.platformGst), netProfit: r2(locked.platformNet) };
+    result.vendor = { ...result.vendor, percent: locked.vendorPercent, share: r2(locked.vendorShare), sgst: r2(locked.vendorSgst), cgst: r2(locked.vendorCgst), netPayout: r2(locked.vendorNet) };
+    result.vendorOwesPlatform = r2(locked.adminDue - locked.creditedToWallet);
+    result.settled = { at: locked.settledAt, creditedToWallet: r2(locked.creditedToWallet), cashKept: r2(locked.cashKept), adminDue: r2(locked.adminDue) };
+  }
+  return result;
+};
+
+/**
+ * Pays the vendor for a painting job — once the work is COMPLETE and everything the customer owes is PAID.
+ *
+ *   vendor net payout N   (job total x the vendor % in Admin > Settings > Painting Settings, minus the vendor's SGST / CGST)
+ *   money the vendor holds in cash C   (cash / offline payments)      money the platform holds P   (online payments)
+ *
+ *   C < N  -> the platform owes the vendor N - C: it is credited to the vendor's WALLET (credits + earnings)
+ *   C > N  -> the vendor holds more than their earning: the surplus C - N is owed to admin (wallet DUES)
+ *   the part of N the vendor already holds in cash stays in hand (shown in the ledger, not added to the wallet)
+ *
+ * Runs once per job (atomic claim on payout.settled) and writes a Transaction line for each movement, so admin has a
+ * full record. Never throws: a failure is logged and the job is left unsettled so it can be retried by the next call.
+ */
+const settleJobPayout = async (jobOrId) => {
+  try {
+    const PaintingJob = require('../models/PaintingJob');
+    const Vendor = require('../models/Vendor');
+    const PaintingQuotation = require('../models/PaintingQuotation');
+    const Transaction = require('../models/Transaction');
+    const { rupeesToCredits } = require('../utils/walletCreditHelper');
+    const { enforceVendorCashLimit } = require('./commissionService');
+
+    const id = jobOrId?._id || jobOrId;
+    const job = await PaintingJob.findById(id);
+    if (!job || job.status !== 'COMPLETED' || !job.vendorId || job.payout?.settled) return null;
+    // the vendor is paid only after ALL the visit days are done
+    if ((job.visits || []).some((v) => v.status !== 'done')) return null;
+    const advanceOk = !(job.advance?.amount > 0) || job.advance.status === 'paid';
+    const balanceOk = !(job.balance?.amount > 0) || job.balance.status === 'paid';
+    if (!advanceOk || !balanceOk) return null; // still waiting for the customer's money
+
+    // claim it: a second call (double tap, webhook + callback) finds it already taken
+    const claimed = await PaintingJob.findOneAndUpdate({ _id: job._id, 'payout.settled': { $ne: true } }, { $set: { 'payout.settled': true, 'payout.settledAt': new Date() } }, { new: true });
+    if (!claimed) return null;
+
+    try {
+      const [vendor, quotation] = await Promise.all([Vendor.findById(job.vendorId).select('vendorType zoneId name businessName').lean(), PaintingQuotation.findById(job.quotationId).lean()]);
+      const s = await settlementOf(claimed, { quotation, vendor, fresh: true });
+      const N = r2(s.vendor.netPayout);
+      const C = r2(s.heldBy.vendor);
+      const P = r2(s.heldBy.platform);
+      const cashKept = r2(Math.min(C, N));
+      const credit = r2(Math.max(0, N - C));
+      const adminDue = r2(Math.max(0, C - N));
+
+      const inc = {};
+      if (credit > 0) { inc['wallet.credits'] = await rupeesToCredits(credit); inc['wallet.earnings'] = credit; }
+      if (adminDue > 0) inc['wallet.dues'] = adminDue;
+      if (C > 0) inc['wallet.totalCashCollected'] = C;
+      let updatedVendor = null;
+      if (Object.keys(inc).length) updatedVendor = await Vendor.findByIdAndUpdate(job.vendorId, { $inc: inc }, { new: true });
+
+      const base = { userId: job.userId, vendorId: job.vendorId, zoneId: job.zoneId || vendor?.zoneId || null, metadata: { paintingJobId: String(job._id), type: 'painting_payout', jobNumber: job.jobNumber } };
+      const lines = [];
+      if (credit > 0) lines.push({ ...base, type: 'earnings_credit', amount: credit, status: 'completed', paymentMethod: 'system', description: `Painting payout ₹${credit} for ${job.jobNumber} credited to your wallet (customer paid ₹${P} online to the platform; your earning ₹${N}${C > 0 ? `, ₹${C} already collected in cash` : ''})`, metadata: { ...base.metadata, addedToWallet: true } });
+      if (cashKept > 0) lines.push({ ...base, type: 'earnings_credit', amount: cashKept, status: 'completed', paymentMethod: 'system', description: `Cash earnings ₹${cashKept} for painting job ${job.jobNumber} (collected in cash, not added to wallet)`, metadata: { ...base.metadata, addedToWallet: false, isCash: true } });
+      if (adminDue > 0) lines.push({ ...base, type: 'cash_collection', amount: adminDue, status: 'completed', paymentMethod: 'cash', description: `COD Admin Due of ₹${adminDue} recorded for painting job ${job.jobNumber} (Cash collected: ₹${C}, Vendor earning: ₹${N})` });
+      if (lines.length) await Transaction.insertMany(lines);
+
+      await PaintingJob.updateOne({ _id: job._id }, { $set: {
+        'payout.vendorId': job.vendorId, 'payout.total': s.total, 'payout.vendorPercent': s.vendor.percent, 'payout.vendorShare': s.vendor.share,
+        'payout.vendorSgst': s.vendor.sgst, 'payout.vendorCgst': s.vendor.cgst, 'payout.vendorNet': N,
+        'payout.platformShare': s.platform.share, 'payout.platformGst': s.platform.gst, 'payout.platformNet': s.platform.netProfit,
+        'payout.heldByVendor': C, 'payout.heldByPlatform': P, 'payout.creditedToWallet': credit, 'payout.cashKept': cashKept, 'payout.adminDue': adminDue
+      }, $push: { timeline: { at: new Date(), byType: 'SYSTEM', byName: '', action: 'Vendor payout settled', note: `Earning ₹${N} (${s.vendor.percent}% of ₹${s.total} − tax). ${credit > 0 ? `₹${credit} credited to the vendor wallet. ` : ''}${cashKept > 0 ? `₹${cashKept} kept in cash. ` : ''}${adminDue > 0 ? `₹${adminDue} due to admin.` : ''}`.trim() } } });
+
+      if (adminDue > 0 && updatedVendor) await enforceVendorCashLimit(updatedVendor);
+      notify({ vendorId: job.vendorId, title: 'Painting payout', message: credit > 0 ? `₹${credit} for ${job.jobNumber} was added to your wallet.` : adminDue > 0 ? `${job.jobNumber} is settled. ₹${adminDue} is due to admin from the cash you collected.` : `${job.jobNumber} is settled. Your earning ₹${N} was collected in cash.`, relatedId: job._id, data: { jobId: job._id } });
+      return { N, C, P, credit, cashKept, adminDue };
+    } catch (inner) {
+      // undo the claim so the next call can try again; nothing was applied twice because the claim came first
+      console.error('[PaintingJob] payout failed, will retry:', inner);
+      await PaintingJob.updateOne({ _id: job._id }, { $set: { 'payout.settled': false, 'payout.settledAt': null } });
+      return null;
+    }
+  } catch (e) {
+    console.error('[PaintingJob] settleJobPayout error:', e);
+    return null;
+  }
 };
 
 /** Mask an Aadhaar number for display: XXXX XXXX 1234. */
@@ -196,4 +286,4 @@ const maskAadhaar = (n) => {
   return d.length >= 4 ? `XXXX XXXX ${d.slice(-4)}` : '';
 };
 
-module.exports = { settlementOf, applyDefaultAdvance, PaintingJob, dayKeyOf, todayKey, dateOfKey, toDayKey, log, notify, notifyAdmins, emitToVendors, openJobForAcceptedQuote, maskAadhaar };
+module.exports = { settlementOf, settleJobPayout, applyDefaultAdvance, PaintingJob, dayKeyOf, todayKey, dateOfKey, toDayKey, log, notify, notifyAdmins, emitToVendors, openJobForAcceptedQuote, maskAadhaar };

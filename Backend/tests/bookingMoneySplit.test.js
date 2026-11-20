@@ -7,7 +7,7 @@ const sum = (r) => Math.round((r.platformEarning + r.platformTax + r.vendorEarni
 test('a normal bill: the four parts are the bill\'s own figures and add up to the amount', () => {
   const bill = { grandTotal: 796, vendorTotalEarning: 533.34, vendorServiceSgst: 13.33, vendorServiceCgst: 13.33, adminMarginGross: 236, adminMarginGst: 36 };
   const r = splitBookingMoney({ finalAmount: 796, vendorShare: 533.34 }, bill);
-  assert.deepStrictEqual(r, { amount: 796, platformEarning: 200, platformTax: 36, vendorEarning: 533.34, vendorTax: 26.66, tds: 0 });
+  assert.deepStrictEqual(r, { amount: 796, platformEarning: 200, platformTax: 36, vendorEarning: 533.34, vendorTax: 26.66, tds: 0, check: 'OK' });
 });
 
 test('stored margin figures that disagree with the money (older bookings) cannot make the platform tax exceed its earning', () => {
@@ -49,4 +49,14 @@ test('a booking where the platform paid the vendor more than the customer paid: 
 test('no bill at all: booking figures only, still adds up', () => {
   const r = splitBookingMoney({ finalAmount: 1180, vendorShare: 1180 }, null);
   assert.strictEqual(r.amount, 1180); assert.strictEqual(sum(r), 1180); assert.strictEqual(r.platformEarning, 0);
+});
+
+test('promo: the bill figures plus the platform half of the promo reconcile exactly (check OK); a bad bill is flagged, not hidden', () => {
+  // bill 249, margin 79, vendor payout already reduced by his half (22.5): the customer paid 249 - 45 = 204
+  const ok = splitBookingMoney({ finalAmount: 102, originalAmount: 249, promoDiscountAmount: 45, promoVendorShare: 22.5, promoAdminShare: 22.5, vendorShare: 139.4 },
+    { grandTotal: 249, vendorTotalEarning: 139.4, vendorServiceSgst: 4.05, vendorServiceCgst: 4.05, adminMarginGross: 79, adminMarginGst: 12.06 });
+  assert.strictEqual(ok.amount, 204); assert.strictEqual(ok.check, 'OK'); assert.strictEqual(sum(ok), 204);
+  // a vendor payout bigger than the whole bill (DM-ZW45R): shown as a negative platform earning with a visible note
+  const bad = splitBookingMoney({ finalAmount: 378, vendorShare: 575.24, taxBreakdown: { vendor: { taxPaid: 28.76 } } }, { grandTotal: 378, vendorTotalEarning: 575.24, adminMarginGross: 0 });
+  assert.match(bad.check, /margin|Adjusted/); assert.strictEqual(sum(bad), 378);
 });

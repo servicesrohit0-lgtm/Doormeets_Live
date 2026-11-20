@@ -204,7 +204,7 @@ const getPaymentTransactions = async (req, res) => {
         const vName = vendorObj ? (vendorObj.name?.trim() || vendorObj.businessName?.trim()) : null;
         const vPhone = vendorObj?.phone?.trim();
         const vendorDisplay = vendorObj ? (vName || (vPhone ? `Vendor ${vPhone}` : 'Vendor')) : 'Unassigned';
-        const { amount, platformEarning, platformTax, vendorEarning, vendorTax, tds } = splitBookingMoney(b, bill);
+        const { amount, platformEarning, platformTax, vendorEarning, vendorTax, tds, check } = splitBookingMoney(b, bill);
         return {
           date: b.createdAt,
           completedOn: b.completedAt || null,
@@ -219,6 +219,7 @@ const getPaymentTransactions = async (req, res) => {
           vendorTax,
           tds,
           gstNo: b.userGstNumber || null,
+          billCheck: check,
           paymentMethod: b.paymentMethod || 'N/A',
           paymentStatus: b.paymentStatus || 'N/A',
           bookingStatus: b.status,
@@ -246,6 +247,7 @@ const getPaymentTransactions = async (req, res) => {
     }, { totalAmount: 0, totalPlatformEarning: 0, totalPlatformTax: 0, totalVendorEarning: 0, totalVendorTax: 0, totalTds: 0 });
     Object.keys(totalsResult).forEach((k) => { totalsResult[k] = money2(totalsResult[k]); });
     totalsResult.transactions = totalCount;
+    totalsResult.needsAttention = everyRow.filter((r) => r.billCheck !== 'OK').length; // bookings whose bill does not add up
     // older names, kept so nothing that still reads them breaks
     totalsResult.totalCommission = totalsResult.totalPlatformEarning;
     totalsResult.totalVendorEarnings = totalsResult.totalVendorEarning;
@@ -255,7 +257,7 @@ const getPaymentTransactions = async (req, res) => {
       // the whole range, dates as readable IST text, a totals line at the end
       const csvRows = everyRow.map((r) => ({ ...r, date: istText(r.date), completedOn: istText(r.completedOn) }));
       if (csvRows.length) {
-        csvRows.push({ date: 'TOTAL', completedOn: '', bookingNumber: `${csvRows.length} bookings`, service: '', customer: '', vendor: '', amount: totalsResult.totalAmount, platformEarning: totalsResult.totalPlatformEarning, platformTax: totalsResult.totalPlatformTax, vendorEarning: totalsResult.totalVendorEarning, vendorTax: totalsResult.totalVendorTax, tds: totalsResult.totalTds, gstNo: '', paymentMethod: '', paymentStatus: '', bookingStatus: '', transactionId: '' });
+        csvRows.push({ date: 'TOTAL', completedOn: '', bookingNumber: `${csvRows.length} bookings`, service: '', customer: '', vendor: '', amount: totalsResult.totalAmount, platformEarning: totalsResult.totalPlatformEarning, platformTax: totalsResult.totalPlatformTax, vendorEarning: totalsResult.totalVendorEarning, vendorTax: totalsResult.totalVendorTax, tds: totalsResult.totalTds, gstNo: '', billCheck: '', paymentMethod: '', paymentStatus: '', bookingStatus: '', transactionId: '' });
       }
       return sendCSV(res, csvRows, 'payment_transactions');
     }

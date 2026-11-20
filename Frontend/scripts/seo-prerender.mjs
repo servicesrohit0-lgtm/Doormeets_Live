@@ -40,6 +40,16 @@ const withSeo = (base, p) => {
   return h;
 };
 
+// Real, readable content inside #root for crawlers (and for the moment before JavaScript loads). React's createRoot replaces
+// it as soon as the app starts, so users see no difference. Without it Google sees an empty page and reports "Soft 404".
+const bodyFor = (p, pages) => {
+  const h1 = String(p.title || '').replace(/\s*[|–-]\s*Doormeets.*$/i, '').trim() || 'Doormeets';
+  const links = pages.filter((x) => /^\/user\/(categories|about|contact|about-cleaning-expert)$/.test(x.path) || x.path === '/')
+    .map((x) => `<li><a href="${esc(x.path)}">${esc(String(x.title || x.path).replace(/\s*[|–-]\s*Doormeets.*$/i, ''))}</a></li>`).join('');
+  return `<main style="max-width:720px;margin:0 auto;padding:24px 16px;font-family:Inter,system-ui,sans-serif;color:#222"><h1>${esc(h1)}</h1><p>${esc(p.description)}</p><nav><ul>${links}</ul></nav></main>`;
+};
+const withBody = (html, p, pages) => html.replace(/(<div id="root"[^>]*>)\s*(<\/div>)/i, `$1${bodyFor(p, pages)}$2`);
+
 const main = async () => {
   const indexFile = path.join(dist, 'index.html');
   if (!fs.existsSync(indexFile)) { console.warn('[seo] dist/index.html not found - run vite build first.'); return; }
@@ -51,7 +61,7 @@ const main = async () => {
 
   let written = 0;
   for (const p of pages) {
-    const html = withSeo(base, p);
+    const html = withBody(withSeo(base, p), p, pages);
     // the home page goes to home.html (nginx serves it for "/"); index.html stays the generic fallback for every other URL,
     // so an unknown / app URL never carries the home page's canonical
     const file = p.path === '/' ? path.join(dist, 'home.html') : path.join(dist, p.path.replace(/^\/+/, ''), 'index.html');
@@ -61,7 +71,7 @@ const main = async () => {
   }
   // /user/home is where the app lands: same head as the home page
   const home = pages.find((p) => p.path === '/');
-  if (home) { const f = path.join(dist, 'user', 'home', 'index.html'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, withSeo(base, home)); }
+  if (home) { const f = path.join(dist, 'user', 'home', 'index.html'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, withBody(withSeo(base, home), home, pages)); }
 
   try {
     const xml = await (await fetch(`${API}/public/sitemap.xml`)).text();

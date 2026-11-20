@@ -405,6 +405,7 @@ const PaymentReports = () => {
           { key: 'vendorTax', header: 'Vendor tax', render: (val) => `₹${(val || 0).toLocaleString('en-IN')}` },
           { key: 'tds', header: 'TDS', render: (val) => `₹${(val || 0).toLocaleString('en-IN')}` },
           { key: 'gstNo', header: 'GST no.', render: (val) => val || 'null' },
+          { key: 'billCheck', header: 'Bill check', render: (val) => (val && val !== 'OK' ? <span className="text-amber-600 font-semibold text-xs">{val}</span> : <span className="text-green-600 text-xs">OK</span>) },
           { key: 'paymentMethod', header: 'Method' },
           {
             key: 'bookingStatus', header: 'Status', render: (val) => (
@@ -660,6 +661,7 @@ const PaymentReports = () => {
                   <div><span className="text-gray-500">Vendor earning:</span> <span className="font-semibold text-green-600">₹{(reportSummary.totalVendorEarning || 0).toLocaleString('en-IN')}</span></div>
                   <div><span className="text-gray-500">Vendor tax:</span> <span className="font-semibold">₹{(reportSummary.totalVendorTax || 0).toLocaleString('en-IN')}</span></div>
                   <div><span className="text-gray-500">TDS:</span> <span className="font-semibold text-purple-600">₹{(reportSummary.totalTds || 0).toLocaleString('en-IN')}</span></div>
+                  {reportSummary.needsAttention > 0 && <div><span className="text-gray-500">Bills to check:</span> <span className="font-semibold text-amber-600">{reportSummary.needsAttention}</span></div>}
                   <div className="text-[11px] text-gray-400 w-full">Amount = platform earning + platform tax + vendor earning + vendor tax + TDS. Date range = the day the booking was made.</div>
                 </>
               )}

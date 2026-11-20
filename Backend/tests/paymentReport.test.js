@@ -79,7 +79,7 @@ test('transaction report: right rows (by booking date, IST), four-way split that
   const csv = await call({ startDate: '2026-10-20', endDate: '2026-11-20', format: 'csv' });
   const lines = csv.csv.trim().split('\n');
   assert.strictEqual(lines.length, 1 + 62 + 1, 'header + every transaction + the total line');
-  assert.strictEqual(lines[0], 'date,completedOn,bookingNumber,service,customer,vendor,amount,platformEarning,platformTax,vendorEarning,vendorTax,tds,gstNo,paymentMethod,paymentStatus,bookingStatus,transactionId');
+  assert.strictEqual(lines[0], 'date,completedOn,bookingNumber,service,customer,vendor,amount,platformEarning,platformTax,vendorEarning,vendorTax,tds,gstNo,billCheck,paymentMethod,paymentStatus,bookingStatus,transactionId');
   assert.ok(/TOTAL/.test(lines[lines.length - 1]) && lines[lines.length - 1].includes(`"${t.totalAmount}"`), 'the total line');
 });
 

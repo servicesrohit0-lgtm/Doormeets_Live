@@ -393,13 +393,16 @@ const PaymentReports = () => {
     switch (activeReport) {
       case 'transactions':
         return [
-          { key: 'date', header: 'Date', render: (val) => val ? new Date(val).toLocaleDateString('en-IN') : '-' },
+          { key: 'date', header: 'Booked on', render: (val) => val ? new Date(val).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }) : '-' },
           { key: 'bookingNumber', header: 'Booking ID' },
           { key: 'service', header: 'Service' },
           { key: 'customer', header: 'Customer' },
           { key: 'vendor', header: 'Vendor' },
           { key: 'amount', header: 'Amount', render: (val) => `₹${(val || 0).toLocaleString('en-IN')}` },
-          { key: 'platformFee', header: 'Platform Fee', render: (val) => `₹${(val || 0).toLocaleString('en-IN')}` },
+          { key: 'platformEarning', header: 'Platform earning', render: (val) => `₹${(val || 0).toLocaleString('en-IN')}` },
+          { key: 'platformTax', header: 'Platform tax', render: (val) => `₹${(val || 0).toLocaleString('en-IN')}` },
+          { key: 'vendorEarning', header: 'Vendor earning', render: (val) => `₹${(val || 0).toLocaleString('en-IN')}` },
+          { key: 'vendorTax', header: 'Vendor tax', render: (val) => `₹${(val || 0).toLocaleString('en-IN')}` },
           { key: 'paymentMethod', header: 'Method' },
           {
             key: 'bookingStatus', header: 'Status', render: (val) => (
@@ -650,8 +653,11 @@ const PaymentReports = () => {
               {activeReport === 'transactions' && (
                 <>
                   <div><span className="text-gray-500">Total Amount:</span> <span className="font-semibold">₹{(reportSummary.totalAmount || 0).toLocaleString('en-IN')}</span></div>
-                  <div><span className="text-gray-500">Platform Commission:</span> <span className="font-semibold text-green-600">₹{(reportSummary.totalCommission || 0).toLocaleString('en-IN')}</span></div>
-                  <div><span className="text-gray-500">Vendor Earnings:</span> <span className="font-semibold">₹{(reportSummary.totalVendorEarnings || 0).toLocaleString('en-IN')}</span></div>
+                  <div><span className="text-gray-500">Platform earning:</span> <span className="font-semibold text-green-600">₹{(reportSummary.totalPlatformEarning || 0).toLocaleString('en-IN')}</span></div>
+                  <div><span className="text-gray-500">Platform tax:</span> <span className="font-semibold">₹{(reportSummary.totalPlatformTax || 0).toLocaleString('en-IN')}</span></div>
+                  <div><span className="text-gray-500">Vendor earning:</span> <span className="font-semibold text-green-600">₹{(reportSummary.totalVendorEarning || 0).toLocaleString('en-IN')}</span></div>
+                  <div><span className="text-gray-500">Vendor tax:</span> <span className="font-semibold">₹{(reportSummary.totalVendorTax || 0).toLocaleString('en-IN')}</span></div>
+                  <div className="text-[11px] text-gray-400 w-full">Amount = platform earning + platform tax + vendor earning + vendor tax. Date range = the day the booking was made.</div>
                 </>
               )}
             </div>

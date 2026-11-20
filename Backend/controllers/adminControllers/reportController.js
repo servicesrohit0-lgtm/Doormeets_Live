@@ -163,30 +163,34 @@ const money2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 /**
  * Get Payment Transactions (Main Report)
  *
- * One row per booking whose money has come in: COMPLETED and PAID, dated by the day it was completed (the same basis as
- * the dashboard). Cancelled, unpaid and still-running bookings are not transactions and are left out, so every figure
- * adds up:
- *   amount          what the customer paid (the vendor bill's grand total, else the booking's final amount)
- *   platformFee     the platform's share: the vendor bill's company revenue, else the booking's adminCommission
- *   vendorEarnings  the vendor's share: the vendor bill's earning, else the booking's vendorShare
- *   tax             the GST on the bill
+ * One row per booking whose money has come in: COMPLETED and PAID. The date range is the BOOKING date (the day it was
+ * booked), so a booking made on 31 Oct is in the 1-31 Oct report even if the work was finished on 1 Nov; the completion
+ * date is its own column. (`?dateBy=completed` filters on the completion date instead.) Cancelled, unpaid and
+ * still-running bookings are not transactions and are left out.
+ *
+ * What the customer paid is split into four parts that ALWAYS add up to the amount:
+ *   platformEarning  the platform's profit, after its own tax          (the remainder: amount - the other three)
+ *   platformTax      the GST the platform pays on its margin           (booking.adminMarginGst)
+ *   vendorEarning    the vendor's profit, after the vendor's taxes     (booking.vendorShare = the vendor's net payout)
+ *   vendorTax        the SGST + CGST charged to the vendor             (booking.taxBreakdown.vendor.taxPaid)
+ *   amount           = platformEarning + platformTax + vendorEarning + vendorTax
  * The totals cover EVERY row of the date range (not just the page on screen) and the CSV has every row.
  */
 const getPaymentTransactions = async (req, res) => {
   try {
-    const { startDate, endDate, paymentMethod, status, page = 1, limit = 50, format = 'json' } = req.query;
+    const { startDate, endDate, paymentMethod, status, page = 1, limit = 50, format = 'json', dateBy = 'booking' } = req.query;
     const { PAID_PAYMENT_STATUSES } = require('../../utils/constants');
 
     const query = { status: status || BOOKING_STATUS.COMPLETED };
     if (!status) query.paymentStatus = { $in: PAID_PAYMENT_STATUSES };
     const range = istRange(startDate, endDate);
-    if (range) query.completedAt = { $gte: range.from, $lte: range.to };
+    if (range) query[dateBy === 'completed' ? 'completedAt' : 'createdAt'] = { $gte: range.from, $lte: range.to };
     if (paymentMethod) query.paymentMethod = paymentMethod;
 
     const bookingFilter = await getBookingQueryFilter(req.user);
     addScope(query, bookingFilter);
 
-    const SELECT = 'bookingNumber finalAmount paymentMethod paymentStatus status createdAt completedAt razorpayPaymentId vendorBillId vendorId userId serviceId vendorShare adminCommission';
+    const SELECT = 'bookingNumber finalAmount paymentMethod paymentStatus status createdAt completedAt razorpayPaymentId vendorBillId vendorId userId serviceId vendorShare adminCommission adminMarginGst taxBreakdown.vendor.taxPaid';
     const rowsOf = async (bookings) => {
       const bills = await VendorBill.find({ bookingId: { $in: bookings.map((b) => b._id) } }).lean();
       const billMap = {};
@@ -198,16 +202,23 @@ const getPaymentTransactions = async (req, res) => {
         const vPhone = vendorObj?.phone?.trim();
         const vendorDisplay = vendorObj ? (vName || (vPhone ? `Vendor ${vPhone}` : 'Vendor')) : 'Unassigned';
         const amount = money2(bill?.grandTotal ?? b.finalAmount);
+        // the four parts of what the customer paid
+        const vendorEarning = money2(b.vendorShare ?? bill?.vendorTotalEarning ?? 0);
+        const vendorTax = money2(b.taxBreakdown?.vendor?.taxPaid ?? ((Number(bill?.vendorServiceSgst) || 0) + (Number(bill?.vendorServiceCgst) || 0)));
+        const platformTax = money2(b.adminMarginGst ?? bill?.adminMarginGst ?? 0);
+        const platformEarning = money2(amount - vendorEarning - vendorTax - platformTax); // the rest is the platform's profit
         return {
-          date: b.completedAt || b.createdAt,
+          date: b.createdAt,
+          completedOn: b.completedAt || null,
           bookingNumber: b.bookingNumber,
           service: b.serviceId?.title || 'N/A',
           customer: b.userId?.name || 'Guest',
           vendor: vendorDisplay,
           amount,
-          platformFee: money2(bill?.companyRevenue ?? b.adminCommission ?? 0),
-          vendorEarnings: money2(bill?.vendorTotalEarning ?? b.vendorShare ?? 0),
-          tax: money2(bill?.totalGST ?? 0),
+          platformEarning,
+          platformTax,
+          vendorEarning,
+          vendorTax,
           paymentMethod: b.paymentMethod || 'N/A',
           paymentStatus: b.paymentStatus || 'N/A',
           bookingStatus: b.status,
@@ -223,22 +234,27 @@ const getPaymentTransactions = async (req, res) => {
 
     // totals: every row of the range, not only the page on screen
     const totalCount = await Booking.countDocuments(query);
-    const everyRow = await rowsOf(await populated(Booking.find(query).sort({ completedAt: -1 }).limit(50000)).lean());
+    const everyRow = await rowsOf(await populated(Booking.find(query).sort({ createdAt: -1 }).limit(50000)).lean());
     const totalsResult = everyRow.reduce((acc, row) => {
       acc.totalAmount += row.amount;
-      acc.totalCommission += row.platformFee;
-      acc.totalVendorEarnings += row.vendorEarnings;
-      acc.totalTax += row.tax;
+      acc.totalPlatformEarning += row.platformEarning;
+      acc.totalPlatformTax += row.platformTax;
+      acc.totalVendorEarning += row.vendorEarning;
+      acc.totalVendorTax += row.vendorTax;
       return acc;
-    }, { totalAmount: 0, totalCommission: 0, totalVendorEarnings: 0, totalTax: 0 });
+    }, { totalAmount: 0, totalPlatformEarning: 0, totalPlatformTax: 0, totalVendorEarning: 0, totalVendorTax: 0 });
     Object.keys(totalsResult).forEach((k) => { totalsResult[k] = money2(totalsResult[k]); });
     totalsResult.transactions = totalCount;
+    // older names, kept so nothing that still reads them breaks
+    totalsResult.totalCommission = totalsResult.totalPlatformEarning;
+    totalsResult.totalVendorEarnings = totalsResult.totalVendorEarning;
+    totalsResult.totalTax = money2(totalsResult.totalPlatformTax + totalsResult.totalVendorTax);
 
     if (format === 'csv') {
       // the whole range, dates as readable IST text, a totals line at the end
-      const csvRows = everyRow.map((r) => ({ ...r, date: istText(r.date) }));
+      const csvRows = everyRow.map((r) => ({ ...r, date: istText(r.date), completedOn: istText(r.completedOn) }));
       if (csvRows.length) {
-        csvRows.push({ date: 'TOTAL', bookingNumber: `${csvRows.length} bookings`, service: '', customer: '', vendor: '', amount: totalsResult.totalAmount, platformFee: totalsResult.totalCommission, vendorEarnings: totalsResult.totalVendorEarnings, tax: totalsResult.totalTax, paymentMethod: '', paymentStatus: '', bookingStatus: '', transactionId: '' });
+        csvRows.push({ date: 'TOTAL', completedOn: '', bookingNumber: `${csvRows.length} bookings`, service: '', customer: '', vendor: '', amount: totalsResult.totalAmount, platformEarning: totalsResult.totalPlatformEarning, platformTax: totalsResult.totalPlatformTax, vendorEarning: totalsResult.totalVendorEarning, vendorTax: totalsResult.totalVendorTax, paymentMethod: '', paymentStatus: '', bookingStatus: '', transactionId: '' });
       }
       return sendCSV(res, csvRows, 'payment_transactions');
     }

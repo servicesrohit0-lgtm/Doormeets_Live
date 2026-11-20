@@ -14,6 +14,7 @@ import {
   getTemplateForConsultation,
   getOpeningPaints,
   getPaintingExtras,
+  uploadWallPhoto,
   getPaintColors
 } from '../../services/paintingConsultationService';
 
@@ -109,6 +110,50 @@ const Segmented = ({ value, options, onChange, disabled }) => (
 // ─── Step 1 ───────────────────────────────────────────────────────────────────
 const DEDUCTIONS = [{ key: 'doors', label: 'Door' }, { key: 'windows', label: 'Window' }, { key: 'cupboards', label: 'Cupboard' }];
 
+/** Photos of one wall (up to 5): tap Add photo (camera or gallery), tap a photo to see it, x to remove it. */
+const WallPhotos = ({ wall, onChange, readOnly }) => {
+  const [busy, setBusy] = useState(false);
+  const photos = wall.photos || [];
+  const pick = async (e) => {
+    const files = Array.from(e.target.files || []).slice(0, 5 - photos.length);
+    e.target.value = '';
+    if (!files.length) return;
+    setBusy(true);
+    try {
+      const added = [];
+      for (const f of files) {
+        const res = await uploadWallPhoto(f);
+        if (res?.success && res.url) added.push(res.url); else toast.error(res?.message || 'Could not upload the photo');
+      }
+      if (added.length) onChange({ ...wall, photos: [...photos, ...added].slice(0, 5) });
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not upload the photo');
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (readOnly && !photos.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      {photos.map((u, i) => (
+        <div key={u} className="relative w-14 h-14 rounded-lg overflow-hidden border border-gray-200 bg-white">
+          <a href={u} target="_blank" rel="noreferrer"><img src={u} alt={`${wall.name} ${i + 1}`} className="w-full h-full object-cover" /></a>
+          {!readOnly && (
+            <button type="button" onClick={() => onChange({ ...wall, photos: photos.filter((x) => x !== u) })}
+              className="absolute top-0 right-0 w-5 h-5 flex items-center justify-center bg-black/60 text-white rounded-bl-lg" aria-label="Remove photo"><FiX className="w-3 h-3" /></button>
+          )}
+        </div>
+      ))}
+      {!readOnly && photos.length < 5 && (
+        <label className={`flex items-center gap-1.5 px-3 h-14 rounded-lg border border-dashed border-gray-300 bg-white text-[11px] font-bold text-gray-500 cursor-pointer hover:border-gray-400 ${busy ? 'opacity-60 pointer-events-none' : ''}`}>
+          <FiImage className="w-4 h-4" /> {busy ? 'Uploading…' : (photos.length ? 'Add more' : 'Add wall photo')}
+          <input type="file" accept="image/*" multiple className="hidden" onChange={pick} />
+        </label>
+      )}
+    </div>
+  );
+};
+
 const MeasureWall = ({ wall, onChange, onRemove, canRemove, readOnly }) => {
   const [open, setOpen] = useState(false);
   const deducted = sumDeductions(wall);
@@ -128,6 +173,8 @@ const MeasureWall = ({ wall, onChange, onRemove, canRemove, readOnly }) => {
           <button type="button" onClick={onRemove} className="p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50" aria-label="Remove wall"><FiTrash2 className="w-3.5 h-3.5" /></button>
         )}
       </div>
+
+      <WallPhotos wall={wall} readOnly={readOnly} onChange={onChange} />
 
       <button type="button" onClick={() => setOpen((o) => !o)} className="mt-2 flex items-center gap-1 text-[11px] font-bold" style={{ color: RED }}>
         {open ? <FiChevronUp /> : <FiChevronDown />}
@@ -375,16 +422,15 @@ const ExtrasSection = ({ extras, seepage, setSeepage, picked, setPicked, readOnl
   const toggle = (a) => setPicked(pickedOf(a._id) ? picked.filter((p) => String(p.addOnId) !== String(a._id)) : [...picked, { addOnId: String(a._id), qty: 1 }]);
   const setQty = (a, qty) => setPicked(picked.map((p) => (String(p.addOnId) === String(a._id) ? { ...p, qty: Math.max(1, Math.min(999, qty)) } : p)));
   const addOns = extras.addOns || [];
-  if (rate <= 0 && addOns.length === 0 && rows.length === 0) return null;
 
   return (
     <div className="space-y-3">
-      {(rate > 0 || rows.length > 0) && (
+      {(
         <section className="bg-white rounded-2xl border border-gray-200 p-4">
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-sm font-bold text-gray-900">Seepage</p>
-              <p className="text-[11px] text-gray-400">Damp / seepage patches that need treatment. Enter each patch's width and height — charged at ₹{rate}/sq ft.</p>
+              <p className="text-[11px] text-gray-400">Damp / seepage patches that need treatment. Enter each patch's width and height — charged at ₹{rate}/sq ft.{rate <= 0 ? ' (Admin has not set the seepage rate yet, so it is charged ₹0.)' : ''}</p>
             </div>
             {!readOnly && (
               <button type="button" onClick={() => setSeepage([...rows, { label: '', width: '', height: '' }])}

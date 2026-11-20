@@ -132,6 +132,14 @@ export const verifyCompletionOtp = async (id, { otp, photoFiles }) => {
   return response.data;
 };
 
+// One photo of a wall (step 1). Resolves with { success, url }.
+export const uploadWallPhoto = async (file) => {
+  const formData = new FormData();
+  formData.append('photo', file);
+  const response = await api.post('/vendor/painting/wall-photo', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+  return response.data;
+};
+
 // Colours admin added for a brand (swatch / image, code, extra ₹/sq ft) + the putty rates, for step 2.
 export const getPaintColors = async (brandId) => {
   const response = await api.get('/vendor/painting/colors', { params: brandId ? { brandId } : {} });

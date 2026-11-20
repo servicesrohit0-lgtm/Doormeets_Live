@@ -175,6 +175,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
       return {
         ...wall,
         ...finish,
+        photos: (Array.isArray(wall.photos) ? wall.photos : []).filter((u) => typeof u === 'string' && u.trim()).slice(0, 6),
         deductions,
         grossArea: gross,
         deductionArea,

@@ -61,6 +61,8 @@ const waterproofingItemSchema = new mongoose.Schema({
 
 const wallSchema = new mongoose.Schema({
   name: { type: String, default: '' },
+  // Photos of this wall the vendor took while measuring (URLs)
+  photos: { type: [String], default: [] },
   width: { type: Number, default: 0 }, // Represents Wall Length
   height: { type: Number, default: 0 },
   thickness: { type: Number, default: 0 },

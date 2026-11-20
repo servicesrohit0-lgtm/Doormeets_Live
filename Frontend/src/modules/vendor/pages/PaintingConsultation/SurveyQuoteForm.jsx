@@ -3,6 +3,7 @@ import { toast } from 'react-hot-toast';
 import { createPortal } from 'react-dom';
 import MaterialList from '../../../../components/painting/MaterialList';
 import RoomSummary from '../../../../components/painting/RoomSummary';
+import compressImage from '../../utils/compressImage';
 import {
   FiArrowLeft, FiArrowRight, FiCheck, FiPlus, FiTrash2, FiMapPin, FiPhone, FiHome, FiChevronDown, FiChevronUp,
   FiSend, FiX, FiLayers, FiDroplet, FiFileText, FiImage, FiSearch
@@ -140,7 +141,7 @@ const WallPhotos = ({ wall, onChange, readOnly }) => {
     try {
       const added = [];
       for (const f of files) {
-        const res = await uploadWallPhoto(f);
+        const res = await uploadWallPhoto(await compressImage(f));
         if (res?.success && res.url) added.push(res.url); else toast.error(res?.message || 'Could not upload the photo');
       }
       if (added.length) onChange({ ...wall, photos: [...photos, ...added].slice(0, 5) });

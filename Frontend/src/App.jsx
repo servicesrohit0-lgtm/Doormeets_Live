@@ -1,3 +1,4 @@
+import SeoRouter from './seo/SeoRouter';
 import React, { useEffect } from 'react'; // Updated index to .jsx
 import { BrowserRouter, useLocation, useNavigationType } from 'react-router-dom';
 import { Toaster, toast } from 'react-hot-toast';
@@ -124,6 +125,7 @@ function App() {
   return (
     <BrowserRouter>
       <ScrollToTop />
+      <SeoRouter />
       <ThemeRouteManager />
       <LanguageProvider>
         <SocketProvider>

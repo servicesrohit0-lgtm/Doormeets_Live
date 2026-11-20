@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import {
@@ -6,6 +7,7 @@ import {
   FiPlus, FiTrash2, FiUsers, FiX, FiLoader, FiLock, FiHome, FiImage
 } from 'react-icons/fi';
 import BottomNav from '../../components/layout/BottomNav';
+import compressImage from '../../utils/compressImage';
 import {
   listPaintingJobs, getPaintingJob, acceptPaintingJob, declinePaintingJob, addPainter, removePainter,
   reportWork, requestCompletion, verifyCompletion, collectBalanceCash
@@ -33,21 +35,31 @@ const Badge = ({ status }) => {
   return <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold whitespace-nowrap ${s.cls}`}>{s.label}</span>;
 };
 
-const Sheet = ({ title, subtitle, onClose, children, footer }) => (
-  <div className="pj-ui fixed inset-0 z-[80] bg-black/50 flex items-end sm:items-center justify-center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-    <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl max-h-[92vh] flex flex-col">
-      <div className="px-5 pt-4 pb-3 border-b border-gray-100 flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-base font-bold text-gray-900">{title}</h3>
-          {subtitle && <p className="text-[11px] text-gray-500 mt-0.5">{subtitle}</p>}
+const Sheet = ({ title, subtitle, onClose, children, footer, error }) => {
+  // above the app's bottom bar (the button used to sit under it), and the page behind does not scroll
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+  return createPortal(
+    <div className="pj-ui fixed inset-0 z-[2000] bg-black/50 flex items-end sm:items-center justify-center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl max-h-[92vh] flex flex-col">
+        <div className="px-5 pt-4 pb-3 border-b border-gray-100 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-base font-bold text-gray-900">{title}</h3>
+            {subtitle && <p className="text-[11px] text-gray-500 mt-0.5">{subtitle}</p>}
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-full bg-gray-100 text-gray-500"><FiX /></button>
         </div>
-        <button type="button" onClick={onClose} className="p-1.5 rounded-full bg-gray-100 text-gray-500"><FiX /></button>
+        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        {error && <p className="mx-5 mb-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</p>}
+        {footer && <div className="px-5 py-3 border-t border-gray-100" style={{ paddingBottom: 'calc(12px + env(safe-area-inset-bottom, 0px))' }}>{footer}</div>}
       </div>
-      <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
-      {footer && <div className="px-5 py-3 border-t border-gray-100" style={{ paddingBottom: 'calc(12px + env(safe-area-inset-bottom, 0px))' }}>{footer}</div>}
-    </div>
-  </div>
-);
+    </div>,
+    document.body
+  );
+};
 
 const Field = ({ label, children }) => (
   <label className="block">
@@ -62,14 +74,18 @@ const AddPainterSheet = ({ jobId, onClose, onSaved }) => {
   const [f, setF] = useState({ name: '', phone: '', aadhaarNumber: '' });
   const [photo, setPhoto] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState('');
+  const [bad, setBad] = useState(''); // the field that needs attention
   const preview = useMemo(() => (photo ? URL.createObjectURL(photo) : ''), [photo]);
+  const fail = (field, msg) => { setBad(field); setErr(msg); };
 
   const save = async () => {
     const aadhaar = f.aadhaarNumber.replace(/\D/g, '');
-    if (!f.name.trim()) return toast.error('Enter the painter\'s name');
-    if (!/^[6-9]\d{9}$/.test(f.phone.replace(/\D/g, '').slice(-10))) return toast.error('Enter a valid 10-digit mobile number');
-    if (aadhaar.length !== 12) return toast.error('Enter the 12-digit Aadhaar number');
-    if (!photo) return toast.error('Add a photo of the Aadhaar card');
+    setErr(''); setBad('');
+    if (!f.name.trim()) return fail('name', 'Enter the painter\'s name.');
+    if (!/^[6-9]\d{9}$/.test(f.phone.replace(/\D/g, '').slice(-10))) return fail('phone', 'Enter a valid 10-digit mobile number.');
+    if (aadhaar.length !== 12) return fail('aadhaar', 'Enter the 12-digit Aadhaar number.');
+    if (!photo) return fail('photo', 'Add a photo of the Aadhaar card.');
     const form = new FormData();
     form.append('name', f.name.trim());
     form.append('phone', f.phone);
@@ -80,28 +96,28 @@ const AddPainterSheet = ({ jobId, onClose, onSaved }) => {
       const res = await addPainter(jobId, form);
       if (res.success) { toast.success(res.message || 'Painter added'); onSaved(res.data); }
     } catch (e) {
-      toast.error(e?.response?.data?.message || 'Could not add the painter');
+      setErr(e?.response?.status === 413 ? 'The photo is too big. Take it again or pick a smaller one.' : (e?.response?.data?.message || 'Could not add the painter. Check your internet and try again.'));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Sheet title="Add painter" subtitle="Admin sees who is going to the customer's home." onClose={onClose}
+    <Sheet title="Add painter" subtitle="Admin sees who is going to the customer's home." onClose={onClose} error={err}
       footer={<button type="button" onClick={save} disabled={saving} className="w-full py-3 rounded-xl text-white text-sm font-bold disabled:opacity-50" style={{ background: RED }}>{saving ? 'Saving…' : 'Add painter'}</button>}>
       <div className="space-y-3">
-        <Field label="Full name *"><input className={INPUT} value={f.name} maxLength={80} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="As on Aadhaar" /></Field>
-        <Field label="Mobile number *"><input className={INPUT} value={f.phone} inputMode="numeric" maxLength={14} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="10-digit mobile" /></Field>
+        <Field label="Full name *"><input className={`${INPUT} ${bad === 'name' ? '!border-red-400' : ''}`} value={f.name} maxLength={80} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="As on Aadhaar" /></Field>
+        <Field label="Mobile number *"><input className={`${INPUT} ${bad === 'phone' ? '!border-red-400' : ''}`} value={f.phone} inputMode="numeric" maxLength={14} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="10-digit mobile" /></Field>
         <Field label="Aadhaar number *">
-          <input className={INPUT} value={f.aadhaarNumber} inputMode="numeric" maxLength={14}
+          <input className={`${INPUT} ${bad === 'aadhaar' ? '!border-red-400' : ''}`} value={f.aadhaarNumber} inputMode="numeric" maxLength={14}
             onChange={(e) => setF({ ...f, aadhaarNumber: e.target.value.replace(/\D/g, '').slice(0, 12).replace(/(\d{4})(?=\d)/g, '$1 ') })} placeholder="1234 5678 9012" />
         </Field>
         <div>
           <span className="block text-[11px] font-bold text-gray-500 mb-1">Aadhaar card photo *</span>
-          <label className="flex items-center gap-3 border-2 border-dashed border-gray-200 rounded-xl p-3 cursor-pointer hover:border-[#B33A35]">
+          <label className={`flex items-center gap-3 border-2 border-dashed rounded-xl p-3 cursor-pointer hover:border-[#B33A35] ${bad === 'photo' ? 'border-red-400' : 'border-gray-200'}`}>
             {preview ? <img src={preview} alt="Aadhaar" className="w-20 h-14 object-cover rounded-lg" /> : <span className="w-20 h-14 rounded-lg bg-gray-50 flex items-center justify-center text-gray-400"><FiCamera /></span>}
             <span className="text-xs font-semibold text-gray-600">{photo ? 'Change photo' : 'Take / choose photo'}</span>
-            <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => setPhoto(e.target.files?.[0] || null)} />
+            <input type="file" accept="image/*" className="hidden" onChange={async (e) => { const file = e.target.files?.[0]; e.target.value = ''; if (!file) return; setErr(''); setBad(''); setPhoto(await compressImage(file)); }} />
           </label>
         </div>
         <p className="text-[10px] text-gray-400 flex items-center gap-1"><FiLock className="w-3 h-3" /> The Aadhaar number is shown masked and never to the customer.</p>
@@ -120,6 +136,7 @@ const WorkReportSheet = ({ job, visit, tasks, onClose, onSaved }) => {
   const [note, setNote] = useState(prev.note || '');
   const [photos, setPhotos] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState('');
   const previews = useMemo(() => photos.map((p) => URL.createObjectURL(p)), [photos]);
 
   const toggleTask = (t) => setPicked((l) => (l.includes(t) ? l.filter((x) => x !== t) : [...l, t]));
@@ -133,9 +150,10 @@ const WorkReportSheet = ({ job, visit, tasks, onClose, onSaved }) => {
   });
 
   const save = async () => {
-    if (!picked.length) return toast.error('Tick the work done today');
-    if (!areas.size) return toast.error('Tick the rooms / walls worked on');
-    if (!photos.length && !(prev.photos || []).length) return toast.error('Add at least one photo');
+    setErr('');
+    if (!picked.length) return setErr('Tick the work done today.');
+    if (!areas.size) return setErr('Tick the rooms / walls worked on.');
+    if (!photos.length && !(prev.photos || []).length) return setErr('Add at least one photo of today\'s work.');
     const form = new FormData();
     form.append('tasks', JSON.stringify(picked));
     form.append('areas', JSON.stringify([...areas].map((k) => { const [room, wall] = k.split('|'); return { room, wall }; })));
@@ -148,14 +166,14 @@ const WorkReportSheet = ({ job, visit, tasks, onClose, onSaved }) => {
       const res = await reportWork(job._id, visit._id, form);
       if (res.success) { toast.success('Today\'s work saved'); onSaved(res.data); }
     } catch (e) {
-      toast.error(e?.response?.data?.message || 'Could not save the work');
+      setErr(e?.response?.status === 413 ? 'The photos are too big. Use fewer or smaller photos.' : (e?.response?.data?.message || 'Could not save the work. Check your internet and try again.'));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Sheet title="Today's work done" subtitle={`${day(visit.date, true)} · ${job.jobNumber}`} onClose={onClose}
+    <Sheet title="Today's work done" subtitle={`${day(visit.date, true)} · ${job.jobNumber}`} onClose={onClose} error={err}
       footer={<button type="button" onClick={save} disabled={saving} className="w-full py-3 rounded-xl text-white text-sm font-bold disabled:opacity-50 flex items-center justify-center gap-2" style={{ background: RED }}>{saving ? <><FiLoader className="animate-spin" /> Uploading…</> : 'Save today\'s work'}</button>}>
       <div className="space-y-5">
         <section>
@@ -235,7 +253,7 @@ const WorkReportSheet = ({ job, visit, tasks, onClose, onSaved }) => {
               <label className="w-16 h-16 rounded-lg border-2 border-dashed border-gray-300 flex flex-col items-center justify-center text-gray-400 cursor-pointer hover:border-[#B33A35]">
                 <FiCamera />
                 <span className="text-[9px] font-bold">Add</span>
-                <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => setPhotos((l) => [...l, ...Array.from(e.target.files || [])].slice(0, 10))} />
+                <input type="file" accept="image/*" multiple className="hidden" onChange={async (e) => { const files = Array.from(e.target.files || []); e.target.value = ''; setErr(''); const small = await Promise.all(files.map((f) => compressImage(f))); setPhotos((l) => [...l, ...small].slice(0, 10)); }} />
               </label>
             )}
           </div>
@@ -251,6 +269,7 @@ const JobDetail = ({ id, onBack }) => {
   const [today, setToday] = useState('');
   const [tasks, setTasks] = useState([]);
   const [busy, setBusy] = useState('');
+  const [actionError, setActionError] = useState(''); // red toasts are switched off in this app, so a refused action is written on the page
   const [sheet, setSheet] = useState(null); // 'painter' | { visit }
   const [otp, setOtp] = useState('');
   const [zoom, setZoom] = useState('');
@@ -269,10 +288,12 @@ const JobDetail = ({ id, onBack }) => {
   const run = async (key, fn, after) => {
     try {
       setBusy(key);
+      setActionError('');
       const res = await fn();
       if (res.success) { toast.success(res.message || 'Done'); if (after) after(res); else await load(); }
+      else setActionError(res.message || 'Could not do that.');
     } catch (e) {
-      toast.error(e?.response?.data?.message || 'Something went wrong');
+      setActionError(e?.response?.data?.message || 'Something went wrong. Check your internet and try again.');
     } finally {
       setBusy('');
     }
@@ -422,6 +443,8 @@ const JobDetail = ({ id, onBack }) => {
             })}
           </ul>
         </section>
+
+        {actionError && <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-semibold text-red-700">{actionError}</p>}
 
         {/* completion */}
         {job.status === 'IN_PROGRESS' && (() => {

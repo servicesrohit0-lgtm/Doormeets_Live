@@ -32,6 +32,10 @@ Disallow: /user/support-tickets
 Disallow: /user/update-profile
 Disallow: /user/rewards
 Disallow: /user/painting
+Disallow: /user/login
+Disallow: /user/signup
+Disallow: /user/select-location
+Disallow: /user/welcome
 
 # Disallow internal admin & vendor/worker portals
 Disallow: /admin/

@@ -35,6 +35,11 @@ router.get('/home-data', getPublicHomeData);
 router.get('/booking-hierarchy', getPublicBookingHierarchy);
 router.get('/professions', getPublicProfessions);
 router.get('/zones/resolve', resolveZoneByCoordinates);
+// SEO: page meta for crawlers / previews, the list of indexable pages, and the sitemap
+const seo = require('../../controllers/publicControllers/seoController');
+router.get('/seo/meta', seo.getSeoMeta);
+router.get('/seo/pages', seo.getSeoPages);
+router.get('/sitemap.xml', seo.getSitemapXml);
 router.get('/zones/payment-options', getZonePaymentOptions);
 router.get('/consultant-products', getPublicConsultantProducts);
 router.get('/consultant-page', getPublicConsultantPage);

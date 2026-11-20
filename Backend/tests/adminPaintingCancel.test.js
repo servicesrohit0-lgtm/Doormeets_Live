@@ -65,3 +65,20 @@ test('a completed painting job, or an ordinary completed booking, still cannot b
     assert.strictEqual(r2.statusCode, 400, 'the painting work is finished: the booking is really complete');
   }
 });
+
+test('a painting job whose booking was cancelled by any path is cancelled for the customer too', async () => {
+  const jobs = require('../controllers/paintingJobController');
+  const user = await User.create({ name: 'Cust3', phone: ph(), isActive: true });
+  const vendor = await Vendor.create({ name: 'Painter3', phone: ph(), approvalStatus: 'approved', isActive: true });
+  const booking = await mkBooking(user, vendor, 'DM-PAINT3', { isConsultation: true });
+  const cons = await PaintingConsultation.create({ userId: user._id, vendorId: vendor._id, bookingId: booking._id, status: 'QUOTE_ACCEPTED', propertyType: '2BHK', address: { fullAddress: 'x' } });
+  const quote = await PaintingQuotation.create({ consultationId: cons._id, customerId: user._id, vendorId: vendor._id, status: 'UNDER_REVIEW' });
+  const job = await PaintingJob.create({ consultationId: cons._id, quotationId: quote._id, userId: user._id, bookingId: booking._id, status: 'ADVANCE_PENDING', totalAmount: 6048, advance: { amount: 1210, status: 'pending' } });
+  await Booking.updateOne({ _id: booking._id }, { $set: { status: 'cancelled' } }); // cancelled somewhere else, nobody touched the job
+
+  const out = res();
+  await jobs.userList({ user: { id: user._id } }, out);
+  assert.strictEqual(out.body.data.find((j) => String(j._id) === String(job._id)).status, 'CANCELLED', 'no more "pay the advance" for a cancelled booking');
+  assert.strictEqual((await PaintingJob.findById(job._id)).status, 'CANCELLED');
+  assert.strictEqual((await PaintingConsultation.findById(cons._id)).status, 'QUOTE_DECLINED');
+});

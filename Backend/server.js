@@ -431,6 +431,8 @@ app.use('/api/notifications', require('./routes/notification.routes'));
 app.use('/api/stock', require('./routes/stock.routes'));
 
 // Public routes (no authentication required)
+// the sitemap at the site root too (point nginx /sitemap.xml here, or let the build write it)
+app.get('/sitemap.xml', require('./controllers/publicControllers/seoController').getSitemapXml);
 app.use('/api/public', require('./routes/public-routes/catalog.routes'));
 app.use('/api/public/promos', require('./routes/public-routes/promo.routes'));
 app.use('/api/public/help-categories', require('./routes/public-routes/helpCategory.routes'));

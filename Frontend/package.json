@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
-    "build": "npx vite build",
+    "build": "npx vite build && node scripts/seo-prerender.mjs",
+    "build:plain": "npx vite build",
+    "seo": "node scripts/seo-prerender.mjs",
     "lint": "eslint .",
     "preview": "vite preview"
   },

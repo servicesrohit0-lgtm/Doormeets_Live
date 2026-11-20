@@ -683,8 +683,30 @@ const userLoad = (req) => (OID(req.params.id) ? PaintingJob.findOne({ _id: req.p
 /** GET /api/users/painting-jobs */
 exports.userList = async (req, res) => {
   try {
-    const jobs = await PaintingJob.find({ userId: req.user.id }).sort({ createdAt: -1 })
+    let jobs = await PaintingJob.find({ userId: req.user.id }).sort({ createdAt: -1 })
       .populate('vendorId', 'name businessName phone').lean();
+
+    // A painting job whose booking was cancelled (by admin, the customer, a vendor ... any path) is cancelled too:
+    // it must not keep asking the customer for an advance. Cancels it here if no other path did.
+    try {
+      const open = jobs.filter((j) => !['COMPLETED', 'CANCELLED'].includes(j.status));
+      if (open.length) {
+        const PaintingConsultation = require('../models/PaintingConsultation');
+        const Booking = require('../models/Booking');
+        const cons = await PaintingConsultation.find({ _id: { $in: open.map((j) => j.consultationId) } }).select('_id bookingId').lean();
+        const bookings = await Booking.find({ _id: { $in: cons.map((c) => c.bookingId).filter(Boolean) }, status: { $in: ['cancelled', 'no_vendors'] } }).select('_id').lean();
+        const dead = new Set(bookings.map((b) => String(b._id)));
+        const deadCons = cons.filter((c) => c.bookingId && dead.has(String(c.bookingId))).map((c) => String(c.consultationId || c._id));
+        const staleIds = open.filter((j) => deadCons.includes(String(j.consultationId))).map((j) => j._id);
+        if (staleIds.length) {
+          await PaintingJob.updateMany({ _id: { $in: staleIds } }, { $set: { status: 'CANCELLED' }, $push: { timeline: { at: new Date(), byType: 'SYSTEM', byName: '', action: 'Cancelled because the booking was cancelled', note: '' } } });
+          await PaintingConsultation.updateMany({ _id: { $in: deadCons } }, { $set: { status: 'QUOTE_DECLINED' } });
+          jobs = jobs.map((j) => (staleIds.some((id) => String(id) === String(j._id)) ? { ...j, status: 'CANCELLED' } : j));
+        }
+      }
+    } catch (healErr) {
+      console.error('[PaintingJob] could not sync cancelled bookings:', healErr.message);
+    }
     res.json({ success: true, data: jobs.map((j) => shape(j, 'user')), today: todayKey() });
   } catch (error) {
     console.error('[PaintingJob] userList error:', error);

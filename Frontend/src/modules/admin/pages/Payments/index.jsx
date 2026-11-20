@@ -7,6 +7,7 @@ import UserPayments from './UserPayments';
 import PaymentReports from './PaymentReports';
 import AdminRevenue from './AdminRevenue';
 import GstOverview from './GstOverview';
+import TdsReport from './TdsReport';
 
 const Payments = () => {
   return (
@@ -23,6 +24,7 @@ const Payments = () => {
           <Route path="vendors" element={<VendorPayments />} />
           <Route path="revenue" element={<AdminRevenue />} />
           <Route path="reports" element={<PaymentReports />} />
+          <Route path="tds" element={<TdsReport />} />
           <Route path="*" element={<Navigate to="overview" replace />} />
         </Routes>
       </div>

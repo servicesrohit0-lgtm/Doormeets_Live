@@ -956,6 +956,40 @@ async function processBookingCompletion(bookingId) {
       }
     }
 
+    // TDS (u/s 194-O): withheld from the vendor's PROFIT on every booking — vendorShare here is already after SGST / CGST,
+    // the platform + level commission and any promo share, so e.g. a vendor profit of ₹50 at 1% loses ₹0.50. It comes out of
+    // vendorShare (so the wallet credit, the cash admin-due, the ledger and the bill all follow) and is recorded on the
+    // booking and as a `tds_deduction` ledger line for the TDS report. Applied once (booking / bill flags), never twice.
+    // Skipped when admin chose to deduct it at withdrawal instead (Settings.tdsDeductOn).
+    const tdsPct = settings && settings.tdsDeductOn === 'withdrawal' ? 0 : Math.max(0, Number(settings?.tdsPercentage ?? 1) || 0);
+    // A retry that starts from a bill which already carries the TDS (vendorShare was seeded from its post-TDS earning) must not take it
+    // again; everything else is recomputed from scratch each run, so the deduction is applied again with it.
+    const tdsAlreadyApplied = bill?.tdsApplied === true;
+    let vendorTds = tdsAlreadyApplied ? (Number(bill?.vendorTds) || Number(booking.vendorTds) || 0) : 0;
+    if (!tdsAlreadyApplied && booking.vendorId && tdsPct > 0 && vendorShare > 0) {
+      const tdsBase = vendorShare;
+      vendorTds = r2(tdsBase * tdsPct / 100);
+      vendorShare = r2(vendorShare - vendorTds);
+      booking.vendorShare = vendorShare;
+      booking.vendorTds = vendorTds;
+      booking.tdsPercentage = tdsPct;
+      booking.tdsBase = r2(tdsBase);
+      if (bill) {
+        bill.vendorServiceEarning = r2((bill.vendorServiceEarning || 0) - vendorTds);
+        bill.vendorTotalEarning = r2((bill.vendorTotalEarning || 0) - vendorTds);
+        bill.vendorTds = vendorTds;
+        bill.tdsApplied = true;
+        await bill.save();
+      }
+      [taxBreakdown, booking.taxBreakdown].forEach((tb) => {
+        if (tb && tb.vendor) {
+          tb.vendor.tdsDeducted = vendorTds;
+          tb.vendor.netPayout = r2((Number(tb.vendor.netPayout) || 0) - vendorTds);
+        }
+      });
+      if (booking.taxBreakdown) booking.markModified('taxBreakdown');
+    }
+
     booking.platformCommission = adminMarginNet;
     booking.platformProfit = parseFloat(
       (adminMarginNet - promoAdminShare - voucherDiscountAmount - loyaltyDiscountAmount).toFixed(2)
@@ -1027,6 +1061,19 @@ async function processBookingCompletion(bookingId) {
         taxBreakdown: taxBreakdown || undefined
       }
     });
+
+    // the TDS ledger line (one per booking)
+    if (vendorTds > 0 && vendorId) {
+      const hasTdsLine = await Transaction.exists({ bookingId: booking._id, type: 'tds_deduction' });
+      if (!hasTdsLine) {
+        await Transaction.create({
+          vendorId, bookingId: booking._id, zoneId: booking.zoneId || null, userId: booking.userId || null,
+          amount: vendorTds, type: 'tds_deduction', status: 'completed', paymentMethod: 'system',
+          description: `TDS ${booking.tdsPercentage || tdsPct}% on vendor profit ₹${booking.tdsBase || ''} for booking #${booking.bookingNumber}`,
+          metadata: { type: 'booking_tds', tdsRate: booking.tdsPercentage || tdsPct, tdsBase: booking.tdsBase, bookingId: String(booking._id), customerGstNo: booking.userGstNumber || null }
+        });
+      }
+    }
 
     // A worker may physically collect the cash, but workers have no wallet: the cash is the VENDOR's
     // (same dues / cash-limit handling as when the vendor collects it), and the ledger below only

@@ -1056,7 +1056,14 @@ const bookingSchema = new mongoose.Schema({
     type: String,
     default: null,
     trim: true
-  }
+  },
+
+  // TDS (u/s 194-O) withheld from the vendor's profit on this booking: tdsPercentage % of tdsBase (the vendor's profit after
+  // SGST / CGST / commissions). The vendor's payout (vendorShare) is already net of it; the platform deposits it with the
+  // government. Written once at completion (services/commissionService.js).
+  vendorTds: { type: Number, default: 0 },
+  tdsPercentage: { type: Number, default: 0 },
+  tdsBase: { type: Number, default: 0 }
 }, {
   timestamps: true
 });

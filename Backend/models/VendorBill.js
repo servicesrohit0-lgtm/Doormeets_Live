@@ -179,6 +179,9 @@ const vendorBillSchema = new mongoose.Schema({
   // later throws/exits) or re-triggered manually, re-running it without this guard silently
   // subtracts the same promo amount again on every retry — with no error, just a wrong number.
   promoDeductionApplied: { type: Boolean, default: false },
+  // TDS withheld from the vendor's earning on this bill, applied once (same retry-guard idea as promoDeductionApplied)
+  tdsApplied: { type: Boolean, default: false },
+  vendorTds: { type: Number, default: 0 },
 
   // ==========================================
   // 5. STATUS & META

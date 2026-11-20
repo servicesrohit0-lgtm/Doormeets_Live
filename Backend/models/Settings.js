@@ -63,6 +63,9 @@ const settingsSchema = new mongoose.Schema({
     min: 0,
     max: 100
   },
+  // Where the TDS is withheld: on EVERY BOOKING (from the vendor's profit after SGST/CGST/commission), or only when the vendor
+  // WITHDRAWS (the older way). Never both, or the vendor would be charged twice.
+  tdsDeductOn: { type: String, enum: ['booking', 'withdrawal'], default: 'booking' },
   // Platform's cut of a vendor's withdrawal is the vendor-level commissionRates below (the same
   // rates set at Admin → Commission) — there is no separate "platform fee" on top of it.
   commissionRates: {

@@ -59,10 +59,12 @@ const PERMISSION_KEYS = [
   'view_payments_vendors',
   'view_payments_revenue',
   'view_payments_reports',
+  'view_payments_tds',
   'view_reports',
   'view_reports_revenue',
   'view_reports_bookings',
   'view_reports_payments',
+  'view_reports_tds',
   'manage_homepage',      // can edit homepage content for their city
   'manage_banners',       // can manage offer banners for their city
   'manage_support',       // can respond to support tickets

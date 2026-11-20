@@ -163,11 +163,13 @@ const getChildRoute = (parentRoute, childName) => {
       "Vendor Payments": "/admin/payments/vendors",
       "Admin Revenue": "/admin/payments/revenue",
       "Payment Reports": "/admin/payments/reports",
+      "TDS": "/admin/payments/tds",
     },
     "/admin/reports": {
       "Revenue Report": "/admin/reports/revenue",
       "Booking Report": "/admin/reports/bookings",
       "Payment Report": "/admin/payments/reports",
+      "TDS Report": "/admin/reports/tds",
     },
     "/admin/notifications": {
       "Push Notifications": "/admin/notifications/push",
@@ -323,10 +325,12 @@ const childPermissionMap = {
   "Vendor Payments": "view_payments_vendors",
   "Admin Revenue": "view_payments_revenue",
   "Payment Reports": "view_payments_reports",
+  "TDS": "view_payments_tds",
   // Reports
   "Revenue Report": "view_reports_revenue",
   "Booking Report": "view_reports_bookings",
   "Payment Report": "view_reports_payments",
+  "TDS Report": "view_reports_tds",
   // Catalog
   "Service Interests": "manage_homepage",
 };

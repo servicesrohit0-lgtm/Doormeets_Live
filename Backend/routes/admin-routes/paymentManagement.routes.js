@@ -6,6 +6,7 @@ const {
   getFinanceOverview,
   getGSTRReport,
   getTDSReport,
+  getTdsRegister,
   getCODReport,
   getPaymentTransactions,
   getRevenueBreakdown,
@@ -22,6 +23,8 @@ router.get('/payments/overview', getFinanceOverview);
 router.get('/payments/reports', getPaymentTransactions);
 router.get('/payments/reports/gst', getGSTRReport);
 router.get('/payments/reports/tds', getTDSReport);
+// the TDS section: every TDS withheld from vendors (booking-wise / vendor-wise, CSV)
+router.get('/payments/tds', getTdsRegister);
 router.get('/payments/reports/cod', getCODReport);
 router.get('/payments/reports/revenue-breakdown', getRevenueBreakdown);
 router.get('/payments/reports/monthly-promo', getMonthlyPromoReport);

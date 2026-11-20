@@ -936,7 +936,9 @@ module.exports = {
       // commission on money that was already net of it. A withdrawal now deducts only TDS —
       // the one thing genuinely still owed on money as it leaves the platform.
       const grossAmount = withdrawal.amount;
-      const tdsAmount = Math.round((grossAmount * tdsRate) / 100);
+      // TDS is withheld on every booking by default (commissionService): then nothing more is taken here. Only the older
+      // "TDS at withdrawal" setting deducts it now.
+      const tdsAmount = settings?.tdsDeductOn === 'withdrawal' ? Math.round((grossAmount * tdsRate) / 100) : 0;
       const netAmount = grossAmount - tdsAmount;
 
       // Deduct from vendor incentives and earnings proportionately

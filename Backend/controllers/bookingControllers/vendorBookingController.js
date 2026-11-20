@@ -2953,6 +2953,13 @@ const completeSelfJob = async (req, res) => {
       });
       if (serviceChargeBreakdown) {
         taxBreakdown.serviceCharge = serviceChargeBreakdown;
+        // the vendor's share of the minimum-cart charge pays SGST / CGST too: it was only in the bill, not in this breakdown,
+        // so the breakdown under-reported the vendor's tax (and net payout) on every booking that had such a charge
+        const scTax = parseFloat(((serviceChargeBreakdown.vendorSgst || 0) + (serviceChargeBreakdown.vendorCgst || 0)).toFixed(2));
+        taxBreakdown.vendor.taxPaid = parseFloat(((taxBreakdown.vendor.taxPaid || 0) + scTax).toFixed(2));
+        taxBreakdown.vendor.netPayout = parseFloat(((taxBreakdown.vendor.netPayout || 0) + (serviceChargeBreakdown.vendorNet || 0)).toFixed(2));
+        taxBreakdown.admin.taxCollectedFromVendor = parseFloat(((taxBreakdown.admin.taxCollectedFromVendor || 0) + scTax).toFixed(2));
+        taxBreakdown.totalTax = parseFloat(((taxBreakdown.totalTax || 0) + scTax).toFixed(2));
       }
       booking.taxBreakdown = taxBreakdown;
       booking.markModified('taxBreakdown');

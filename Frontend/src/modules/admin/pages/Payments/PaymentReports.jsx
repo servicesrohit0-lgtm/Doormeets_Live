@@ -403,6 +403,8 @@ const PaymentReports = () => {
           { key: 'platformTax', header: 'Platform tax', render: (val) => `₹${(val || 0).toLocaleString('en-IN')}` },
           { key: 'vendorEarning', header: 'Vendor earning', render: (val) => `₹${(val || 0).toLocaleString('en-IN')}` },
           { key: 'vendorTax', header: 'Vendor tax', render: (val) => `₹${(val || 0).toLocaleString('en-IN')}` },
+          { key: 'tds', header: 'TDS', render: (val) => `₹${(val || 0).toLocaleString('en-IN')}` },
+          { key: 'gstNo', header: 'GST no.', render: (val) => val || 'null' },
           { key: 'paymentMethod', header: 'Method' },
           {
             key: 'bookingStatus', header: 'Status', render: (val) => (
@@ -657,7 +659,8 @@ const PaymentReports = () => {
                   <div><span className="text-gray-500">Platform tax:</span> <span className="font-semibold">₹{(reportSummary.totalPlatformTax || 0).toLocaleString('en-IN')}</span></div>
                   <div><span className="text-gray-500">Vendor earning:</span> <span className="font-semibold text-green-600">₹{(reportSummary.totalVendorEarning || 0).toLocaleString('en-IN')}</span></div>
                   <div><span className="text-gray-500">Vendor tax:</span> <span className="font-semibold">₹{(reportSummary.totalVendorTax || 0).toLocaleString('en-IN')}</span></div>
-                  <div className="text-[11px] text-gray-400 w-full">Amount = platform earning + platform tax + vendor earning + vendor tax. Date range = the day the booking was made.</div>
+                  <div><span className="text-gray-500">TDS:</span> <span className="font-semibold text-purple-600">₹{(reportSummary.totalTds || 0).toLocaleString('en-IN')}</span></div>
+                  <div className="text-[11px] text-gray-400 w-full">Amount = platform earning + platform tax + vendor earning + vendor tax + TDS. Date range = the day the booking was made.</div>
                 </>
               )}
             </div>

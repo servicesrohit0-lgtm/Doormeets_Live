@@ -167,7 +167,8 @@ const MODULE_SECTIONS = [
           { key: 'view_payments_workers', label: 'Worker Payout Records' },
           { key: 'view_payments_vendors', label: 'Vendor Payout Records' },
           { key: 'view_payments_revenue', label: 'Admin Net Revenue Reports' },
-          { key: 'view_payments_reports', label: 'Standard Payment Statements' }
+          { key: 'view_payments_reports', label: 'Standard Payment Statements' },
+          { key: 'view_payments_tds', label: 'TDS report' }
         ]
       },
       { key: 'view_settlements', label: 'Settlements' },
@@ -235,7 +236,8 @@ const MODULE_SECTIONS = [
         children: [
           { key: 'view_reports_revenue', label: 'Download Revenue Reports' },
           { key: 'view_reports_bookings', label: 'Download Booking Reports' },
-          { key: 'view_reports_payments', label: 'Download Payment Reports' }
+          { key: 'view_reports_payments', label: 'Download Payment Reports' },
+          { key: 'view_reports_tds', label: 'Download TDS Report' }
         ]
       },
       { key: 'manage_settings', label: 'Settings' },

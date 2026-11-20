@@ -96,6 +96,7 @@ exports.updateSettings = async (req, res, next) => {
       servicePayoutPercentage,
       partsPayoutPercentage,
       tdsPercentage,
+      tdsDeductOn,
       vendorCashLimit, // Add this
       walletCreditValue,
       cancellationPenalty,
@@ -250,6 +251,7 @@ exports.updateSettings = async (req, res, next) => {
         servicePayoutPercentage: servicePayoutPercentage !== undefined ? Number(servicePayoutPercentage) : 80,
         partsPayoutPercentage: partsPayoutPercentage !== undefined ? Number(partsPayoutPercentage) : 80,
         tdsPercentage: tdsPercentage !== undefined ? Number(tdsPercentage) : 1,
+        tdsDeductOn: tdsDeductOn === 'withdrawal' ? 'withdrawal' : 'booking',
         vendorCashLimit: vendorCashLimit !== undefined ? Number(vendorCashLimit) : 5000,
         walletCreditValue: walletCreditValue !== undefined ? Number(walletCreditValue) : 10,
         cancellationPenalty: cancellationPenalty !== undefined ? Number(cancellationPenalty) : 50,
@@ -329,6 +331,7 @@ exports.updateSettings = async (req, res, next) => {
       if (servicePayoutPercentage !== undefined) settings.servicePayoutPercentage = servicePayoutPercentage;
       if (partsPayoutPercentage !== undefined) settings.partsPayoutPercentage = partsPayoutPercentage;
       if (tdsPercentage !== undefined) settings.tdsPercentage = tdsPercentage;
+      if (tdsDeductOn !== undefined) settings.tdsDeductOn = tdsDeductOn === 'withdrawal' ? 'withdrawal' : 'booking';
       if (vendorCashLimit !== undefined) settings.vendorCashLimit = vendorCashLimit;
       if (walletCreditValue !== undefined) settings.walletCreditValue = Number(walletCreditValue);
       if (cancellationPenalty !== undefined) settings.cancellationPenalty = cancellationPenalty;
@@ -490,7 +493,11 @@ exports.updateSettings = async (req, res, next) => {
       );
     }
 
-    // Propagate updated commission rates to all existing PricingConfig records if updated
+    // Propagate updated commission rates to all existing PricingConfig records if updated.
+    // The values are written with ONE bulk update (instant), so the page does not wait. The per-document save that re-runs each
+    // config's own post-save sync (the old way: one slow save per config, ~1500 of them, minutes in total) now runs in the
+    // background AFTER the response, so saving the commission is no longer stuck on it.
+    let propagateInBackground = null;
     if (commissionRates !== undefined || commissionPercentage !== undefined) {
       try {
         const PricingConfig = require('../../models/PricingConfig');
@@ -500,16 +507,20 @@ exports.updateSettings = async (req, res, next) => {
         const globalL3 = (commissionRates && commissionRates.level3 !== undefined) ? Number(commissionRates.level3) : settings.commissionRates.level3;
 
         console.log(`Propagating commission settings to PricingConfigs: Plat=${globalPlat}%, L1=${globalL1}%, L2=${globalL2}%, L3=${globalL3}%`);
-
-        // Find all pricing configurations
-        const pricings = await PricingConfig.find({});
-        for (const prc of pricings) {
-          prc.platformCommission = globalPlat;
-          prc.l1Commission = globalL1;
-          prc.l2Commission = globalL2;
-          prc.l3Commission = globalL3;
-          await prc.save(); // Save individually to trigger mongoose post-save hooks for synchronization
-        }
+        const values = { platformCommission: globalPlat, l1Commission: globalL1, l2Commission: globalL2, l3Commission: globalL3 };
+        await PricingConfig.updateMany({}, { $set: values });
+        propagateInBackground = async () => {
+          const ids = await PricingConfig.find({}).select('_id').lean();
+          for (const { _id } of ids) {
+            try {
+              const prc = await PricingConfig.findById(_id);
+              if (!prc) continue;
+              Object.assign(prc, values);
+              await prc.save(); // runs the post-save synchronization hooks
+            } catch (e) { console.error('Commission sync for one pricing config failed:', e.message); }
+          }
+          console.log(`Commission sync finished for ${ids.length} pricing configs.`);
+        };
       } catch (propError) {
         console.error('Error propagating commission rates to PricingConfig:', propError);
       }
@@ -524,6 +535,7 @@ exports.updateSettings = async (req, res, next) => {
       message: 'System settings updated successfully',
       settings: savedSettings
     });
+    if (propagateInBackground) setImmediate(() => { propagateInBackground().catch((e) => console.error('Commission background sync failed:', e.message)); });
   } catch (error) {
     console.error('Error updating settings:', error);
     res.status(500).json({

@@ -27,6 +27,7 @@ const CommissionSettings = () => {
       level3: 2.0
     },
     tdsPercentage: 1,
+    tdsDeductOn: 'booking',
     commissionPercentage: 20
   });
 
@@ -44,6 +45,7 @@ const CommissionSettings = () => {
           commissionRates: s.commissionRates || { level1: 10, level2: 15, level3: 20 },
           platformFeeRates: s.platformFeeRates || { level1: 0.5, level2: 1.0, level3: 2.0 },
           tdsPercentage: s.tdsPercentage || 1,
+          tdsDeductOn: s.tdsDeductOn || 'booking',
           commissionPercentage: s.commissionPercentage !== undefined ? s.commissionPercentage : 20
         });
       }
@@ -185,6 +187,15 @@ const CommissionSettings = () => {
                   </div>
                 </div>
                 <p className="text-[10px] text-emerald-600 font-medium">Standard TDS as per Section 194-O (usually 1%).</p>
+                <label className="mt-3 block">
+                  <span className="block text-[10px] font-bold uppercase tracking-wide text-emerald-700 mb-1">Withhold TDS</span>
+                  <select value={settings.tdsDeductOn} onChange={(e) => setSettings((prev) => ({ ...prev, tdsDeductOn: e.target.value }))}
+                    className="w-full rounded-lg border border-emerald-200 bg-white px-3 py-2 text-xs font-bold text-emerald-800 focus:outline-none">
+                    <option value="booking">On every booking (from the vendor's profit after SGST / CGST)</option>
+                    <option value="withdrawal">Only when the vendor withdraws (older way)</option>
+                  </select>
+                </label>
+                <p className="mt-1 text-[10px] text-emerald-600">Never both: with "on every booking", a withdrawal takes no second TDS. See Payments → TDS for the report.</p>
               </div>
 
             </div>

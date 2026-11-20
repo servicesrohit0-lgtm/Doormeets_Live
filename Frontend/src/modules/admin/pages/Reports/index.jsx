@@ -16,6 +16,7 @@ import RevenueReport from './RevenueReport';
 import BookingReport from './BookingReport';
 import VendorReport from './VendorReport';
 import WorkerReport from './WorkerReport';
+import TdsReport from '../Payments/TdsReport';
 
 const ReportsOverview = () => {
   const [loading, setLoading] = useState(true);
@@ -403,6 +404,7 @@ const Reports = () => {
         <Route index element={<ReportsOverview />} />
         <Route path="revenue" element={<RevenueReport />} />
         <Route path="bookings" element={<BookingReport />} />
+        <Route path="tds" element={<TdsReport />} />
         <Route path="vendors" element={<VendorReport />} />
         <Route path="workers" element={<WorkerReport />} />
       </Routes>

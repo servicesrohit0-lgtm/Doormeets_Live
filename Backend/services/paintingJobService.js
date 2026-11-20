@@ -167,7 +167,10 @@ const settlementOf = async (job, { quotation, vendor, fresh = false } = {}) => {
   [[adv, job.advance], [bal, job.balance]].forEach(([amt, p]) => {
     if (amt > 0) heldBy[p.method === 'online' ? 'platform' : 'vendor'] += amt;
   });
-  const vendorNet = d.net;
+  // TDS: withheld from the vendor's earning (after SGST / CGST), exactly like on a booking
+  const tdsPct = settings?.tdsDeductOn === 'withdrawal' ? 0 : Math.max(0, Number(settings?.tdsPercentage ?? 1) || 0);
+  const vendorTds = r2((d.net * tdsPct) / 100);
+  const vendorNet = r2(d.net - vendorTds);
   const locked = !fresh && job.payout?.settled ? job.payout : null; // a settled job keeps the figures it was settled with
   // positive = the vendor holds more cash than their own payout, so they owe the platform;
   // negative = the platform holds money that belongs to the vendor and has to pay it out.
@@ -184,6 +187,7 @@ const settlementOf = async (job, { quotation, vendor, fresh = false } = {}) => {
       share: vendorShare,
       sgstPercent: sgstPct, cgstPercent: cgstPct, taxPercent: totalPct,
       sgst: d.sgst, cgst: d.cgst, taxableShare: d.taxableBase,
+      tdsPercent: tdsPct, tds: vendorTds, netBeforeTds: d.net,
       netPayout: vendorNet
     },
     vendorOwesPlatform,
@@ -192,7 +196,7 @@ const settlementOf = async (job, { quotation, vendor, fresh = false } = {}) => {
   if (locked) {
     result.total = r2(locked.total);
     result.platform = { percent: r2(100 - locked.vendorPercent), share: r2(locked.platformShare), gst: r2(locked.platformGst), netProfit: r2(locked.platformNet) };
-    result.vendor = { ...result.vendor, percent: locked.vendorPercent, share: r2(locked.vendorShare), sgst: r2(locked.vendorSgst), cgst: r2(locked.vendorCgst), netPayout: r2(locked.vendorNet) };
+    result.vendor = { ...result.vendor, percent: locked.vendorPercent, share: r2(locked.vendorShare), sgst: r2(locked.vendorSgst), cgst: r2(locked.vendorCgst), tds: r2(locked.vendorTds || 0), netBeforeTds: r2(locked.vendorNetBeforeTds || locked.vendorNet), netPayout: r2(locked.vendorNet) };
     result.vendorOwesPlatform = r2(locked.adminDue - locked.creditedToWallet);
     result.settled = { at: locked.settledAt, creditedToWallet: r2(locked.creditedToWallet), cashKept: r2(locked.cashKept), adminDue: r2(locked.adminDue) };
   }
@@ -256,11 +260,12 @@ const settleJobPayout = async (jobOrId) => {
       if (credit > 0) lines.push({ ...base, type: 'earnings_credit', amount: credit, status: 'completed', paymentMethod: 'system', description: `Painting payout ₹${credit} for ${job.jobNumber} credited to your wallet (customer paid ₹${P} online to the platform; your earning ₹${N}${C > 0 ? `, ₹${C} already collected in cash` : ''})`, metadata: { ...base.metadata, addedToWallet: true } });
       if (cashKept > 0) lines.push({ ...base, type: 'earnings_credit', amount: cashKept, status: 'completed', paymentMethod: 'system', description: `Cash earnings ₹${cashKept} for painting job ${job.jobNumber} (collected in cash, not added to wallet)`, metadata: { ...base.metadata, addedToWallet: false, isCash: true } });
       if (adminDue > 0) lines.push({ ...base, type: 'cash_collection', amount: adminDue, status: 'completed', paymentMethod: 'cash', description: `COD Admin Due of ₹${adminDue} recorded for painting job ${job.jobNumber} (Cash collected: ₹${C}, Vendor earning: ₹${N})` });
+      if ((s.vendor.tds || 0) > 0) lines.push({ ...base, type: 'tds_deduction', amount: s.vendor.tds, status: 'completed', paymentMethod: 'system', description: `TDS ${s.vendor.tdsPercent}% on vendor earning ₹${s.vendor.netBeforeTds} for painting job ${job.jobNumber}`, metadata: { ...base.metadata, type: 'painting_tds', tdsRate: s.vendor.tdsPercent, tdsBase: s.vendor.netBeforeTds } });
       if (lines.length) await Transaction.insertMany(lines);
 
       await PaintingJob.updateOne({ _id: job._id }, { $set: {
         'payout.vendorId': job.vendorId, 'payout.total': s.total, 'payout.vendorPercent': s.vendor.percent, 'payout.vendorShare': s.vendor.share,
-        'payout.vendorSgst': s.vendor.sgst, 'payout.vendorCgst': s.vendor.cgst, 'payout.vendorNet': N,
+        'payout.vendorSgst': s.vendor.sgst, 'payout.vendorCgst': s.vendor.cgst, 'payout.vendorNet': N, 'payout.vendorTds': s.vendor.tds || 0, 'payout.vendorNetBeforeTds': s.vendor.netBeforeTds || N,
         'payout.platformShare': s.platform.share, 'payout.platformGst': s.platform.gst, 'payout.platformNet': s.platform.netProfit,
         'payout.heldByVendor': C, 'payout.heldByPlatform': P, 'payout.creditedToWallet': credit, 'payout.cashKept': cashKept, 'payout.adminDue': adminDue
       }, $push: { timeline: { at: new Date(), byType: 'SYSTEM', byName: '', action: 'Vendor payout settled', note: `Earning ₹${N} (${s.vendor.percent}% of ₹${s.total} − tax). ${credit > 0 ? `₹${credit} credited to the vendor wallet. ` : ''}${cashKept > 0 ? `₹${cashKept} kept in cash. ` : ''}${adminDue > 0 ? `₹${adminDue} due to admin.` : ''}`.trim() } } });

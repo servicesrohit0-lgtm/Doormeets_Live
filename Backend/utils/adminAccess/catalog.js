@@ -89,6 +89,7 @@ const PAGES = [
   { id: 'payments_workers', group: 'Financial Management', parent: 'Payments', child: 'Worker Payments', routes: ['/admin/payments/workers'], actions: ['view'], legacyKeys: ['view_payments', 'view_payments_workers'] },
   { id: 'payments_vendors', group: 'Financial Management', parent: 'Payments', child: 'Vendor Payments', routes: ['/admin/payments/vendors'], actions: ['view'], legacyKeys: ['view_payments', 'view_payments_vendors'] },
   { id: 'payments_revenue', group: 'Financial Management', parent: 'Payments', child: 'Admin Revenue', routes: ['/admin/payments/revenue'], actions: ['view'], legacyKeys: ['view_payments', 'view_payments_revenue'] },
+  { id: 'payments_tds', group: 'Financial Management', parent: 'Payments', child: 'TDS', routes: ['/admin/payments/tds'], actions: ['view', 'export'], hints: { view: 'TDS withheld from vendors' }, legacyKeys: ['view_payments', 'view_payments_tds'] },
   { id: 'payments_reports', group: 'Financial Management', parent: 'Payments', child: 'Payment Reports', routes: ['/admin/payments/reports'], actions: ['view', 'export'], legacyKeys: ['view_payments', 'view_payments_reports', 'view_reports', 'view_reports_payments'] },
   { id: 'settlements_pending', group: 'Financial Management', parent: 'Settlements', child: 'Pending', routes: ['/admin/settlements/pending'], actions: ['view', 'approve'], legacyKeys: ['view_settlements'] },
   { id: 'settlements_withdrawals', group: 'Financial Management', parent: 'Settlements', child: 'Withdrawals', routes: ['/admin/settlements/withdrawals'], actions: ['view', 'approve'], legacyKeys: ['view_settlements'] },
@@ -131,6 +132,7 @@ const PAGES = [
   // SYSTEM MANAGEMENT
   { id: 'reports_revenue', group: 'System Management', parent: 'Reports', child: 'Revenue Report', routes: ['/admin/reports/revenue'], actions: ['view', 'export'], legacyKeys: ['view_reports', 'view_reports_revenue'] },
   { id: 'reports_bookings', group: 'System Management', parent: 'Reports', child: 'Booking Report', routes: ['/admin/reports/bookings'], actions: ['view', 'export'], legacyKeys: ['view_reports', 'view_reports_bookings'] },
+  { id: 'reports_tds', group: 'System Management', parent: 'Reports', child: 'TDS Report', routes: ['/admin/reports/tds'], actions: ['view', 'export'], hints: { view: 'TDS withheld from vendors' }, legacyKeys: ['view_reports', 'view_reports_tds'] },
   { id: 'settings', group: 'System Management', parent: 'Settings', child: null, routes: ['/admin/settings'], actions: ['view', 'configure'], legacyKeys: ['manage_settings'] },
   { id: 'admin_management', group: 'System Management', parent: 'Admin Management', child: null, routes: ['/admin/admin-management'], actions: ['view', 'create', 'edit', 'delete', 'approve'], legacyKeys: [], superOnly: true },
   // Phase 2: audit trail of admin changes and logins (who sees whose logs: activityLogController)

@@ -130,3 +130,16 @@ test('the vendor is paid only after ALL the visit days are done', async () => {
   assert.ok(await settleJobPayout(job), 'all visits done and everything paid');
   assert.ok((await Vendor.findById(vendor._id)).wallet.earnings > 0);
 });
+
+test('painting payout: 1% TDS is withheld from the vendor earning (after SGST / CGST) and recorded', async () => {
+  const { vendor, user } = await setup(80);
+  const job = await mkJob(vendor, user, { total: 1000, advance: { amount: 400, method: 'online' }, balance: { amount: 600, method: 'online' } });
+  await settleJobPayout(job);
+  const j = await PaintingJob.findById(job._id);
+  assert.ok(j.payout.vendorTds > 0, 'TDS withheld');
+  assert.strictEqual(j.payout.vendorTds, r2(j.payout.vendorNetBeforeTds * 0.01), '1% of the earning after SGST / CGST');
+  assert.strictEqual(j.payout.vendorNet, r2(j.payout.vendorNetBeforeTds - j.payout.vendorTds), 'the payout is net of the TDS');
+  assert.strictEqual((await Vendor.findById(vendor._id)).wallet.earnings, j.payout.vendorNet);
+  const tx = await Transaction.find({ vendorId: vendor._id, type: 'tds_deduction' });
+  assert.strictEqual(tx.length, 1); assert.strictEqual(tx[0].amount, j.payout.vendorTds);
+});

@@ -1035,7 +1035,8 @@ const SettlementManagement = () => {
           // locked in yet). For an approved/rejected one, use what was actually recorded at the time
           // (withdrawal.tdsRate/tdsAmount/netAmount) — the setting may have changed since.
           const tdsPct = isPending ? (settings?.tdsPercentage || 1) : (request.tdsRate ?? settings?.tdsPercentage ?? 1);
-          const tdsAmount = isPending ? Math.round((request.amount * tdsPct) / 100) : (request.tdsAmount ?? 0);
+          // TDS is already withheld on every booking, so a withdrawal takes none unless admin chose "TDS at withdrawal"
+          const tdsAmount = isPending ? (settings?.tdsDeductOn === 'withdrawal' ? Math.round((request.amount * tdsPct) / 100) : 0) : (request.tdsAmount ?? 0);
           const netPayout = isPending ? Math.max(0, request.amount - tdsAmount) : (request.netAmount ?? request.amount);
 
           return (

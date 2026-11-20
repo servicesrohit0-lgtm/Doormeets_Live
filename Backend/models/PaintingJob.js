@@ -137,7 +137,9 @@ const paintingJobSchema = new mongoose.Schema({
     vendorShare: { type: Number, default: 0 },      // total x vendorPercent
     vendorSgst: { type: Number, default: 0 },
     vendorCgst: { type: Number, default: 0 },
-    vendorNet: { type: Number, default: 0 },        // what the vendor earns (share - vendor taxes)
+    vendorTds: { type: Number, default: 0 },        // TDS withheld from the vendor's earning (tdsPercentage % of vendorNetBeforeTds)
+    vendorNetBeforeTds: { type: Number, default: 0 },
+    vendorNet: { type: Number, default: 0 },        // what the vendor earns (share - vendor taxes - TDS)
     platformShare: { type: Number, default: 0 },
     platformGst: { type: Number, default: 0 },
     platformNet: { type: Number, default: 0 },

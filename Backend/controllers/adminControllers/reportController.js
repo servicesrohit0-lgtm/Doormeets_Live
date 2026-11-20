@@ -6,6 +6,7 @@ const User = require('../../models/User');
 const Settings = require('../../models/Settings');
 const PlatformEarning = require('../../models/PlatformEarning');
 const { BOOKING_STATUS, PAYMENT_STATUS } = require('../../utils/constants');
+const { splitBookingMoney } = require('../../utils/bookingMoneySplit');
 const {
   getVendorQueryFilter,
   getBookingQueryFilter,
@@ -168,12 +169,14 @@ const money2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
  * date is its own column. (`?dateBy=completed` filters on the completion date instead.) Cancelled, unpaid and
  * still-running bookings are not transactions and are left out.
  *
- * What the customer paid is split into four parts that ALWAYS add up to the amount:
+ * What the customer paid is split into five parts that ALWAYS add up to the amount:
  *   platformEarning  the platform's profit, after its own tax          (the remainder: amount - the other three)
  *   platformTax      the GST the platform pays on its margin           (booking.adminMarginGst)
  *   vendorEarning    the vendor's profit, after the vendor's taxes     (booking.vendorShare = the vendor's net payout)
  *   vendorTax        the SGST + CGST charged to the vendor             (booking.taxBreakdown.vendor.taxPaid)
- *   amount           = platformEarning + platformTax + vendorEarning + vendorTax
+ *   tds              the TDS (u/s 194-O) withheld from the vendor's profit on this booking (booking.vendorTds)
+ *   amount           = platformEarning + platformTax + vendorEarning + vendorTax + tds
+ * gstNo is the customer's GST number if they gave one on the booking, else null.
  * The totals cover EVERY row of the date range (not just the page on screen) and the CSV has every row.
  */
 const getPaymentTransactions = async (req, res) => {
@@ -190,7 +193,7 @@ const getPaymentTransactions = async (req, res) => {
     const bookingFilter = await getBookingQueryFilter(req.user);
     addScope(query, bookingFilter);
 
-    const SELECT = 'bookingNumber finalAmount paymentMethod paymentStatus status createdAt completedAt razorpayPaymentId vendorBillId vendorId userId serviceId vendorShare adminCommission adminMarginGst taxBreakdown.vendor.taxPaid';
+    const SELECT = 'bookingNumber finalAmount paymentMethod paymentStatus status createdAt completedAt razorpayPaymentId vendorBillId vendorId userId serviceId vendorShare adminCommission adminMarginGst taxBreakdown vendorTds userGstNumber originalAmount basePrice penalty promoDiscountAmount voucherDiscountAmount loyaltyDiscountAmount';
     const rowsOf = async (bookings) => {
       const bills = await VendorBill.find({ bookingId: { $in: bookings.map((b) => b._id) } }).lean();
       const billMap = {};
@@ -201,12 +204,7 @@ const getPaymentTransactions = async (req, res) => {
         const vName = vendorObj ? (vendorObj.name?.trim() || vendorObj.businessName?.trim()) : null;
         const vPhone = vendorObj?.phone?.trim();
         const vendorDisplay = vendorObj ? (vName || (vPhone ? `Vendor ${vPhone}` : 'Vendor')) : 'Unassigned';
-        const amount = money2(bill?.grandTotal ?? b.finalAmount);
-        // the four parts of what the customer paid
-        const vendorEarning = money2(b.vendorShare ?? bill?.vendorTotalEarning ?? 0);
-        const vendorTax = money2(b.taxBreakdown?.vendor?.taxPaid ?? ((Number(bill?.vendorServiceSgst) || 0) + (Number(bill?.vendorServiceCgst) || 0)));
-        const platformTax = money2(b.adminMarginGst ?? bill?.adminMarginGst ?? 0);
-        const platformEarning = money2(amount - vendorEarning - vendorTax - platformTax); // the rest is the platform's profit
+        const { amount, platformEarning, platformTax, vendorEarning, vendorTax, tds } = splitBookingMoney(b, bill);
         return {
           date: b.createdAt,
           completedOn: b.completedAt || null,
@@ -219,6 +217,8 @@ const getPaymentTransactions = async (req, res) => {
           platformTax,
           vendorEarning,
           vendorTax,
+          tds,
+          gstNo: b.userGstNumber || null,
           paymentMethod: b.paymentMethod || 'N/A',
           paymentStatus: b.paymentStatus || 'N/A',
           bookingStatus: b.status,
@@ -241,8 +241,9 @@ const getPaymentTransactions = async (req, res) => {
       acc.totalPlatformTax += row.platformTax;
       acc.totalVendorEarning += row.vendorEarning;
       acc.totalVendorTax += row.vendorTax;
+      acc.totalTds += row.tds;
       return acc;
-    }, { totalAmount: 0, totalPlatformEarning: 0, totalPlatformTax: 0, totalVendorEarning: 0, totalVendorTax: 0 });
+    }, { totalAmount: 0, totalPlatformEarning: 0, totalPlatformTax: 0, totalVendorEarning: 0, totalVendorTax: 0, totalTds: 0 });
     Object.keys(totalsResult).forEach((k) => { totalsResult[k] = money2(totalsResult[k]); });
     totalsResult.transactions = totalCount;
     // older names, kept so nothing that still reads them breaks
@@ -254,7 +255,7 @@ const getPaymentTransactions = async (req, res) => {
       // the whole range, dates as readable IST text, a totals line at the end
       const csvRows = everyRow.map((r) => ({ ...r, date: istText(r.date), completedOn: istText(r.completedOn) }));
       if (csvRows.length) {
-        csvRows.push({ date: 'TOTAL', completedOn: '', bookingNumber: `${csvRows.length} bookings`, service: '', customer: '', vendor: '', amount: totalsResult.totalAmount, platformEarning: totalsResult.totalPlatformEarning, platformTax: totalsResult.totalPlatformTax, vendorEarning: totalsResult.totalVendorEarning, vendorTax: totalsResult.totalVendorTax, paymentMethod: '', paymentStatus: '', bookingStatus: '', transactionId: '' });
+        csvRows.push({ date: 'TOTAL', completedOn: '', bookingNumber: `${csvRows.length} bookings`, service: '', customer: '', vendor: '', amount: totalsResult.totalAmount, platformEarning: totalsResult.totalPlatformEarning, platformTax: totalsResult.totalPlatformTax, vendorEarning: totalsResult.totalVendorEarning, vendorTax: totalsResult.totalVendorTax, tds: totalsResult.totalTds, gstNo: '', paymentMethod: '', paymentStatus: '', bookingStatus: '', transactionId: '' });
       }
       return sendCSV(res, csvRows, 'payment_transactions');
     }
@@ -277,6 +278,75 @@ const getPaymentTransactions = async (req, res) => {
   } catch (error) {
     console.error('Payment transactions error:', error);
     res.status(500).json({ success: false, message: 'Failed to fetch payment transactions' });
+  }
+};
+
+/**
+ * TDS register (Admin > TDS): every rupee of TDS withheld from vendors, so it can be deposited and filed.
+ *   Booking       1% (Settings.tdsPercentage) of the vendor's profit after SGST / CGST / commissions, taken when the booking completes
+ *   Painting job  the same, taken from the vendor's earning when the painting job is settled
+ *   Withdrawal    the older way (TDS taken when a vendor withdrew) - old withdrawals, and only if Settings.tdsDeductOn = withdrawal
+ * Dated by the day it was deducted (completion / settlement / approval), in IST.
+ *   GET /api/admin/payments/tds?startDate&endDate[&source=booking|painting|withdrawal][&view=vendor][&format=csv]
+ */
+const getTdsRegister = async (req, res) => {
+  try {
+    const { startDate, endDate, source, view = 'detail', format = 'json' } = req.query;
+    const range = istRange(startDate, endDate);
+    const PaintingJob = require('../../models/PaintingJob');
+    const Withdrawal = require('../../models/Withdrawal');
+    const { getZoneMatchFilter } = require('../../utils/adminFilterHelper');
+    const bookingFilter = await getBookingQueryFilter(req.user);
+    const rows = [];
+    const vendorInfo = (v) => ({ vendor: v ? (v.name?.trim() || v.businessName?.trim() || `Vendor ${v.phone || ''}`.trim()) : 'Unassigned', vendorPhone: v?.phone || '', vendorPan: v?.pan?.number || null });
+
+    if (!source || source === 'booking') {
+      const q = { vendorTds: { $gt: 0 } };
+      if (range) q.completedAt = { $gte: range.from, $lte: range.to };
+      addScope(q, bookingFilter);
+      const bookings = await Booking.find(q).populate('vendorId', 'name businessName phone pan').select('bookingNumber completedAt finalAmount vendorTds tdsPercentage tdsBase userGstNumber vendorId serviceName').sort({ completedAt: -1 }).limit(50000).lean();
+      bookings.forEach((b) => rows.push({ date: b.completedAt, source: 'Booking', reference: b.bookingNumber, ...vendorInfo(b.vendorId), service: b.serviceName || '', bookingAmount: money2(b.finalAmount), tdsBase: money2(b.tdsBase), tdsRate: b.tdsPercentage || 0, tds: money2(b.vendorTds), customerGstNo: b.userGstNumber || null, _vendorId: String(b.vendorId?._id || '') }));
+    }
+    if (!source || source === 'painting') {
+      const jq = { 'payout.settled': true, 'payout.vendorTds': { $gt: 0 } };
+      if (range) jq['payout.settledAt'] = { $gte: range.from, $lte: range.to };
+      const zf = await getZoneMatchFilter(req.user, 'zoneId');
+      Object.assign(jq, zf);
+      const jobs = await PaintingJob.find(jq).populate('vendorId', 'name businessName phone pan').select('jobNumber totalAmount payout vendorId').limit(50000).lean();
+      jobs.forEach((j) => rows.push({ date: j.payout.settledAt, source: 'Painting job', reference: j.jobNumber, ...vendorInfo(j.vendorId), service: 'Painting', bookingAmount: money2(j.totalAmount), tdsBase: money2(j.payout.vendorNetBeforeTds), tdsRate: j.payout.vendorNetBeforeTds ? money2((j.payout.vendorTds / j.payout.vendorNetBeforeTds) * 100) : 0, tds: money2(j.payout.vendorTds), customerGstNo: null, _vendorId: String(j.vendorId?._id || '') }));
+    }
+    if (!source || source === 'withdrawal') {
+      const wq = { status: 'approved', tdsAmount: { $gt: 0 } };
+      if (range) wq.processedDate = { $gte: range.from, $lte: range.to };
+      const ws = await Withdrawal.find(wq).populate('vendorId', 'name businessName phone pan').select('amount tdsAmount tdsRate processedDate vendorId').limit(50000).lean();
+      ws.forEach((w) => rows.push({ date: w.processedDate, source: 'Withdrawal', reference: 'Withdrawal', ...vendorInfo(w.vendorId), service: '', bookingAmount: money2(w.amount), tdsBase: money2(w.amount), tdsRate: w.tdsRate || 0, tds: money2(w.tdsAmount), customerGstNo: null, _vendorId: String(w.vendorId?._id || '') }));
+    }
+    rows.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+
+    const bySource = {};
+    rows.forEach((r) => { bySource[r.source] = money2((bySource[r.source] || 0) + r.tds); });
+    const vendors = new Map();
+    rows.forEach((r) => {
+      const v = vendors.get(r._vendorId) || { vendor: r.vendor, vendorPhone: r.vendorPhone, vendorPan: r.vendorPan, entries: 0, tdsBase: 0, tds: 0 };
+      v.entries += 1; v.tdsBase = money2(v.tdsBase + r.tdsBase); v.tds = money2(v.tds + r.tds); vendors.set(r._vendorId, v);
+    });
+    const vendorRows = [...vendors.values()].sort((a, b) => b.tds - a.tds);
+    const totals = { totalTds: money2(rows.reduce((t, r) => t + r.tds, 0)), totalBase: money2(rows.reduce((t, r) => t + r.tdsBase, 0)), entries: rows.length, vendors: vendorRows.length, bySource };
+
+    if (format === 'csv') {
+      if (view === 'vendor') {
+        const out = vendorRows.map((v) => ({ vendor: v.vendor, vendorPhone: v.vendorPhone, vendorPan: v.vendorPan, entries: v.entries, tdsBase: v.tdsBase, tds: v.tds }));
+        if (out.length) out.push({ vendor: 'TOTAL', vendorPhone: '', vendorPan: '', entries: totals.entries, tdsBase: totals.totalBase, tds: totals.totalTds });
+        return sendCSV(res, out, 'tds_vendor_wise');
+      }
+      const out = rows.map(({ _vendorId, ...r }) => ({ ...r, date: istText(r.date) }));
+      if (out.length) out.push({ date: 'TOTAL', source: '', reference: `${out.length} entries`, vendor: '', vendorPhone: '', vendorPan: '', service: '', bookingAmount: '', tdsBase: totals.totalBase, tdsRate: '', tds: totals.totalTds, customerGstNo: '' });
+      return sendCSV(res, out, 'tds_register');
+    }
+    res.status(200).json({ success: true, data: view === 'vendor' ? vendorRows : rows.map(({ _vendorId, ...r }) => r), totals });
+  } catch (error) {
+    console.error('TDS register error:', error);
+    res.status(500).json({ success: false, message: 'Failed to load the TDS report' });
   }
 };
 
@@ -833,6 +903,7 @@ module.exports = {
   getPaymentTransactions,
   getGSTRReport,
   getTDSReport,
+  getTdsRegister,
   getCODReport,
   getRevenueBreakdown,
   getMonthlyPromoReport

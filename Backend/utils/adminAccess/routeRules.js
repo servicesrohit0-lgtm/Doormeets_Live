@@ -83,6 +83,8 @@ const RULES = [
   ['GET', '/api/admin/crm/search-details', [...USER_VIEW, ...VENDOR_LISTS], 'view'],
   ['GET', '/api/admin/crm/people/template', 'users_all', 'create'],
   ['GET', '/api/admin/crm/people/export', PEOPLE_EDIT, 'export'],
+  ['POST', '/api/admin/crm/people/mark-exported', PEOPLE_EDIT, 'export'],
+  ['POST', '/api/admin/crm/people/:id/sync', PEOPLE_EDIT, 'edit'],
   ['POST', '/api/admin/crm/people/import', 'users_all', 'create'],
   ['POST', '/api/admin/crm/people', 'users_all', 'create'],
   ['PUT', '/api/admin/crm/people/:id', PEOPLE_EDIT, 'edit'],

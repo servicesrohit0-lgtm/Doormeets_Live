@@ -246,11 +246,26 @@ export const adminCrmService = {
     } catch (e) { return fail(e, 'Could not download the sample file'); }
   },
 
+  // mode 'latest' = only people who are new or changed since the last export; 'all' = everyone.
+  // Returns { rows }; a Latest export with nothing new is not saved (rows = 0).
   exportList: async (params) => {
     try {
       const res = await api.get('/admin/crm/people/export', { params, responseType: 'blob', timeout: 120000 });
+      const rows = Number(res.headers['x-export-rows']);
+      if (params.mode === 'latest' && rows === 0) return { rows: 0 };
       saveFile(res.data, `doormeets-${params.segment || 'users'}.xlsx`, res.headers);
+      return { rows: Number.isFinite(rows) ? rows : null };
     } catch (e) { return fail(e, 'Could not download the list'); }
+  },
+  /** count the whole current list as already shared (no file) */
+  markExported: async (params) => {
+    try { return unwrap(await api.post('/admin/crm/people/mark-exported', null, { params })); }
+    catch (e) { return fail(e, 'Could not mark the list'); }
+  },
+  /** put one person in the next Latest info export */
+  sync: async (id) => {
+    try { return unwrap(await api.post(`/admin/crm/people/${id}/sync`)); }
+    catch (e) { return fail(e, 'Could not sync'); }
   }
 };
 

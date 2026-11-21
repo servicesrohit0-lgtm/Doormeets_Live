@@ -434,9 +434,12 @@ const downloadTemplate = async (req, res) => {
 const exportPeople = async (req, res) => {
   try {
     const segment = req.query.segment === 'customers' ? 'customers' : 'users';
+    // mode=latest: only people who are new or whose details changed since they were last exported; mode=all (default): everyone
+    const latest = req.query.mode === 'latest';
     const match = await buildMatch(req);
     const rows = await User.aggregate([
       { $match: match },
+      ...(latest ? [people.LATEST_STAGE] : []),
       ...STATS_STAGES,
       { $match: segment === 'customers' ? { 'stats.completed': { $gt: 0 } } : { 'stats.completed': { $lte: 0 } } },
       { $sort: { createdAt: -1 } },
@@ -471,11 +474,45 @@ const exportPeople = async (req, res) => {
     }));
 
     const stamp = new Date().toISOString().slice(0, 10);
-    await sendWorkbook(res, wb, `doormeets-${segment}-${stamp}.xlsx`);
+    // the people who went out in a "Latest info" file are now "shared": they only come again after they change
+    if (latest && rows.length) await User.updateMany({ _id: { $in: rows.map((r) => r._id) } }, { $set: { 'crm.exportedAt': new Date() } });
+    res.setHeader('X-Export-Rows', String(rows.length));
+    res.setHeader('Access-Control-Expose-Headers', 'X-Export-Rows, Content-Disposition');
+    await sendWorkbook(res, wb, `doormeets-${segment}${latest ? '-latest' : ''}-${stamp}.xlsx`);
   } catch (error) {
     console.error('[CRM] exportPeople error:', error);
     res.status(500).json({ success: false, message: 'Could not build the file' });
   }
 };
 
-module.exports = { importPeople, downloadTemplate, exportPeople };
+/** POST /api/admin/crm/people/mark-exported?segment=...&<same filters> — count the whole current list as already shared (no file) */
+const markExported = async (req, res) => {
+  try {
+    const segment = req.query.segment === 'customers' ? 'customers' : 'users';
+    const match = await buildMatch(req);
+    const ids = await User.aggregate([
+      { $match: match }, ...STATS_STAGES,
+      { $match: segment === 'customers' ? { 'stats.completed': { $gt: 0 } } : { 'stats.completed': { $lte: 0 } } },
+      { $project: { _id: 1 } }
+    ]).allowDiskUse(true);
+    if (ids.length) await User.updateMany({ _id: { $in: ids.map((r) => r._id) } }, { $set: { 'crm.exportedAt': new Date() } });
+    res.json({ success: true, count: ids.length, message: `${ids.length} people marked as already shared` });
+  } catch (error) {
+    console.error('[CRM] markExported error:', error);
+    res.status(500).json({ success: false, message: 'Could not mark the list' });
+  }
+};
+
+/** POST /api/admin/crm/people/:id/sync — put this person in the next "Latest info" export */
+const syncPerson = async (req, res) => {
+  try {
+    const r = await User.updateOne({ _id: req.params.id }, { $set: { 'crm.changedAt': new Date() } });
+    if (!r.matchedCount) return res.status(404).json({ success: false, message: 'Person not found' });
+    res.json({ success: true, message: 'Will be in the next Latest info export' });
+  } catch (error) {
+    console.error('[CRM] syncPerson error:', error);
+    res.status(500).json({ success: false, message: 'Could not sync' });
+  }
+};
+
+module.exports = { importPeople, downloadTemplate, exportPeople, markExported, syncPerson };

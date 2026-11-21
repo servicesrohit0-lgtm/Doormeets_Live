@@ -48,10 +48,12 @@ router.get('/people', people.listPeople);
 router.get('/people/stats', people.peopleStats);
 router.get('/people/template', imports.downloadTemplate);
 router.get('/people/export', imports.exportPeople);
+router.post('/people/mark-exported', imports.markExported);
 router.get('/search-details', people.searchDetails);
 router.post('/people/import', canZoneEdit, readSheetFile, imports.importPeople);
 router.post('/people', canZoneEdit, people.createPerson);
 router.put('/people/:id', customerInScope, canZoneEdit, people.updatePerson);
+router.post('/people/:id/sync', customerInScope, imports.syncPerson);
 router.post('/people/:id/contacted', customerInScope, people.markContacted);
 router.get('/people/:id/history', customerInScope, people.personHistory);
 

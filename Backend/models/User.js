@@ -204,6 +204,11 @@ const userSchema = new mongoose.Schema({
     // 'app' = signed up themselves, 'admin' = added by hand, 'import' = Excel upload
     source: { type: String, enum: ['app', 'admin', 'import'], default: 'app', index: true },
     addedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
+    // Export tracking ("Latest info" export): exportedAt = when this person last went out in an export; changedAt = when their
+    // details last changed (set by the hooks below, or by the Sync button). Changed after the last export = goes in the next
+    // "Latest info" export. Never exported = goes in too.
+    exportedAt: { type: Date, default: null },
+    changedAt: { type: Date, default: null },
     lastContactedAt: { type: Date, default: null },
     lastContactedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
     // the IVR number new calls of this person are given by default (a call can still be moved to another)
@@ -216,6 +221,29 @@ const userSchema = new mongoose.Schema({
 // the support lists filter and sort on these
 userSchema.index({ 'crm.priority': 1, 'crm.followUpDate': 1 });
 userSchema.index({ 'crm.tags': 1 });
+
+// Mark the person as "changed" whenever details that go into the sheet change (not for logins, bookings, wallet...).
+const EXPORT_FIELDS = ['altPhone', 'note', 'followUpDate', 'callOutcome', 'nextAction', 'otherService', 'tags', 'priority', 'leadSource', 'zoneId', 'serviceRequirements', 'subServiceRequirements', 'lastContactedAt'];
+const EXPORT_TOP = ['name', 'email', 'phone', 'isActive'];
+const touchesExport = (u) => {
+  if (!u || Array.isArray(u)) return false;
+  const keys = [...Object.keys(u.$set || {}), ...Object.keys(u.$unset || {}), ...Object.keys(u.$push || {}), ...Object.keys(u.$pull || {}), ...Object.keys(u.$addToSet || {}), ...Object.keys(u).filter((k) => !k.startsWith('$'))];
+  return keys.some((k) => EXPORT_TOP.includes(k) || EXPORT_FIELDS.some((f) => k === `crm.${f}` || k.startsWith(`crm.${f}.`)) || k === 'crm');
+};
+['updateOne', 'updateMany', 'findOneAndUpdate'].forEach((op) => {
+  userSchema.pre(op, function (next) {
+    const u = this.getUpdate();
+    if (touchesExport(u) && !(u.$set && u.$set['crm.changedAt'])) { u.$set = { ...(u.$set || {}), 'crm.changedAt': new Date() }; }
+    next();
+  });
+});
+userSchema.pre('save', function (next) {
+  if (this.isNew || EXPORT_TOP.some((k) => this.isModified(k)) || EXPORT_FIELDS.some((f) => this.isModified(`crm.${f}`))) {
+    if (!this.crm) this.crm = {};
+    this.crm.changedAt = new Date();
+  }
+  next();
+});
 
 // Hash password & passcode before saving
 userSchema.pre('save', async function (next) {

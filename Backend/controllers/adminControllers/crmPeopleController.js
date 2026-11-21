@@ -204,6 +204,16 @@ const LABEL_STAGES = [
   }
 ];
 
+const exportState = (crm) => {
+  if (!crm?.exportedAt) return 'new';
+  return crm.changedAt && new Date(crm.changedAt) > new Date(crm.exportedAt) ? 'changed' : 'shared';
+};
+// the people who go in a "Latest info" export: never exported, or changed after they were
+const LATEST_STAGE = { $match: { $expr: { $or: [
+  { $eq: [{ $ifNull: ['$crm.exportedAt', null] }, null] },
+  { $gt: [{ $ifNull: ['$crm.changedAt', null] }, '$crm.exportedAt'] }
+] } } };
+
 const shapeRow = (r) => ({
   _id: r._id,
   name: r.name,
@@ -220,6 +230,8 @@ const shapeRow = (r) => ({
     followUpDate: r.crm?.followUpDate || null,
     source: r.crm?.source || 'app',
     lastContactedAt: r.crm?.lastContactedAt || null,
+    // for the "Latest info" export: new (never exported) / changed (edited after the last export) / shared (up to date)
+    exportState: exportState(r.crm),
     tags: r.tagDocs || [],
     priority: (r.priorityDoc || [])[0] || null,
     leadSource: (r.sourceDoc || [])[0] || null,
@@ -814,6 +826,7 @@ const crmLogAdmins = async (req, res) => {
 };
 
 module.exports = {
+  LATEST_STAGE,
   listPeople,
   personHistory,
   searchDetails,

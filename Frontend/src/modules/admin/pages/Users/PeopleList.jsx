@@ -156,6 +156,7 @@ const PeopleList = ({ segment }) => {
   const [walletPerson, setWalletPerson] = useState(null);
   const [importing, setImporting] = useState(false);
   const [managingTags, setManagingTags] = useState(false);
+  const [exportMenu, setExportMenu] = useState(false);
 
   // Typing starts a new search, which always starts at page 1. Both are set together so the list is
   // fetched once, for the right page — asking for "page 5 of the new search" first showed an empty table.
@@ -301,12 +302,28 @@ const PeopleList = ({ segment }) => {
     } catch (err) { toast.error(err.message || 'Could not delete'); }
   };
 
-  const exportList = async () => {
+  const exportList = async (mode) => {
+    setExportMenu(false);
     try {
       toast.loading('Building the file…', { id: 'crm-export' });
-      await adminCrmService.exportList({ ...query, page: undefined, limit: undefined });
-      toast.success('Downloaded', { id: 'crm-export' });
+      const r = await adminCrmService.exportList({ ...query, page: undefined, limit: undefined, mode });
+      if (mode === 'latest' && r?.rows === 0) toast.success('Nothing new: no one was added or changed since the last export.', { id: 'crm-export' });
+      else toast.success(mode === 'latest' ? `Downloaded ${r?.rows ?? ''} new / changed`.trim() : 'Downloaded', { id: 'crm-export' });
+      if (mode === 'latest') load();
     } catch (err) { toast.error(err.message || 'Could not download', { id: 'crm-export' }); }
+  };
+  // count everyone on screen as already shared (e.g. a sheet you sent before this feature existed)
+  const markListShared = async () => {
+    setExportMenu(false);
+    if (!window.confirm('Mark everyone in this list as already shared? The Latest info export will then only have people added or changed from now on.')) return;
+    try {
+      const r = await adminCrmService.markExported({ ...query, page: undefined, limit: undefined });
+      toast.success(r?.message || 'Marked'); load();
+    } catch (err) { toast.error(err.message || 'Could not mark the list'); }
+  };
+  const syncOne = async (person) => {
+    try { await adminCrmService.sync(person._id); toast.success(`${person.name} will be in the next Latest info export`); load(); }
+    catch (err) { toast.error(err.message || 'Could not sync'); }
   };
 
   const SegmentTab = ({ to, icon, label, hint, n, active }) => {
@@ -372,10 +389,32 @@ const PeopleList = ({ segment }) => {
               </button>
             )}
             {canExport && (
-              <button type="button" onClick={exportList} disabled={!pagination.total}
-                className="flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-gray-700 rounded-lg text-sm font-bold hover:bg-gray-50 disabled:opacity-50">
-                <FiDownload className="w-4 h-4" /> Export
-              </button>
+              <div className="relative">
+                <button type="button" onClick={() => setExportMenu((v) => !v)} disabled={!pagination.total}
+                  className="flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-gray-700 rounded-lg text-sm font-bold hover:bg-gray-50 disabled:opacity-50">
+                  <FiDownload className="w-4 h-4" /> Export <FiChevronDown className="w-4 h-4" />
+                </button>
+                {exportMenu && (
+                  <>
+                    <div className="fixed inset-0 z-30" onClick={() => setExportMenu(false)} />
+                    <div className="absolute right-0 z-40 mt-2 w-72 rounded-xl border border-gray-200 bg-white p-1.5 shadow-lg">
+                      <button type="button" onClick={() => exportList('latest')} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-gray-50">
+                        <span className="block text-sm font-bold text-gray-900">Latest info</span>
+                        <span className="block text-xs text-gray-500">Only people added or changed since the last export</span>
+                      </button>
+                      <button type="button" onClick={() => exportList('all')} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-gray-50">
+                        <span className="block text-sm font-bold text-gray-900">Export all</span>
+                        <span className="block text-xs text-gray-500">Everyone in this list</span>
+                      </button>
+                      <div className="my-1 border-t border-gray-100" />
+                      <button type="button" onClick={markListShared} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-gray-50">
+                        <span className="block text-sm font-bold text-gray-700">Mark this list as already shared</span>
+                        <span className="block text-xs text-gray-500">Start fresh: Latest info then has only new changes</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
             )}
             <button type="button" onClick={load} title="Refresh" aria-label="Refresh"
               className="p-2.5 bg-white border border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50">
@@ -764,11 +803,16 @@ const PeopleList = ({ segment }) => {
                         <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wide ${p.isActive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                           {p.isActive ? 'Active' : 'Blocked'}
                         </span>
+                        {canExport && p.crm.exportState !== 'shared' && (
+                          <span className={`mt-1 block w-fit rounded-full px-2 py-0.5 text-[10px] font-bold ${p.crm.exportState === 'changed' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'}`}
+                            title="Goes in the next Latest info export">{p.crm.exportState === 'changed' ? 'Changed since export' : 'New for export'}</span>
+                        )}
                       </td>
 
                       <td className="px-5 py-4">
                         <div className="flex justify-end gap-1">
                           {canEdit && showSupport && <Action onClick={() => setFormPerson(p)} title="Edit support details" icon={FiEdit2} tone="text-blue-600 hover:bg-blue-50" />}
+                          {canExport && p.crm.exportState === 'shared' && <Action onClick={() => syncOne(p)} title="Sync: put in the next Latest info export" icon={FiRefreshCw} tone="text-amber-600 hover:bg-amber-50" />}
                           {canEdit && <Action onClick={() => setProfilePerson(p)} title="Edit profile" icon={showSupport ? FiUser : FiEdit2} tone={showSupport ? 'text-gray-500 hover:bg-gray-100' : 'text-blue-600 hover:bg-blue-50'} />}
                           {canWallet && <Action onClick={() => setWalletPerson(p)} title="Adjust wallet" icon={FiCreditCard} tone="text-green-600 hover:bg-green-50" />}
                           {canSuspend && (

@@ -168,7 +168,7 @@ const settlementOf = async (job, { quotation, vendor, fresh = false } = {}) => {
     if (amt > 0) heldBy[p.method === 'online' ? 'platform' : 'vendor'] += amt;
   });
   // TDS: withheld from the vendor's earning (after SGST / CGST), exactly like on a booking
-  const tdsPct = settings?.tdsDeductOn === 'withdrawal' ? 0 : Math.max(0, Number(settings?.tdsPercentage ?? 1) || 0);
+  const tdsPct = Math.max(0, Number(settings?.tdsPercentage ?? 1) || 0);
   const vendorTds = r2((d.net * tdsPct) / 100);
   const vendorNet = r2(d.net - vendorTds);
   const locked = !fresh && job.payout?.settled ? job.payout : null; // a settled job keeps the figures it was settled with

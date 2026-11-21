@@ -96,6 +96,7 @@ exports.updateSettings = async (req, res, next) => {
       servicePayoutPercentage,
       partsPayoutPercentage,
       tdsPercentage,
+      tdsWithdrawalPercentage,
       tdsDeductOn,
       vendorCashLimit, // Add this
       walletCreditValue,
@@ -251,7 +252,8 @@ exports.updateSettings = async (req, res, next) => {
         servicePayoutPercentage: servicePayoutPercentage !== undefined ? Number(servicePayoutPercentage) : 80,
         partsPayoutPercentage: partsPayoutPercentage !== undefined ? Number(partsPayoutPercentage) : 80,
         tdsPercentage: tdsPercentage !== undefined ? Number(tdsPercentage) : 1,
-        tdsDeductOn: tdsDeductOn === 'withdrawal' ? 'withdrawal' : 'booking',
+        tdsWithdrawalPercentage: tdsWithdrawalPercentage !== undefined ? Math.max(0, Math.min(100, Number(tdsWithdrawalPercentage) || 0)) : 0,
+        tdsDeductOn: ['withdrawal', 'both'].includes(tdsDeductOn) ? tdsDeductOn : 'booking',
         vendorCashLimit: vendorCashLimit !== undefined ? Number(vendorCashLimit) : 5000,
         walletCreditValue: walletCreditValue !== undefined ? Number(walletCreditValue) : 10,
         cancellationPenalty: cancellationPenalty !== undefined ? Number(cancellationPenalty) : 50,
@@ -331,7 +333,8 @@ exports.updateSettings = async (req, res, next) => {
       if (servicePayoutPercentage !== undefined) settings.servicePayoutPercentage = servicePayoutPercentage;
       if (partsPayoutPercentage !== undefined) settings.partsPayoutPercentage = partsPayoutPercentage;
       if (tdsPercentage !== undefined) settings.tdsPercentage = tdsPercentage;
-      if (tdsDeductOn !== undefined) settings.tdsDeductOn = tdsDeductOn === 'withdrawal' ? 'withdrawal' : 'booking';
+      if (tdsWithdrawalPercentage !== undefined) settings.tdsWithdrawalPercentage = Math.max(0, Math.min(100, Number(tdsWithdrawalPercentage) || 0));
+      if (tdsDeductOn !== undefined) settings.tdsDeductOn = ['withdrawal', 'both'].includes(tdsDeductOn) ? tdsDeductOn : 'booking';
       if (vendorCashLimit !== undefined) settings.vendorCashLimit = vendorCashLimit;
       if (walletCreditValue !== undefined) settings.walletCreditValue = Number(walletCreditValue);
       if (cancellationPenalty !== undefined) settings.cancellationPenalty = cancellationPenalty;
@@ -547,7 +550,7 @@ exports.updateSettings = async (req, res, next) => {
 // Get Public Settings (Visited Charges, GST)
 exports.getPublicSettings = async (req, res, next) => {
   try {
-    let settings = await Settings.findOne({ type: 'global' }).select('visitedCharges serviceGstPercentage partsGstPercentage supportEmail supportPhone supportWhatsapp twitterUrl instagramUrl youtubeUrl linkedinUrl privacyPolicy termsAndConditions cancellationPenalty tdsPercentage companyName companyAddress companyCity companyState companyPincode companyPhone companyEmail companyGSTIN companyPAN companyCIN companyWebsite vendorCgstPercentage vendorSgstPercentage sacCode platformSacCode invoicePrefix partnerInvoicePrefix invoiceTitle partnerInvoiceTitle companyLogo companySignature isOnlinePaymentEnabled loginReminderEnabled loginReminderIntervalSeconds loyaltyPointsEarningRate loyaltyPointsRedemptionRate loyaltyPointsCancellationPenalty loyaltyPointsFixedCompletionAward referralRewardReferrer referralRewardReferee maxWalletUsagePercentage isInstantBookingEnabled instantBookingMarkup instantBookingWaitTime instantBookingWindowHours showArrivalTime instantBookingVendorShare commissionPercentage paintingRates propertyLayouts paintingPageConfig aboutPageConfig levelConfig cancellationPageConfig userPlanPageConfig');
+    let settings = await Settings.findOne({ type: 'global' }).select('visitedCharges serviceGstPercentage partsGstPercentage supportEmail supportPhone supportWhatsapp twitterUrl instagramUrl youtubeUrl linkedinUrl privacyPolicy termsAndConditions cancellationPenalty tdsPercentage tdsWithdrawalPercentage companyName companyAddress companyCity companyState companyPincode companyPhone companyEmail companyGSTIN companyPAN companyCIN companyWebsite vendorCgstPercentage vendorSgstPercentage sacCode platformSacCode invoicePrefix partnerInvoicePrefix invoiceTitle partnerInvoiceTitle companyLogo companySignature isOnlinePaymentEnabled loginReminderEnabled loginReminderIntervalSeconds loyaltyPointsEarningRate loyaltyPointsRedemptionRate loyaltyPointsCancellationPenalty loyaltyPointsFixedCompletionAward referralRewardReferrer referralRewardReferee maxWalletUsagePercentage isInstantBookingEnabled instantBookingMarkup instantBookingWaitTime instantBookingWindowHours showArrivalTime instantBookingVendorShare commissionPercentage paintingRates propertyLayouts paintingPageConfig aboutPageConfig levelConfig cancellationPageConfig userPlanPageConfig');
 
     // Default if not found (fallback values)
     if (!settings) {

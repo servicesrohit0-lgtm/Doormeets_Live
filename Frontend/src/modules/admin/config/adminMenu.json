@@ -211,7 +211,8 @@
       "Worker Payments",
       "Vendor Payments",
       "Admin Revenue",
-      "Payment Reports"
+      "Payment Reports",
+      "TDS"
     ]
   },
   {
@@ -416,7 +417,8 @@
     "children": [
       "Revenue Report",
       "Booking Report",
-      "Payment Report"
+      "Payment Report",
+      "TDS Report"
     ]
   },
   {

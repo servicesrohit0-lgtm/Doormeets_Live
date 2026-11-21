@@ -37,7 +37,7 @@ const WithdrawalRequest = () => {
   // Commission's TDS Deduction (%), read fresh so it's never out of sync with what actually
   // gets deducted at approval. Platform Commission is already taken out at booking settlement,
   // not deducted again here.
-  const [tdsRate, setTdsRate] = useState(1);
+  const [tdsRate, setTdsRate] = useState(0);
 
   useLayoutEffect(() => {
     const html = document.documentElement;
@@ -68,8 +68,8 @@ const WithdrawalRequest = () => {
         vendorDashboardService.getDashboardStats(),
         configService.getSettings()
       ]);
-      if (configRes?.success && configRes.settings?.tdsPercentage !== undefined) {
-        setTdsRate(Number(configRes.settings.tdsPercentage) || 0);
+      if (configRes?.success && configRes.settings?.tdsWithdrawalPercentage !== undefined) {
+        setTdsRate(Number(configRes.settings.tdsWithdrawalPercentage) || 0);
       }
       // Withdrawable balance is the vendor's real ₹ earnings (what requestWithdrawal itself
       // validates against server-side — see vendorWalletController.js#requestWithdrawal), not

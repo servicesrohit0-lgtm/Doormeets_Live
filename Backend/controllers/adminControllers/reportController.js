@@ -287,7 +287,7 @@ const getPaymentTransactions = async (req, res) => {
  * TDS register (Admin > TDS): every rupee of TDS withheld from vendors, so it can be deposited and filed.
  *   Booking       1% (Settings.tdsPercentage) of the vendor's profit after SGST / CGST / commissions, taken when the booking completes
  *   Painting job  the same, taken from the vendor's earning when the painting job is settled
- *   Withdrawal    the older way (TDS taken when a vendor withdrew) - old withdrawals, and only if Settings.tdsDeductOn = withdrawal
+ *   Withdrawal    TDS taken when a vendor withdraws (Settings.tdsWithdrawalPercentage; 0 = off)
  * Dated by the day it was deducted (completion / settlement / approval), in IST.
  *   GET /api/admin/payments/tds?startDate&endDate[&source=booking|painting|withdrawal][&view=vendor][&format=csv]
  */
@@ -333,9 +333,22 @@ const getTdsRegister = async (req, res) => {
       v.entries += 1; v.tdsBase = money2(v.tdsBase + r.tdsBase); v.tds = money2(v.tds + r.tds); vendors.set(r._vendorId, v);
     });
     const vendorRows = [...vendors.values()].sort((a, b) => b.tds - a.tds);
-    const totals = { totalTds: money2(rows.reduce((t, r) => t + r.tds, 0)), totalBase: money2(rows.reduce((t, r) => t + r.tdsBase, 0)), entries: rows.length, vendors: vendorRows.length, bySource };
+    // service-wise: how much TDS each service has produced, and the vendor profit it was cut from
+    const services = new Map();
+    rows.forEach((r) => {
+      const name = (r.service || (r.source === 'Withdrawal' ? 'Old withdrawals' : 'Other')).trim() || 'Other';
+      const v = services.get(name) || { service: name, entries: 0, bookingAmount: 0, tdsBase: 0, tds: 0 };
+      v.entries += 1; v.bookingAmount = money2(v.bookingAmount + (Number(r.bookingAmount) || 0)); v.tdsBase = money2(v.tdsBase + r.tdsBase); v.tds = money2(v.tds + r.tds); services.set(name, v);
+    });
+    const serviceRows = [...services.values()].sort((a, b) => b.tds - a.tds);
+    const totals = { totalTds: money2(rows.reduce((t, r) => t + r.tds, 0)), totalBase: money2(rows.reduce((t, r) => t + r.tdsBase, 0)), entries: rows.length, vendors: vendorRows.length, services: serviceRows.length, bySource };
 
     if (format === 'csv') {
+      if (view === 'service') {
+        const out = serviceRows.map((v) => ({ service: v.service, entries: v.entries, bookingAmount: v.bookingAmount, vendorProfit: v.tdsBase, tds: v.tds }));
+        if (out.length) out.push({ service: 'TOTAL', entries: totals.entries, bookingAmount: money2(serviceRows.reduce((t, v) => t + v.bookingAmount, 0)), vendorProfit: totals.totalBase, tds: totals.totalTds });
+        return sendCSV(res, out, 'tds_service_wise');
+      }
       if (view === 'vendor') {
         const out = vendorRows.map((v) => ({ vendor: v.vendor, vendorPhone: v.vendorPhone, vendorPan: v.vendorPan, entries: v.entries, tdsBase: v.tdsBase, tds: v.tds }));
         if (out.length) out.push({ vendor: 'TOTAL', vendorPhone: '', vendorPan: '', entries: totals.entries, tdsBase: totals.totalBase, tds: totals.totalTds });
@@ -345,7 +358,7 @@ const getTdsRegister = async (req, res) => {
       if (out.length) out.push({ date: 'TOTAL', source: '', reference: `${out.length} entries`, vendor: '', vendorPhone: '', vendorPan: '', service: '', bookingAmount: '', tdsBase: totals.totalBase, tdsRate: '', tds: totals.totalTds, customerGstNo: '' });
       return sendCSV(res, out, 'tds_register');
     }
-    res.status(200).json({ success: true, data: view === 'vendor' ? vendorRows : rows.map(({ _vendorId, ...r }) => r), totals });
+    res.status(200).json({ success: true, data: view === 'service' ? serviceRows : view === 'vendor' ? vendorRows : rows.map(({ _vendorId, ...r }) => r), totals });
   } catch (error) {
     console.error('TDS register error:', error);
     res.status(500).json({ success: false, message: 'Failed to load the TDS report' });

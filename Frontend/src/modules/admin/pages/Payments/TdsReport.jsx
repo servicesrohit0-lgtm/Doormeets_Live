@@ -43,7 +43,7 @@ const TdsReport = () => {
       const res = await api.get('/admin/payments/tds', { params: { ...params, format: 'csv' }, responseType: 'blob' });
       const url = window.URL.createObjectURL(new Blob([res.data], { type: 'text/csv' }));
       const a = document.createElement('a');
-      a.href = url; a.download = `tds_${view === 'vendor' ? 'vendor_wise' : 'register'}_${startDate}_to_${endDate}.csv`;
+      a.href = url; a.download = `tds_${view === 'vendor' ? 'vendor_wise' : view === 'service' ? 'service_wise' : 'register'}_${startDate}_to_${endDate}.csv`;
       document.body.appendChild(a); a.click(); document.body.removeChild(a); window.URL.revokeObjectURL(url);
       toast.success('TDS report downloaded');
     } catch { setError('Could not download the report. Try again.'); }
@@ -87,7 +87,7 @@ const TdsReport = () => {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5">
-          {[['detail', 'Booking-wise'], ['vendor', 'Vendor-wise']].map(([k, l]) => (
+          {[['detail', 'Booking-wise'], ['service', 'Service-wise'], ['vendor', 'Vendor-wise']].map(([k, l]) => (
             <button key={k} type="button" onClick={() => setView(k)} className={`rounded-md px-3 py-1.5 text-xs font-bold ${view === k ? 'bg-gray-900 text-white' : 'text-gray-500 hover:bg-gray-50'}`}>{l}</button>
           ))}
         </div>
@@ -102,7 +102,24 @@ const TdsReport = () => {
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{error}</p>}
 
       <div className="overflow-x-auto rounded-xl border border-gray-100 bg-white shadow-sm">
-        {view === 'vendor' ? (
+        {view === 'service' ? (
+          <table className="w-full text-sm">
+            <thead><tr className="bg-gray-50 text-left text-[11px] font-bold uppercase tracking-wide text-gray-500">
+              <th className="px-4 py-3">Service</th><th className="px-4 py-3 text-right">Bookings</th><th className="px-4 py-3 text-right">Booking amount</th><th className="px-4 py-3 text-right">Vendor profit</th><th className="px-4 py-3 text-right">TDS</th>
+            </tr></thead>
+            <tbody>
+              {rows.map((v, i) => (
+                <tr key={i} className="border-t border-gray-50">
+                  <td className="px-4 py-2.5 font-semibold text-gray-900">{v.service}</td>
+                  <td className="px-4 py-2.5 text-right">{v.entries}</td>
+                  <td className="px-4 py-2.5 text-right">{inr(v.bookingAmount)}</td>
+                  <td className="px-4 py-2.5 text-right">{inr(v.tdsBase)}</td>
+                  <td className="px-4 py-2.5 text-right font-bold text-gray-900">{inr(v.tds)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : view === 'vendor' ? (
           <table className="w-full text-sm">
             <thead><tr className="bg-gray-50 text-left text-[11px] font-bold uppercase tracking-wide text-gray-500">
               <th className="px-4 py-3">Vendor</th><th className="px-4 py-3">PAN</th><th className="px-4 py-3 text-right">Entries</th><th className="px-4 py-3 text-right">Vendor profit</th><th className="px-4 py-3 text-right">TDS</th>

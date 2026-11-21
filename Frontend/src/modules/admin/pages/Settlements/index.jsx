@@ -1034,9 +1034,8 @@ const SettlementManagement = () => {
           // For a pending request, TDS is only a live PREVIEW off the current setting (nothing is
           // locked in yet). For an approved/rejected one, use what was actually recorded at the time
           // (withdrawal.tdsRate/tdsAmount/netAmount) — the setting may have changed since.
-          const tdsPct = isPending ? (settings?.tdsPercentage || 1) : (request.tdsRate ?? settings?.tdsPercentage ?? 1);
-          // TDS is already withheld on every booking, so a withdrawal takes none unless admin chose "TDS at withdrawal"
-          const tdsAmount = isPending ? (settings?.tdsDeductOn === 'withdrawal' ? Math.round((request.amount * tdsPct) / 100) : 0) : (request.tdsAmount ?? 0);
+          const tdsPct = isPending ? (Number(settings?.tdsWithdrawalPercentage) || 0) : (request.tdsRate ?? 0);
+          const tdsAmount = isPending ? Math.round((request.amount * tdsPct) / 100) : (request.tdsAmount ?? 0);
           const netPayout = isPending ? Math.max(0, request.amount - tdsAmount) : (request.netAmount ?? request.amount);
 
           return (
@@ -1551,9 +1550,9 @@ const SettlementManagement = () => {
             <div className="flex justify-between items-center text-sm">
               <div className="flex items-center gap-1">
                 <span className="text-gray-600">TDS Deduction</span>
-                <span className="text-[10px] bg-red-100 text-red-600 px-1.5 py-0.5 rounded font-bold">{settings?.tdsPercentage || 1}%</span>
+                <span className="text-[10px] bg-red-100 text-red-600 px-1.5 py-0.5 rounded font-bold">{Number(settings?.tdsWithdrawalPercentage) || 0}%</span>
               </div>
-              <span className="font-bold text-red-600">-₹{Math.round((selectedItem?.amount * (settings?.tdsPercentage || 1)) / 100).toLocaleString()}</span>
+              <span className="font-bold text-red-600">-₹{Math.round((selectedItem?.amount * (Number(settings?.tdsWithdrawalPercentage) || 0)) / 100).toLocaleString()}</span>
             </div>
 
             {/* Platform Commission is set at Admin → Commission and already deducted when the
@@ -1563,7 +1562,7 @@ const SettlementManagement = () => {
             <div className="pt-3 border-t border-gray-200 flex justify-between items-center">
               <span className="font-bold text-gray-800">Final Net Payout</span>
               <span className="text-xl font-black text-green-600">
-                ₹{Math.round(selectedItem?.amount - (selectedItem?.amount * (settings?.tdsPercentage || 1) / 100)).toLocaleString()}
+                ₹{Math.round(selectedItem?.amount - (selectedItem?.amount * (Number(settings?.tdsWithdrawalPercentage) || 0) / 100)).toLocaleString()}
               </span>
             </div>
           </div>

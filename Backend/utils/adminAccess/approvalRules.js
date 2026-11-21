@@ -79,7 +79,7 @@ const rateGate = (what) => async (req) => {
 };
 
 // Settings keys that count as a commission / fee change (same keys as the Commission page).
-const RATE_SETTING_KEYS = ['commissionRates', 'platformFeeRates', 'commissionPercentage', 'tdsPercentage'];
+const RATE_SETTING_KEYS = ['commissionRates', 'platformFeeRates', 'commissionPercentage', 'tdsPercentage', 'tdsWithdrawalPercentage'];
 
 const GATES = [
   // ── refunds ──

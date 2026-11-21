@@ -70,12 +70,12 @@ test('cash booking: the vendor owes admin the TDS too (admin due = cash - net pa
   assert.strictEqual(v.wallet.credits, 0);
 });
 
-test('"TDS at withdrawal" mode (or 0%) takes nothing on the booking', async () => {
-  await Settings.updateOne({ type: 'global' }, { $set: { tdsDeductOn: 'withdrawal' } });
+test('earning TDS rate 0 takes nothing on the booking (the withdrawal TDS has its own rate)', async () => {
+  await Settings.updateOne({ type: 'global' }, { $set: { tdsPercentage: 0, tdsWithdrawalPercentage: 2 } });
   const { booking } = await mk('online');
   await processBookingCompletion(booking._id);
   const b = await Booking.findById(booking._id);
   assert.strictEqual(b.vendorTds, 0);
   assert.strictEqual(await Transaction.countDocuments({ bookingId: booking._id, type: 'tds_deduction' }), 0);
-  await Settings.updateOne({ type: 'global' }, { $set: { tdsDeductOn: 'booking' } });
+  await Settings.updateOne({ type: 'global' }, { $set: { tdsPercentage: 1, tdsWithdrawalPercentage: 0 } });
 });

@@ -165,7 +165,7 @@ const SETTINGS_FIELD_PAGES = [
   [/^(mcqTimeLimitMinutes|mcqMinScoreL1|mcqMinScoreL2)$/, ['training', 'settings']],
   [/^loyaltyPoints[A-Z].*$/, ['home_loyalty']],
   [/^(commissionRates|platformFeeRates|commissionPercentage)$/, ['commission']],
-  [/^tdsPercentage$/, ['commission', 'financial_info', 'settings']],
+  [/^tds(Withdrawal)?Percentage$/, ['commission', 'financial_info', 'settings']],
   [/^policeVerificationDays$/, ['vendors_police']]
 ];
 const pagesForSettingsField = (key) => {

@@ -125,3 +125,12 @@ test('TDS register: booking-wise and vendor-wise, with the customer GST number o
   assert.strictEqual(lines.length, 1 + 2 + 1); assert.ok(lines[0].startsWith('date,source,reference,vendor'));
   assert.ok(lines[lines.length - 1].includes('TOTAL'));
 });
+
+test('TDS register: service-wise view groups the TDS by service and adds up to the total', async () => {
+  const { getTdsRegister } = require('../controllers/adminControllers/reportController');
+  let out; const res = { status() { return this; }, json(b) { out = b; return this; } };
+  await getTdsRegister({ query: { view: 'service' }, user: { role: 'SUPER_ADMIN' } }, res);
+  assert.ok(Array.isArray(out.data));
+  const sum = Math.round(out.data.reduce((t, r) => t + r.tds, 0) * 100) / 100;
+  assert.strictEqual(sum, out.totals.totalTds);
+});

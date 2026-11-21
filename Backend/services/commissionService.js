@@ -960,8 +960,8 @@ async function processBookingCompletion(bookingId) {
     // the platform + level commission and any promo share, so e.g. a vendor profit of ₹50 at 1% loses ₹0.50. It comes out of
     // vendorShare (so the wallet credit, the cash admin-due, the ledger and the bill all follow) and is recorded on the
     // booking and as a `tds_deduction` ledger line for the TDS report. Applied once (booking / bill flags), never twice.
-    // Skipped when admin chose to deduct it at withdrawal instead (Settings.tdsDeductOn).
-    const tdsPct = settings && settings.tdsDeductOn === 'withdrawal' ? 0 : Math.max(0, Number(settings?.tdsPercentage ?? 1) || 0);
+    // The rate for vendor earning is Settings.tdsPercentage (0 = off); the withdrawal has its own rate.
+    const tdsPct = Math.max(0, Number(settings?.tdsPercentage ?? 1) || 0);
     // A retry that starts from a bill which already carries the TDS (vendorShare was seeded from its post-TDS earning) must not take it
     // again; everything else is recomputed from scratch each run, so the deduction is applied again with it.
     const tdsAlreadyApplied = bill?.tdsApplied === true;

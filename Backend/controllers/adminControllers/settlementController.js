@@ -847,7 +847,7 @@ module.exports = {
       // Fetch global settings for rates
       const Settings = require('../../models/Settings');
       const settings = await Settings.findOne({ type: 'global' });
-      const tdsRate = settings?.tdsPercentage || 1;
+      const tdsRate = Math.max(0, Number(settings?.tdsWithdrawalPercentage) || 0); // the withdrawal's own TDS rate (0 = off)
 
       const withdrawal = await Withdrawal.findById(withdrawalId);
       if (!withdrawal) return res.status(404).json({ success: false, message: 'Withdrawal not found' });
@@ -936,9 +936,8 @@ module.exports = {
       // commission on money that was already net of it. A withdrawal now deducts only TDS —
       // the one thing genuinely still owed on money as it leaves the platform.
       const grossAmount = withdrawal.amount;
-      // TDS is withheld on every booking by default (commissionService): then nothing more is taken here. Only the older
-      // "TDS at withdrawal" setting deducts it now.
-      const tdsAmount = settings?.tdsDeductOn === 'withdrawal' ? Math.round((grossAmount * tdsRate) / 100) : 0;
+      // TDS on the vendor's earning is taken by commissionService. The withdrawal takes its own TDS at tdsWithdrawalPercentage.
+      const tdsAmount = Math.round((grossAmount * tdsRate) / 100);
       const netAmount = grossAmount - tdsAmount;
 
       // Deduct from vendor incentives and earnings proportionately
@@ -1004,8 +1003,8 @@ module.exports = {
         }
       });
 
-      // Transaction 2: TDS Deduction
-      await Transaction.create({
+      // Transaction 2: TDS Deduction (only if any was taken)
+      if (tdsAmount > 0) await Transaction.create({
         vendorId: vendor._id,
         type: 'tds_deduction',
         amount: tdsAmount,

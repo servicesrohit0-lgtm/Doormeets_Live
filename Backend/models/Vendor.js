@@ -610,6 +610,14 @@ vendorSchema.index({ geoLocation: '2dsphere' }); // Fast geo queries
 vendorSchema.index({ isOnline: 1, availability: 1, approvalStatus: 1 }); // Compound index for vendor search
 vendorSchema.index({ phone: 1, isDeleted: 1 }); // Auth flow: most frequent query pattern
 
+// a new vendor, or one whose approval status / basic details change, is queued for the Google Sheet "Vendors" tab (if connected)
+vendorSchema.pre('save', function (next) { this.$locals = this.$locals || {}; this.$locals.sheetSync = this.isNew || this.isModified('approvalStatus') || this.isModified('name') || this.isModified('businessName') || this.isModified('email'); next(); });
+vendorSchema.post('save', function (doc) {
+  if (doc && doc.$locals && doc.$locals.sheetSync) {
+    try { require('../services/sheetSyncService').enqueueVendor(doc._id); } catch (e) { /* optional */ }
+  }
+});
+
 // Hash password before saving
 vendorSchema.pre('save', async function (next) {
   if (!this.isModified('password')) {

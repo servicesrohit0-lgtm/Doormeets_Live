@@ -88,7 +88,8 @@ const ProtectedRoute = ({ children, userType = 'user', redirectTo = null, allowD
 
       if (!isApproved) {
         if (!path.includes('/pending-approval') && !path.includes('/verification') && !path.includes('/subscription')) {
-          return <Navigate to="/vendor/pending-approval" replace />;
+          // the verification form decides: unfinished -> the form where they left off, submitted -> "under review"
+          return <Navigate to="/vendor/verification" replace />;
         }
       }
     } catch (e) {

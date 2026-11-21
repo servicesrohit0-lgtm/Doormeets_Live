@@ -1013,12 +1013,19 @@ const getRegistrationStatus = async (req, res) => {
   try {
     const { vendorId } = req.params;
     const vendor = await Vendor.findById(vendorId)
-      .select('approvalStatus policeVerification rejectedReason isSubscriptionActive subscription')
+      .select('approvalStatus policeVerification rejectedReason isSubscriptionActive subscription profilePhoto aadhar pan')
       .populate('subscription.planId', 'name');
 
     if (!vendor) {
       return res.status(404).json({ success: false, message: 'Vendor not found' });
     }
+
+    // Has the vendor actually SUBMITTED their verification form (photo, Aadhaar front + back, PAN, and a police document or
+    // the "admin does it" choice)? Registering only creates the account; until the form is submitted the vendor must be
+    // sent back to the form, not shown "your documents are under review".
+    const documentsSubmitted = !!(vendor.profilePhoto && vendor.aadhar?.number && vendor.aadhar?.document && vendor.aadhar?.backDocument
+      && vendor.pan?.number && vendor.pan?.document
+      && (vendor.policeVerification?.documentUrl || vendor.policeVerification?.method === 'admin'));
 
     // isSubscriptionActive only ever flips false→true→false reactively, inside
     // checkSubscription middleware, whenever the vendor hits a gated /api/vendors/* route. This
@@ -1044,6 +1051,7 @@ const getRegistrationStatus = async (req, res) => {
       vendor: {
         id: vendor._id,
         approvalStatus: vendor.approvalStatus,
+        documentsSubmitted,
         policeVerification: vendor.policeVerification,
         rejectedReason: vendor.rejectedReason,
         isSubscriptionActive,

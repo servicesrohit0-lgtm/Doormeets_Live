@@ -46,6 +46,11 @@ const PendingApproval = () => {
         if (response.success && response.vendor) {
           localStorage.setItem('vendorData', JSON.stringify(response.vendor));
           const status = response.vendor.approvalStatus?.toLowerCase();
+          // never submitted the form (just registered, or left half way): back to the form, not "under review"
+          if (response.vendor.documentsSubmitted === false && status === 'pending' && !isRejected) {
+            navigate('/vendor/verification', { replace: true });
+            return;
+          }
           if (response.vendor.policeVerification?.method) {
             setPvMethod(response.vendor.policeVerification.method);
           }

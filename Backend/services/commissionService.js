@@ -1147,6 +1147,8 @@ async function processBookingCompletion(bookingId) {
     }
 
     console.log(`[CommissionService] Booking #${booking.bookingNumber} completed successfully. Cash=${isCash}, Commission=${adminCommission}, VendorShare=${vendorShare}`);
+    // the Google Sheet row of this person becomes "Customer" (queued; never blocks or fails the completion)
+    try { require('./sheetSyncService').enqueue(booking.userId); } catch (e) { /* sheet sync is optional */ }
     return { success: true, booking };
   } catch (error) {
     console.error('[CommissionService] Completion processing failed:', error);

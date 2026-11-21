@@ -262,6 +262,27 @@ export const adminCrmService = {
     try { return unwrap(await api.post('/admin/crm/people/mark-exported', null, { params })); }
     catch (e) { return fail(e, 'Could not mark the list'); }
   },
+  /** the Google Sheet (for the ads person): is it connected, update one row, fill it with everyone */
+  sheetStatus: async () => {
+    try { return unwrap(await api.get('/admin/crm/sheet/status')); }
+    catch (e) { return fail(e, 'Could not read the sheet status'); }
+  },
+  sheetSync: async (id) => {
+    try { return unwrap(await api.post(`/admin/crm/people/${id}/sheet-sync`)); }
+    catch (e) { return fail(e, 'Could not update the Google Sheet'); }
+  },
+  sheetSyncVendor: async (id) => {
+    try { return unwrap(await api.post(`/admin/crm/vendors/${id}/sheet-sync`)); }
+    catch (e) { return fail(e, 'Could not update the Google Sheet'); }
+  },
+  sheetPushAllVendors: async () => {
+    try { return unwrap(await api.post('/admin/crm/sheet/push-all-vendors', null, { timeout: 180000 })); }
+    catch (e) { return fail(e, 'Could not write the Google Sheet'); }
+  },
+  sheetPushAll: async () => {
+    try { return unwrap(await api.post('/admin/crm/sheet/push-all', null, { timeout: 180000 })); }
+    catch (e) { return fail(e, 'Could not write the Google Sheet'); }
+  },
   /** put one person in the next Latest info export */
   sync: async (id) => {
     try { return unwrap(await api.post(`/admin/crm/people/${id}/sync`)); }

@@ -9,6 +9,7 @@ import Modal from '../UserCategories/components/Modal';
 import DocumentViewerModal, { isPdfDocument } from '../../components/DocumentViewerModal';
 import VendorSubscriptionModal from './components/VendorSubscriptionModal';
 import adminVendorService from '../../../../services/adminVendorService';
+import adminCrmService from '../../../../services/adminCrmService';
 import { categoryService, subCategoryService, brandService } from '../../../../services/catalogService';
 import { FiChevronDown, FiChevronUp } from 'react-icons/fi';
 import VendorLocationPicker from '../../components/VendorLocationPicker';
@@ -22,6 +23,21 @@ const AllVendors = () => {
   const canSuspendVendor = can('vendors_all', 'suspend');
   const canAssignPlan = can('vendors_all', 'assign');
   const [vendors, setVendors] = useState([]);
+  // Google Sheet (the "Vendors" tab): shown only when the server has it connected
+  const [sheetOn, setSheetOn] = useState(false);
+  useEffect(() => { adminCrmService.sheetStatus().then((r) => setSheetOn(!!(r?.vendorsConfigured ?? r?.configured))).catch(() => {}); }, []);
+  const sheetOneVendor = async (vendor) => {
+    try { await adminCrmService.sheetSyncVendor(vendor._id || vendor.id); toast.success(`${vendor.name || 'Vendor'} updated in the Google Sheet`); }
+    catch (err) { toast(err.message || 'Could not update the Google Sheet', { icon: '❌' }); }
+  };
+  const sheetAllVendors = async () => {
+    if (!window.confirm('Write every vendor to the "Vendors" tab of the Google Sheet now? Rows already there are updated, nothing is deleted. No documents or bank details are sent.')) return;
+    try {
+      toast.loading('Writing the Google Sheet…', { id: 'vendor-sheet' });
+      const r = await adminCrmService.sheetPushAllVendors();
+      toast.success(r?.message || 'Google Sheet updated', { id: 'vendor-sheet' });
+    } catch (err) { toast(err.message || 'Could not write the Google Sheet', { id: 'vendor-sheet', icon: '❌' }); }
+  };
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState('all'); // 'all', 'pending', 'approved', 'rejected'
   const [filterZone, setFilterZone] = useState('all'); // 'all' or zoneId/zoneName
@@ -1088,6 +1104,12 @@ const AllVendors = () => {
               </button>
             ))}
 
+            {sheetOn && canEditVendor && (
+              <button onClick={sheetAllVendors} title="Fill the Vendors tab of the Google Sheet"
+                className="px-3.5 py-2 rounded-lg text-xs font-bold bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ml-auto sm:ml-2">
+                <FiUploadCloud className="w-4 h-4" /> Push all to Google Sheet
+              </button>
+            )}
             {canCreateVendor && (
               <button
                 onClick={() => setIsAddModalOpen(true)}
@@ -1342,6 +1364,16 @@ const AllVendors = () => {
                           >
                             <FiEye className="w-3.5 h-3.5" />
                           </button>
+
+                          {sheetOn && canEditVendor && (
+                            <button
+                              onClick={() => sheetOneVendor(vendor)}
+                              className="p-1.5 text-green-600 hover:bg-green-50 rounded-lg transition-colors"
+                              title="Sync to Google Sheet"
+                            >
+                              <FiUploadCloud className="w-3.5 h-3.5" />
+                            </button>
+                          )}
 
                           {/* Edit Vendor */}
                           {canEditVendor && (

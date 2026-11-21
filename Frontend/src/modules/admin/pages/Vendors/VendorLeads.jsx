@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FiSearch, FiPhone, FiPhoneCall, FiMail, FiMapPin, FiDownload, FiTag, FiEdit2, FiRefreshCw, FiFilter, FiX,
-  FiChevronDown, FiUserCheck, FiUserPlus, FiHeadphones, FiBriefcase
+  FiChevronDown, FiUserCheck, FiUserPlus, FiHeadphones, FiBriefcase, FiUploadCloud
 } from 'react-icons/fi';
 import { Link } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
@@ -109,6 +109,20 @@ const VendorLeads = ({ segment }) => {
   const [assigning, setAssigning] = useState(false);
   const [formVendor, setFormVendor] = useState(null);
   const [managingTags, setManagingTags] = useState(false);
+  const [sheetOn, setSheetOn] = useState(false);
+  useEffect(() => { adminCrmService.sheetStatus().then((r) => setSheetOn(!!(r?.vendorsConfigured ?? r?.configured))).catch(() => {}); }, []);
+  const sheetOne = async (v) => {
+    try { await adminCrmService.sheetSyncVendor(v._id); toast.success(`${v.name || 'Vendor'} updated in the Google Sheet`); }
+    catch (err) { toast(err.message || 'Could not update the Google Sheet', { icon: '❌' }); }
+  };
+  const sheetAll = async () => {
+    if (!window.confirm('Write every vendor to the "Vendors" tab of the Google Sheet now? Rows already there are updated, nothing is deleted. No documents or bank details are sent.')) return;
+    try {
+      toast.loading('Writing the Google Sheet…', { id: 'vendor-sheet' });
+      const r = await adminCrmService.sheetPushAllVendors();
+      toast.success(r?.message || 'Google Sheet updated', { id: 'vendor-sheet' });
+    } catch (err) { toast(err.message || 'Could not write the Google Sheet', { id: 'vendor-sheet', icon: '❌' }); }
+  };
   const [todayLeft, setTodayLeft] = useState(null);
 
   // typing starts a new search, which always starts at page 1; both are set together so the list is fetched once
@@ -273,6 +287,12 @@ const VendorLeads = ({ segment }) => {
               <button type="button" onClick={exportList} disabled={!pagination.total}
                 className="flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-gray-700 rounded-lg text-sm font-bold hover:bg-gray-50 disabled:opacity-50">
                 <FiDownload className="w-4 h-4" /> Export
+              </button>
+            )}
+            {canExport && sheetOn && (
+              <button type="button" onClick={sheetAll} title="Fill the Vendors tab of the Google Sheet"
+                className="flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 text-gray-700 rounded-lg text-sm font-bold hover:bg-gray-50">
+                <FiUploadCloud className="w-4 h-4" /> Google Sheet
               </button>
             )}
             <button type="button" onClick={load} title="Refresh" aria-label="Refresh"
@@ -548,6 +568,10 @@ const VendorLeads = ({ segment }) => {
 
                       <td className="px-5 py-4">
                         <div className="flex justify-end gap-1">
+                          {canExport && sheetOn && (
+                            <button type="button" onClick={() => sheetOne(v)} title="Sync to Google Sheet" aria-label="Sync to Google Sheet"
+                              className="p-2 rounded-lg text-green-600 hover:bg-green-50 transition-colors"><FiUploadCloud className="w-4 h-4" /></button>
+                          )}
                           {canEdit && (
                             <button type="button" onClick={() => setFormVendor(v)} title="Edit support details" aria-label="Edit support details"
                               className="p-2 rounded-lg text-blue-600 hover:bg-blue-50 transition-colors"><FiEdit2 className="w-4 h-4" /></button>

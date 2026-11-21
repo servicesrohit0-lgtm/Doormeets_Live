@@ -245,6 +245,14 @@ userSchema.pre('save', function (next) {
   next();
 });
 
+// a new person is added to the Google Sheet (if it is connected); queued, never blocks the sign-up
+userSchema.post('save', function (doc) {
+  if (doc && doc.$locals && doc.$locals.sheetNew) {
+    try { require('../services/sheetSyncService').enqueue(doc._id); } catch (e) { /* optional */ }
+  }
+});
+userSchema.pre('save', function (next) { this.$locals = this.$locals || {}; this.$locals.sheetNew = this.isNew; next(); });
+
 // Hash password & passcode before saving
 userSchema.pre('save', async function (next) {
   if (this.isModified('password') && this.password) {

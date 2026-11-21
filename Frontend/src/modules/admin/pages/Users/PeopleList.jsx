@@ -157,6 +157,8 @@ const PeopleList = ({ segment }) => {
   const [importing, setImporting] = useState(false);
   const [managingTags, setManagingTags] = useState(false);
   const [exportMenu, setExportMenu] = useState(false);
+  const [sheetOn, setSheetOn] = useState(false);
+  useEffect(() => { adminCrmService.sheetStatus().then((r) => setSheetOn(!!r?.configured)).catch(() => {}); }, []);
 
   // Typing starts a new search, which always starts at page 1. Both are set together so the list is
   // fetched once, for the right page — asking for "page 5 of the new search" first showed an empty table.
@@ -321,6 +323,19 @@ const PeopleList = ({ segment }) => {
       toast.success(r?.message || 'Marked'); load();
     } catch (err) { toast.error(err.message || 'Could not mark the list'); }
   };
+  const sheetOne = async (person) => {
+    try { await adminCrmService.sheetSync(person._id); toast.success(`${person.name} updated in the Google Sheet`); }
+    catch (err) { toast.error(err.message || 'Could not update the Google Sheet'); }
+  };
+  const sheetAll = async () => {
+    setExportMenu(false);
+    if (!window.confirm('Write every user and customer to the Google Sheet now? Rows already there are updated, nothing is deleted.')) return;
+    try {
+      toast.loading('Writing the Google Sheet…', { id: 'crm-sheet' });
+      const r = await adminCrmService.sheetPushAll();
+      toast.success(r?.message || 'Google Sheet updated', { id: 'crm-sheet' });
+    } catch (err) { toast.error(err.message || 'Could not write the Google Sheet', { id: 'crm-sheet' }); }
+  };
   const syncOne = async (person) => {
     try { await adminCrmService.sync(person._id); toast.success(`${person.name} will be in the next Latest info export`); load(); }
     catch (err) { toast.error(err.message || 'Could not sync'); }
@@ -407,6 +422,12 @@ const PeopleList = ({ segment }) => {
                         <span className="block text-xs text-gray-500">Everyone in this list</span>
                       </button>
                       <div className="my-1 border-t border-gray-100" />
+                      {sheetOn && (
+                        <button type="button" onClick={sheetAll} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-gray-50">
+                          <span className="block text-sm font-bold text-gray-900">Push everyone to Google Sheet</span>
+                          <span className="block text-xs text-gray-500">Fills the sheet (Type: User / Customer)</span>
+                        </button>
+                      )}
                       <button type="button" onClick={markListShared} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-gray-50">
                         <span className="block text-sm font-bold text-gray-700">Mark this list as already shared</span>
                         <span className="block text-xs text-gray-500">Start fresh: Latest info then has only new changes</span>
@@ -812,6 +833,7 @@ const PeopleList = ({ segment }) => {
                       <td className="px-5 py-4">
                         <div className="flex justify-end gap-1">
                           {canEdit && showSupport && <Action onClick={() => setFormPerson(p)} title="Edit support details" icon={FiEdit2} tone="text-blue-600 hover:bg-blue-50" />}
+                          {canExport && sheetOn && <Action onClick={() => sheetOne(p)} title="Sync to Google Sheet (Type: User / Customer)" icon={FiUploadCloud} tone="text-green-600 hover:bg-green-50" />}
                           {canExport && p.crm.exportState === 'shared' && <Action onClick={() => syncOne(p)} title="Sync: put in the next Latest info export" icon={FiRefreshCw} tone="text-amber-600 hover:bg-amber-50" />}
                           {canEdit && <Action onClick={() => setProfilePerson(p)} title="Edit profile" icon={showSupport ? FiUser : FiEdit2} tone={showSupport ? 'text-gray-500 hover:bg-gray-100' : 'text-blue-600 hover:bg-blue-50'} />}
                           {canWallet && <Action onClick={() => setWalletPerson(p)} title="Adjust wallet" icon={FiCreditCard} tone="text-green-600 hover:bg-green-50" />}

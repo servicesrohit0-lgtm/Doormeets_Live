@@ -515,4 +515,51 @@ const syncPerson = async (req, res) => {
   }
 };
 
-module.exports = { importPeople, downloadTemplate, exportPeople, markExported, syncPerson };
+/** GET /api/admin/crm/sheet/status */
+const sheetStatus = (req, res) => res.json({ success: true, ...require('../../services/sheetSyncService').status() });
+
+/** POST /api/admin/crm/people/:id/sheet-sync — update this person's row in the Google Sheet now */
+const sheetSyncPerson = async (req, res) => {
+  try {
+    const r = await require('../../services/sheetSyncService').syncUsers([req.params.id]);
+    res.json({ success: true, rows: r.rows, message: 'Updated in the Google Sheet' });
+  } catch (error) {
+    console.error('[CRM] sheetSyncPerson error:', error.message);
+    res.status(400).json({ success: false, message: error.message || 'Could not update the sheet' });
+  }
+};
+
+/** POST /api/admin/crm/sheet/push-all — fill / refresh the sheet with every user and customer */
+const sheetPushAll = async (req, res) => {
+  try {
+    const r = await require('../../services/sheetSyncService').pushAll();
+    res.json({ success: true, rows: r.rows, message: `${r.rows} people written to the Google Sheet` });
+  } catch (error) {
+    console.error('[CRM] sheetPushAll error:', error.message);
+    res.status(400).json({ success: false, message: error.message || 'Could not write the sheet' });
+  }
+};
+
+/** POST /api/admin/crm/vendors/:id/sheet-sync — update this vendor's row in the "Vendors" tab */
+const sheetSyncVendor = async (req, res) => {
+  try {
+    const r = await require('../../services/sheetSyncService').syncVendors([req.params.id]);
+    res.json({ success: true, rows: r.rows, message: 'Updated in the Google Sheet' });
+  } catch (error) {
+    console.error('[CRM] sheetSyncVendor error:', error.message);
+    res.status(400).json({ success: false, message: error.message || 'Could not update the sheet' });
+  }
+};
+
+/** POST /api/admin/crm/sheet/push-all-vendors — fill / refresh the "Vendors" tab with every vendor */
+const sheetPushAllVendors = async (req, res) => {
+  try {
+    const r = await require('../../services/sheetSyncService').pushAllVendors();
+    res.json({ success: true, rows: r.rows, message: `${r.rows} vendors written to the Google Sheet` });
+  } catch (error) {
+    console.error('[CRM] sheetPushAllVendors error:', error.message);
+    res.status(400).json({ success: false, message: error.message || 'Could not write the sheet' });
+  }
+};
+
+module.exports = { importPeople, downloadTemplate, exportPeople, markExported, syncPerson, sheetStatus, sheetSyncPerson, sheetPushAll, sheetSyncVendor, sheetPushAllVendors };

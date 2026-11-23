@@ -12,10 +12,11 @@
 const axios = require('axios');
 const mongoose = require('mongoose');
 
-const HEADERS = ['Name', 'Phone', 'Email', 'Zone', 'Type', 'Joined on', 'Customer since', 'Last updated'];
+// Tags is the last column on purpose: the sheet that already exists keeps every other column where it is
+const HEADERS = ['Name', 'Phone', 'Email', 'Zone', 'Type', 'Joined on', 'Customer since', 'Last updated', 'Tags'];
 // the vendors go to their own tab ("Vendors") of the same sheet; no documents, Aadhaar, PAN or bank details are ever sent
 const VENDOR_TAB = 'Vendors';
-const VENDOR_HEADERS = ['Name', 'Phone', 'Business name', 'Email', 'City', 'Zone', 'Profession', 'Status', 'Joined on', 'Last updated'];
+const VENDOR_HEADERS = ['Name', 'Phone', 'Business name', 'Email', 'City', 'Zone', 'Profession', 'Status', 'Joined on', 'Last updated', 'Tags'];
 const STATUS_LABEL = { pending: 'Signup only', under_review: 'Under review', training_pending: 'Under review', training_completed: 'Under review', approved: 'Approved', rejected: 'Rejected', suspended: 'Suspended', training_failed: 'Training failed' };
 const BATCH = 300;
 const QUEUE_DELAY_MS = 5000;
@@ -31,6 +32,7 @@ const istDay = (d) => (d ? new Date(d).toLocaleDateString('en-GB', { timeZone: '
 let lastPush = { at: null, rows: 0, error: null };
 
 /** one sheet row per person: [Name, Phone, Email, Zone, Type, Joined on, Customer since, Last updated] */
+const tagNames = (tags) => (tags || []).filter((t) => t && t.kind === 'tag' && t.name).map((t) => t.name).sort((a, b) => a.localeCompare(b)).join(', ');
 const toRow = (u, firstCompletedAt, zoneName) => [
   u.name || '',
   String(u.phone || ''),
@@ -39,17 +41,18 @@ const toRow = (u, firstCompletedAt, zoneName) => [
   firstCompletedAt ? 'Customer' : 'User',
   istDay(u.createdAt),
   firstCompletedAt ? istDay(firstCompletedAt) : '',
-  ist(new Date())
+  ist(new Date()),
+  tagNames(u.crm?.tags)
 ];
 
 /** load the people (with their first completed booking and zone name) for these ids, or everyone */
 const loadRows = async (ids) => {
   const User = require('../models/User');
   const Booking = require('../models/Booking');
-  require('../models/Zone'); // registered for the zone-name populate
+  require('../models/Zone'); require('../models/CrmTag'); // registered for the populates
   const match = { isDeleted: { $ne: true }, role: { $ne: 'admin' }, phone: { $exists: true, $ne: '' } };
   if (ids) match._id = { $in: ids.map((i) => new mongoose.Types.ObjectId(String(i))) };
-  const users = await User.find(match).select('name phone email createdAt crm.zoneId').populate('crm.zoneId', 'name').lean();
+  const users = await User.find(match).select('name phone email createdAt crm.zoneId crm.tags').populate('crm.zoneId', 'name').populate('crm.tags', 'name kind').lean();
   if (!users.length) return [];
   const firsts = await Booking.aggregate([
     { $match: { userId: { $in: users.map((u) => u._id) }, status: 'completed' } },
@@ -121,15 +124,16 @@ const vendorRow = (v) => [
   (v.professions || []).map((p) => p && p.name).filter(Boolean).join(', '),
   STATUS_LABEL[v.approvalStatus] || v.approvalStatus || '',
   istDay(v.createdAt),
-  ist(new Date())
+  ist(new Date()),
+  tagNames(v.crm?.tags)
 ];
 const loadVendorRows = async (ids) => {
   const Vendor = require('../models/Vendor');
-  require('../models/Zone'); require('../models/Profession');
+  require('../models/Zone'); require('../models/Profession'); require('../models/CrmTag');
   const match = { isDeleted: { $ne: true }, phone: { $exists: true, $ne: '' } };
   if (ids) match._id = { $in: ids.map((i) => new mongoose.Types.ObjectId(String(i))) };
-  const vendors = await Vendor.find(match).select('name phone businessName email address.city approvalStatus createdAt zoneId zoneIds professions')
-    .populate('zoneId', 'name').populate('zoneIds', 'name').populate('professions', 'name').lean();
+  const vendors = await Vendor.find(match).select('name phone businessName email address.city approvalStatus createdAt zoneId zoneIds professions crm.tags')
+    .populate('zoneId', 'name').populate('zoneIds', 'name').populate('professions', 'name').populate('crm.tags', 'name kind').lean();
   return vendors.map(vendorRow);
 };
 /** Sync some vendors (or all, ids = null) to the "Vendors" tab */

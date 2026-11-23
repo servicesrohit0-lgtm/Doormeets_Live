@@ -34,6 +34,9 @@ function doPost(e) {
     // one-time tab name (a brand new sheet's first tab is called "Sheet1")
     if (body.sheetName && !body.tab && sheet.getName() === 'Sheet1') sheet.setName(body.sheetName);
 
+    // the header row follows what the server sends (so a new column such as Tags appears without touching the rows)
+    if (headers.length && sheet.getLastRow() >= 1) sheet.getRange(1, 1, 1, width).setValues([headers]);
+
     if (body.action === 'upsert') {
       var rows = body.rows || [];
       var last = sheet.getLastRow();
@@ -75,7 +78,7 @@ function style_(sheet, headers, width) {
   body.setFontSize(10).setVerticalAlignment('middle').setHorizontalAlignment('left').setFontLine('none').setFontStyle('normal').setWrap(false);
 
   var widths = { 'Name': 200, 'Phone': 125, 'Business name': 190, 'Email': 240, 'City': 120, 'Zone': 160, 'Profession': 200,
-                 'Type': 95, 'Status': 120, 'Joined on': 105, 'Customer since': 125, 'Last updated': 150 };
+                 'Type': 95, 'Status': 120, 'Joined on': 105, 'Customer since': 125, 'Last updated': 150, 'Tags': 280 };
   for (var c = 0; c < width; c++) sheet.setColumnWidth(c + 1, widths[headers[c]] || 130);
 
   // centre the short columns

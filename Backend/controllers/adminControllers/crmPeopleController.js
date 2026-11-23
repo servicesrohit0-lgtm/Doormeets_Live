@@ -529,6 +529,7 @@ const updatePerson = async (req, res) => {
       changes
     });
     if (calledNow) await closeOpenCalls('user', user._id, req.user, crm['crm.lastContactedAt']);
+    try { require('../../services/sheetSyncService').enqueue(id); } catch (e) { /* the Google Sheet is optional */ }
 
     res.json({ success: true, message: 'Saved.' });
   } catch (error) {

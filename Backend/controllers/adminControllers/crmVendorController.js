@@ -320,6 +320,7 @@ const updateVendor = async (req, res) => {
       changes
     });
     if (calledNow) await closeOpenCalls('vendor', vendor._id, req.user, set['crm.lastContactedAt']);
+    try { require('../../services/sheetSyncService').enqueueVendor(vendor._id); } catch (e) { /* the Google Sheet is optional */ }
 
     res.json({ success: true, message: 'Saved.' });
   } catch (error) {

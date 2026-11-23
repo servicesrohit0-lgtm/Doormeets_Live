@@ -292,8 +292,20 @@ const AllVendors = () => {
             other2: vendor.otherDocuments?.doc2,
             other3: vendor.otherDocuments?.doc3,
             other4: vendor.otherDocuments?.doc4,
-            gstCertificate: vendor.gstCertificate
+            gstCertificate: vendor.gstCertificate,
+            voter: vendor.voterId?.document,
+            voterBack: vendor.voterId?.backDocument
           },
+          // partner registration answers (the step-by-step signup)
+          registrationCityName: vendor.registrationCityName || null,
+          requestedZones: vendor.requestedZones || [],
+          workType: vendor.workType || '',
+          experienceRange: vendor.experienceRange || '',
+          workDescription: vendor.workDescription || '',
+          idProofType: vendor.idProofType || 'aadhar',
+          voterNumber: vendor.voterId?.number || '',
+          bankDetails: vendor.bankDetails || null,
+          registration: vendor.registration || null,
           docsOmitted: !!vendor.docsOmitted,
           gstin: vendor.gstin || null,
           vendorType: vendor.vendorType || 'unregistered',
@@ -646,7 +658,9 @@ const AllVendors = () => {
           other2: v.otherDocuments?.doc2,
           other3: v.otherDocuments?.doc3,
           other4: v.otherDocuments?.doc4,
-          gstCertificate: v.gstCertificate
+          gstCertificate: v.gstCertificate,
+          voter: v.voterId?.document,
+          voterBack: v.voterId?.backDocument
         }
       };
     } catch (e) {
@@ -1792,6 +1806,28 @@ const AllVendors = () => {
                   <FiEdit className="w-3.5 h-3.5" /> Edit in Vendor Settings
                 </button>
               </div>
+              {(selectedVendor.registration?.completedAt || selectedVendor.registrationCityName || selectedVendor.workType) && (
+                <div className="mb-4 rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs text-gray-700 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5">
+                  <p className="sm:col-span-2 text-[11px] font-extrabold uppercase tracking-wider text-gray-500">Partner registration</p>
+                  {selectedVendor.registrationCityName && <span><span className="text-gray-400">City:</span> {selectedVendor.registrationCityName}</span>}
+                  {selectedVendor.requestedZones?.length > 0 && (
+                    <span><span className="text-gray-400">Zones asked for:</span> {selectedVendor.requestedZones.map((z) => z.name).join(', ')}
+                      {selectedVendor.approvalStatus !== 'approved' && <span className="text-gray-400"> (assigned when you approve)</span>}
+                    </span>
+                  )}
+                  {selectedVendor.workType && <span><span className="text-gray-400">Works as:</span> {selectedVendor.workType === 'team' ? 'A team' : 'Individual'}</span>}
+                  {selectedVendor.experienceRange && <span><span className="text-gray-400">Experience:</span> {({ lt1: 'Less than 1 year', '1-2': '1-2 years', '3-4': '3-4 years', '5+': 'More than 5 years' })[selectedVendor.experienceRange] || selectedVendor.experienceRange}</span>}
+                  {selectedVendor.idProofType === 'voter' && selectedVendor.voterNumber && <span><span className="text-gray-400">Voter ID No.:</span> {selectedVendor.voterNumber}</span>}
+                  {selectedVendor.workDescription && <span className="sm:col-span-2"><span className="text-gray-400">About their work:</span> {selectedVendor.workDescription}</span>}
+                  {selectedVendor.bankDetails?.accountNumber && (
+                    <span className="sm:col-span-2"><span className="text-gray-400">Bank:</span> {selectedVendor.bankDetails.accountHolderName}, A/c {selectedVendor.bankDetails.accountNumber}, IFSC {selectedVendor.bankDetails.ifsc}{selectedVendor.bankDetails.bankName ? `, ${selectedVendor.bankDetails.bankName}` : ''}</span>
+                  )}
+                  {selectedVendor.bankDetails?.upiId && <span><span className="text-gray-400">UPI:</span> {selectedVendor.bankDetails.upiId}</span>}
+                  {selectedVendor.registration?.completedAt && (
+                    <span className="sm:col-span-2"><span className="text-gray-400">Submitted:</span> {new Date(selectedVendor.registration.completedAt).toLocaleString('en-IN')}, declaration v{selectedVendor.registration.consentVersion || 1} accepted</span>
+                  )}
+                </div>
+              )}
               {(selectedVendor.aadharName || selectedVendor.aadhar || selectedVendor.pan) && (
                 <p className="text-xs text-gray-600 mb-3 space-x-4">
                   {selectedVendor.aadharName && <span><span className="text-gray-400">Aadhar Name:</span> {typeof selectedVendor.aadharName === 'object' ? (selectedVendor.aadharName.name || '') : String(selectedVendor.aadharName)}</span>}
@@ -1804,6 +1840,8 @@ const AllVendors = () => {
                   { value: selectedVendor.profilePhoto || selectedVendor.documents?.profilePhoto, label: 'Profile Photo', filename: 'Profile_Photo' },
                   { value: selectedVendor.documents?.aadhar, label: 'Aadhar Front', filename: 'Aadhar_Front' },
                   { value: selectedVendor.documents?.aadharBack, label: 'Aadhar Back', filename: 'Aadhar_Back' },
+                  { value: selectedVendor.documents?.voter, label: 'Voter ID Front', filename: 'Voter_ID_Front' },
+                  { value: selectedVendor.documents?.voterBack, label: 'Voter ID Back', filename: 'Voter_ID_Back' },
                   { value: selectedVendor.documents?.pan, label: 'PAN Card', filename: 'PAN' },
                   { value: selectedVendor.documents?.other1, label: 'Other Document 1', filename: 'Other_Document_1' },
                   { value: selectedVendor.documents?.other2, label: 'Other Document 2', filename: 'Other_Document_2' },

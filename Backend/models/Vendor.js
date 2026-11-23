@@ -30,6 +30,36 @@ const vendorSchema = new mongoose.Schema({
     trim: true,
     default: null
   },
+  // ── Partner registration (the step-by-step signup) ──
+  workType: { type: String, enum: ['individual', 'team', null], default: null },
+  experienceRange: { type: String, enum: ['lt1', '1-2', '3-4', '5+', null], default: null },
+  // free text the partner writes about their work
+  workDescription: { type: String, trim: true, default: '' },
+  // the city they registered in, and the zones they asked for there: the zones only become
+  // `zoneIds` (the ones they may really work in) when admin approves the application
+  registrationCityId: { type: mongoose.Schema.Types.ObjectId, ref: 'City', default: null },
+  requestedZoneIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Zone' }],
+  // which identity document they gave: Aadhaar (the `aadhar` block) or Voter ID
+  idProofType: { type: String, enum: ['aadhar', 'voter'], default: 'aadhar' },
+  voterId: {
+    number: { type: String, trim: true, uppercase: true },
+    document: { type: String },
+    backDocument: { type: String }
+  },
+  // optional, for payouts
+  bankDetails: {
+    accountHolderName: { type: String, trim: true },
+    accountNumber: { type: String, trim: true },
+    ifsc: { type: String, trim: true, uppercase: true },
+    bankName: { type: String, trim: true },
+    upiId: { type: String, trim: true }
+  },
+  // set when the partner presses Submit on the last page of the registration
+  registration: {
+    completedAt: { type: Date, default: null },
+    consentAcceptedAt: { type: Date, default: null },
+    consentVersion: { type: Number, default: null }
+  },
   // Vendor-side privacy policy consent (see VendorPrivacyPolicy). `version` is the policy version
   // the vendor agreed to.
   privacyPolicyAcceptance: {
@@ -611,7 +641,7 @@ vendorSchema.index({ isOnline: 1, availability: 1, approvalStatus: 1 }); // Comp
 vendorSchema.index({ phone: 1, isDeleted: 1 }); // Auth flow: most frequent query pattern
 
 // a new vendor, or one whose approval status / basic details change, is queued for the Google Sheet "Vendors" tab (if connected)
-vendorSchema.pre('save', function (next) { this.$locals = this.$locals || {}; this.$locals.sheetSync = this.isNew || this.isModified('approvalStatus') || this.isModified('name') || this.isModified('businessName') || this.isModified('email'); next(); });
+vendorSchema.pre('save', function (next) { this.$locals = this.$locals || {}; this.$locals.sheetSync = this.isNew || this.isModified('approvalStatus') || this.isModified('registration.completedAt') || this.isModified('name') || this.isModified('businessName') || this.isModified('email'); next(); });
 vendorSchema.post('save', function (doc) {
   if (doc && doc.$locals && doc.$locals.sheetSync) {
     try { require('../services/sheetSyncService').enqueueVendor(doc._id); } catch (e) { /* optional */ }

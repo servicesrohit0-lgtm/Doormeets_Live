@@ -28,7 +28,9 @@ const OMITTED_DOCUMENT_PATHS = [
   'otherDocuments.doc2',
   'otherDocuments.doc3',
   'otherDocuments.doc4',
-  'gstCertificate'
+  'gstCertificate',
+  'voterId.document',
+  'voterId.backDocument'
 ];
 const HEAVY_PATHS = OMITTED_DOCUMENT_PATHS.map((path) => `-${path}`).join(' ');
 const stripHeavyDocuments = (v) => {
@@ -121,7 +123,7 @@ const getAllVendors = async (req, res) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
     // Fetch vendors, total count, and reference collections all in parallel (1 single roundtrip)
-    const [vendors, total, zones, professions, plans] = await Promise.all([
+    const [vendors, total, zones, professions, plans, cityDocs] = await Promise.all([
       // The KYC photo fields are left out of the read itself (they can be MBs of base64 each);
       // docsOmitted is worked out below from whether any excluded field has a value.
       Vendor.find(query)
@@ -133,8 +135,10 @@ const getAllVendors = async (req, res) => {
       Vendor.countDocuments(query),
       Zone.find({}).select('name').lean(),
       Profession.find({}).select('name title').lean(),
-      SubscriptionPlan.find({}).select('name planName price duration badgeText').lean()
+      SubscriptionPlan.find({}).select('name planName price duration badgeText').lean(),
+      City.find({}).select('name').lean()
     ]);
+    const cityNameMap = new Map(cityDocs.map(c => [c._id.toString(), c.name]));
 
     // Build O(1) in-memory lookup maps
     const zoneMap = new Map(zones.map(z => [z._id.toString(), z]));
@@ -191,6 +195,12 @@ const getAllVendors = async (req, res) => {
       // Instant in-memory populate for zoneIds
       if (Array.isArray(vObj.zoneIds)) {
         vObj.zoneIds = vObj.zoneIds.map(zid => zoneMap.get(zid.toString()) || zid);
+      }
+
+      // what the partner chose while registering: the city and the zones they asked for (given on approval)
+      if (vObj.registrationCityId) vObj.registrationCityName = cityNameMap.get(vObj.registrationCityId.toString()) || null;
+      if (Array.isArray(vObj.requestedZoneIds)) {
+        vObj.requestedZones = vObj.requestedZoneIds.map(zid => zoneMap.get(zid.toString())).filter(Boolean).map(z => ({ _id: z._id, name: z.name }));
       }
 
       // Instant in-memory populate for professions
@@ -258,6 +268,15 @@ const getVendorDetails = async (req, res) => {
         success: false,
         message: 'Vendor not found'
       });
+    }
+
+    // the city and zones the partner asked for while registering
+    if (vendor.registrationCityId) {
+      const cityDoc = await City.findById(vendor.registrationCityId).select('name').lean();
+      vendor.registrationCityName = cityDoc ? cityDoc.name : null;
+    }
+    if (Array.isArray(vendor.requestedZoneIds) && vendor.requestedZoneIds.length) {
+      vendor.requestedZones = await Zone.find({ _id: { $in: vendor.requestedZoneIds } }).select('name').lean();
     }
 
     // Security check: Can admin access this vendor?
@@ -375,6 +394,13 @@ const approveVendor = async (req, res) => {
 
     vendor.approvalStatus = VENDOR_STATUS.APPROVED;
     vendor.approvalDate = new Date();
+
+    // The zones the partner picked while registering become theirs now. An admin who has already
+    // assigned zones by hand keeps exactly what they set.
+    if ((!vendor.zoneIds || vendor.zoneIds.length === 0) && Array.isArray(vendor.requestedZoneIds) && vendor.requestedZoneIds.length > 0) {
+      vendor.zoneIds = vendor.requestedZoneIds;
+      vendor.zoneId = vendor.requestedZoneIds[0];
+    }
 
     // Process Shop Owner Referral Rewards if not already approved & not already processed
     if (!wasApproved && vendor.referredByShopOwner && !vendor.referralRewardProcessed) {

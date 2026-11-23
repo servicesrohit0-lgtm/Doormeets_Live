@@ -2,12 +2,13 @@ import React, { useState, useEffect } from 'react';
 import useAdminRole from '../../hooks/useAdminRole';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiSettings, FiGrid, FiSave, FiUser, FiMail, FiTrash2, FiPlus, FiUsers, FiShield, FiFileText, FiMapPin, FiPhone, FiHeadphones, FiMessageCircle, FiEdit, FiLock, FiUnlock, FiX, FiVideo, FiUploadCloud, FiAward, FiEye, FiEyeOff, FiTwitter, FiInstagram, FiYoutube, FiLinkedin, FiLayers, FiClock } from 'react-icons/fi';
+import { FiSettings, FiGrid, FiSave, FiUser, FiMail, FiTrash2, FiPlus, FiUsers, FiShield, FiFileText, FiMapPin, FiPhone, FiHeadphones, FiMessageCircle, FiEdit, FiLock, FiUnlock, FiX, FiVideo, FiUploadCloud, FiAward, FiEye, FiEyeOff, FiTwitter, FiInstagram, FiYoutube, FiLinkedin, FiLayers, FiClock, FiUserCheck } from 'react-icons/fi';
 import { getSettings, updateSettings, updateAdminProfile, getAdminProfile } from '../../services/settingsService';
 import ZoneBookedSlots from './ZoneBookedSlots';
 import ZonePayments from './ZonePayments';
 import { supportService } from '../../services/supportService';
 import CityManagement from '../Cities';
+import PartnerRegistration from '../Vendors/PartnerRegistration';
 import ImageUploader from '../../components/ImageUploader';
 import CreateUserTicketModal from '../../components/support/CreateUserTicketModal';
 import DeletedAccountsDashboard from '../DeletedAccounts';
@@ -770,6 +771,18 @@ const AdminSettings = () => {
         </div>
       )}
 
+      {/* Partner registration: the cities (with their zones) a new partner can pick, and the declaration on the last page */}
+      {(isSuperAdmin || canDo('settings', 'view')) && (
+        <div onClick={() => setActiveView('partner-registration')}
+          className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow cursor-pointer group">
+          <div className="w-12 h-12 bg-red-50 rounded-lg flex items-center justify-center mb-4 group-hover:bg-red-100 transition-colors">
+            <FiUserCheck className="w-6 h-6 text-red-600" />
+          </div>
+          <h3 className="text-lg font-bold text-gray-800 mb-2">Partner Registration</h3>
+          <p className="text-sm text-gray-500">Set the cities and zones new partners can pick, and the declaration they agree to</p>
+        </div>
+      )}
+
       {/* Zone Admin creation/management now lives in exactly one place — this card is just a
           shortcut there, not a duplicate UI (that duplicate has been removed). */}
       {isSuperAdmin && (
@@ -810,6 +823,8 @@ const AdminSettings = () => {
       {activeView === 'main' && renderMainMenu()}
 
       {activeView === 'painting' && <PaintingSettingsView />}
+
+      {activeView === 'partner-registration' && <PartnerRegistration />}
 
       <AnimatePresence mode="wait">
 

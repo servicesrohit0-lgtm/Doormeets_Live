@@ -720,9 +720,9 @@ const VendorLogin = () => {
           <div className="mt-4">
             {step === 'phone' && (
               <p className="text-center text-xs text-gray-500 font-medium">
-                Don't have a vendor account?{' '}
+                Don't have a partner account?{' '}
                 <Link to="/vendor/signup" state={{ phone: phoneNumber }} className="text-[#B33A35] hover:text-[#9E2E2A] font-semibold transition-colors">
-                  Register Now
+                  Register as a partner
                 </Link>
               </p>
             )}

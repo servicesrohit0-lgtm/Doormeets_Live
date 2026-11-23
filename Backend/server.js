@@ -312,6 +312,7 @@ app.use('/api/vendors/training', require('./routes/vendor-routes/training.routes
 
 // Verification pipeline routes (Police Verification, etc.)
 app.use('/api/vendors/verification', require('./routes/vendor-routes/verification.routes'));
+app.use('/api/vendors/registration', require('./routes/vendor-routes/registration.routes'));
 
 // Protected Vendor routes (require active subscription)
 app.use('/api/vendors', checkSubscription, require('./routes/vendor-routes/profile.routes'));
@@ -399,6 +400,7 @@ app.use('/api/admin/interior-catalog', require('./routes/admin-routes/interiorCa
 app.use('/api/admin/interior-banners', require('./routes/admin-routes/interiorBanner.routes'));
 app.use('/api/admin/interior-storefront-config', require('./routes/admin-routes/interiorStorefrontConfig.routes'));
 app.use('/api/admin/vendor-privacy-policy', require('./routes/admin-routes/vendorPrivacyPolicy.routes'));
+app.use('/api/admin/partner-registration', require('./routes/admin-routes/partnerRegistration.routes'));
 app.use('/api/admin/training', require('./routes/admin-routes/trainingManagement.routes'));
 app.use('/api/admin', require('./routes/admin-routes/adminVendorCategoryRequest.routes'));
 app.use('/api/admin', require('./routes/admin-routes/adminVendorOfflineRequest.routes'));
@@ -442,6 +444,7 @@ app.use('/api/public', require('./routes/public-routes/config.routes'));
 app.use('/api/public/banners', require('./routes/user-routes/banner.routes'));
 app.use('/api/public/image-boxes', require('./routes/user-routes/imageBox.routes'));
 app.use('/api/public/vendor-privacy-policy', require('./routes/public-routes/vendorPrivacyPolicy.routes'));
+app.use('/api/public/partner-registration', require('./routes/public-routes/partnerRegistration.routes'));
 
 // 404 handler
 app.use((req, res) => {

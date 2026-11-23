@@ -58,7 +58,8 @@ const Login = lazyLoad(() => import('../pages/login'));
 const Signup = lazyLoad(() => import('../pages/signup'));
 const PendingApproval = lazyLoad(() => import('../pages/PendingApproval'));
 const SubscriptionSelection = lazyLoad(() => import('../pages/Subscription/SubscriptionSelection'));
-const VerificationPage = lazyLoad(() => import('../pages/VerificationPage'));
+const VerificationGate = lazyLoad(() => import('../pages/VerificationGate'));
+const PartnerRegistration = lazyLoad(() => import('../pages/PartnerRegistration'));
 const PrivacyPolicyConsent = lazyLoad(() => import('../pages/PrivacyPolicyConsent'));
 const Dashboard = lazyLoad(() => import('../pages/Dashboard'));
 const BookingAlert = lazyLoad(() => import('../pages/BookingAlert'));
@@ -143,6 +144,7 @@ const VendorRoutes = () => {
   // Check if current route should hide bottom nav (auth routes or map)
   const shouldHideBottomNav = location.pathname === '/vendor/login' ||
     location.pathname === '/vendor/signup' ||
+    location.pathname === '/vendor/register' ||
     location.pathname === '/vendor/contact-support' ||
     location.pathname === '/vendor/privacy-policy' ||
     location.pathname === '/vendor/terms-and-conditions' ||
@@ -165,12 +167,13 @@ const VendorRoutes = () => {
             <Routes>
               {/* Public routes */}
               <Route path="/login" element={<PublicRoute userType="vendor"><Login /></PublicRoute>} />
-              <Route path="/signup" element={<PublicRoute userType="vendor"><Signup /></PublicRoute>} />
+              <Route path="/signup" element={<PublicRoute userType="vendor"><PartnerRegistration key="public" mode="public" /></PublicRoute>} />
+              <Route path="/register" element={<ProtectedRoute userType="vendor"><PartnerRegistration key="authed" mode="authed" /></ProtectedRoute>} />
               <Route path="/contact-support" element={<PublicSupport app="vendor" />} />
               <Route path="pending-approval" element={<PendingApproval />} />
               <Route path="subscription" element={<SubscriptionSelection />} />
               <Route path="policy-consent" element={<PrivacyPolicyConsent />} />
-              <Route path="verification" element={<ProtectedRoute userType="vendor"><VerificationPage /></ProtectedRoute>} />
+              <Route path="verification" element={<ProtectedRoute userType="vendor"><VerificationGate /></ProtectedRoute>} />
 
               {/* Protected routes (auth required) */}
               <Route path="/" element={<ProtectedRoute userType="vendor"><Navigate to="dashboard" replace /></ProtectedRoute>} />

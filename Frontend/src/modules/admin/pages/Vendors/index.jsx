@@ -11,6 +11,7 @@ import IncentivesPage from './IncentivesPage';
 import VendorsZone from '../VendorsZone';
 import ManualAssignment from './ManualAssignment';
 import PoliceVerification from './PoliceVerification';
+import PartnerRegistration from './PartnerRegistration';
 import Leaderboard from './Leaderboard';
 import SignupVendors from './SignupVendors';
 import ActiveVendors from './ActiveVendors';
@@ -32,6 +33,7 @@ const ALL_TABS = [
   { name: 'Vendor Analytics', path: '/admin/vendors/analytics', icon: FiActivity, perm: 'view_vendors_analytics' },
   { name: 'Incentives', path: '/admin/vendors/incentives', icon: FiAward, perm: 'view_vendors_incentives' },
   { name: 'Police Verification', path: '/admin/vendors/police-verification', icon: FiShield, perm: 'view_vendors_police' },
+  { name: 'Partner Registration', path: '/admin/vendors/partner-registration', icon: FiUserCheck, perm: 'view_vendors_partner_registration' },
   { name: 'Leaderboard', path: '/admin/vendors/leaderboard', icon: FiAward, perm: 'view_vendor_leaderboard' },
 ];
 
@@ -89,6 +91,7 @@ const Vendors = () => {
           <Route path="analytics" element={allowed('view_vendors_analytics') ? <VendorAnalytics /> : <Navigate to={firstAllowedPath} replace />} />
           <Route path="incentives" element={allowed('view_vendors_incentives') ? <IncentivesPage /> : <Navigate to={firstAllowedPath} replace />} />
           <Route path="police-verification" element={allowed('view_vendors_police') ? <PoliceVerification /> : <Navigate to={firstAllowedPath} replace />} />
+          <Route path="partner-registration" element={allowed('view_vendors_partner_registration') ? <PartnerRegistration /> : <Navigate to={firstAllowedPath} replace />} />
           <Route path="leaderboard" element={allowed('view_vendor_leaderboard') ? <Leaderboard /> : <Navigate to={firstAllowedPath} replace />} />
         </Routes>
       </motion.div>

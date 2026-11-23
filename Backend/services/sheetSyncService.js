@@ -122,7 +122,8 @@ const vendorRow = (v) => [
   v.address?.city || '',
   (v.zoneIds && v.zoneIds[0]?.name) || v.zoneId?.name || '',
   (v.professions || []).map((p) => p && p.name).filter(Boolean).join(', '),
-  STATUS_LABEL[v.approvalStatus] || v.approvalStatus || '',
+  // a partner who finished and submitted the registration is waiting for review, not just "signed up"
+  (v.approvalStatus === 'pending' && v.registration?.completedAt) ? 'Under review' : (STATUS_LABEL[v.approvalStatus] || v.approvalStatus || ''),
   istDay(v.createdAt),
   ist(new Date()),
   tagNames(v.crm?.tags)
@@ -132,7 +133,7 @@ const loadVendorRows = async (ids) => {
   require('../models/Zone'); require('../models/Profession'); require('../models/CrmTag');
   const match = { isDeleted: { $ne: true }, phone: { $exists: true, $ne: '' } };
   if (ids) match._id = { $in: ids.map((i) => new mongoose.Types.ObjectId(String(i))) };
-  const vendors = await Vendor.find(match).select('name phone businessName email address.city approvalStatus createdAt zoneId zoneIds professions crm.tags')
+  const vendors = await Vendor.find(match).select('name phone businessName email address.city approvalStatus createdAt zoneId zoneIds professions crm.tags registration.completedAt')
     .populate('zoneId', 'name').populate('zoneIds', 'name').populate('professions', 'name').populate('crm.tags', 'name kind').lean();
   return vendors.map(vendorRow);
 };

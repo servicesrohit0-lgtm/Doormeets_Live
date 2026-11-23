@@ -98,6 +98,7 @@ const getChildRoute = (parentRoute, childName) => {
       "Vendor Analytics": "/admin/vendors/analytics",
       "Vendor Payments": "/admin/vendors/payments",
       "Police Verification": "/admin/vendors/police-verification",
+      "Partner Registration": "/admin/vendors/partner-registration",
       "Incentives": "/admin/vendors/incentives",
       "Vendor Wallets": "/admin/vendor-wallets",
     },
@@ -303,6 +304,7 @@ const childPermissionMap = {
   "Vendor Bookings": "view_vendors_bookings",
   "Vendor Analytics": "view_vendors_analytics",
   "Police Verification": "view_vendors_police",
+  "Partner Registration": "view_vendors_partner_registration",
   "Incentives": "view_vendors_incentives",
   "Vendor Wallets": "view_vendors_wallets",
   // Workers

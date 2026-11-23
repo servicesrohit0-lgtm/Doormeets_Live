@@ -271,6 +271,8 @@ const RULES = [
   ['POST', '/api/admin/image-boxes', 'home_image_boxes', 'create'],
   ['PUT', '/api/admin/image-boxes/:id', 'home_image_boxes', 'edit'],
   ['DELETE', '/api/admin/image-boxes/:id', 'home_image_boxes', 'delete'],
+  ['GET', '/api/admin/partner-registration', 'vendors_partner_registration', 'view'],
+  ['PUT', '/api/admin/partner-registration', 'vendors_partner_registration', 'edit'],
   ['GET', '/api/admin/vendor-privacy-policy', 'home_vendor_privacy', 'view'],
   ['PUT', '/api/admin/vendor-privacy-policy', 'home_vendor_privacy', 'edit'],
   ['GET', '/api/admin/loyalty/analytics', 'home_loyalty', 'view'],

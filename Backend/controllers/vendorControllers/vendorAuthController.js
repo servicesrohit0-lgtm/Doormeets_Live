@@ -509,6 +509,35 @@ const register = async (req, res) => {
       });
     }
 
+    // Partner registration: the city and the zones the partner asked for (assigned only when admin approves),
+    // and an optional GST number. Both are checked here, never trusted from the form.
+    let registrationCityId = null;
+    let requestedZoneIds = [];
+    if (req.body.cityId || (Array.isArray(req.body.zoneIds) && req.body.zoneIds.length)) {
+      const City = require('../../models/City');
+      const Zone = require('../../models/Zone');
+      const cityDoc = await City.findOne({ _id: req.body.cityId, isActive: true }).select('registrationZoneIds').lean().catch(() => null);
+      const wanted = Array.isArray(req.body.zoneIds) ? [...new Set(req.body.zoneIds.map(String))] : [];
+      const allowed = new Set(((cityDoc && cityDoc.registrationZoneIds) || []).map(String));
+      if (!cityDoc || wanted.length === 0 || wanted.some(z => !allowed.has(z))) {
+        return res.status(400).json({ success: false, message: 'Please select a valid city and zone.' });
+      }
+      const activeZones = await Zone.countDocuments({ _id: { $in: wanted }, isActive: true });
+      if (activeZones !== wanted.length) {
+        return res.status(400).json({ success: false, message: 'One of the selected zones is not available.' });
+      }
+      registrationCityId = cityDoc._id;
+      requestedZoneIds = wanted;
+    }
+    let gstin = null;
+    if (req.body.gstin) {
+      gstin = String(req.body.gstin).trim().toUpperCase();
+      const { GSTIN_REGEX } = require('../../utils/partnerRegistration');
+      if (!GSTIN_REGEX.test(gstin)) {
+        return res.status(400).json({ success: false, message: 'Please enter a valid 15-character GST number.' });
+      }
+    }
+
     // Process Professions
     const professionIdsToProcess = [];
     if (professionIds && Array.isArray(professionIds) && professionIds.length > 0) {
@@ -621,7 +650,10 @@ const register = async (req, res) => {
       },
       referralCode,
       referredByShopOwner,
-      referredByVendor
+      referredByVendor,
+      gstin,
+      registrationCityId,
+      requestedZoneIds
     });
 
     // Notify Admins (Non-blocking)
@@ -1013,7 +1045,7 @@ const getRegistrationStatus = async (req, res) => {
   try {
     const { vendorId } = req.params;
     const vendor = await Vendor.findById(vendorId)
-      .select('approvalStatus policeVerification rejectedReason isSubscriptionActive subscription profilePhoto aadhar pan')
+      .select('approvalStatus policeVerification rejectedReason isSubscriptionActive subscription profilePhoto aadhar pan registration')
       .populate('subscription.planId', 'name');
 
     if (!vendor) {
@@ -1023,7 +1055,9 @@ const getRegistrationStatus = async (req, res) => {
     // Has the vendor actually SUBMITTED their verification form (photo, Aadhaar front + back, PAN, and a police document or
     // the "admin does it" choice)? Registering only creates the account; until the form is submitted the vendor must be
     // sent back to the form, not shown "your documents are under review".
-    const documentsSubmitted = !!(vendor.profilePhoto && vendor.aadhar?.number && vendor.aadhar?.document && vendor.aadhar?.backDocument
+    // The step-by-step partner registration counts as submitted once its last page was sent; vendors who
+    // registered the older way are judged by the documents they uploaded.
+    const documentsSubmitted = !!vendor.registration?.completedAt || !!(vendor.profilePhoto && vendor.aadhar?.number && vendor.aadhar?.document && vendor.aadhar?.backDocument
       && vendor.pan?.number && vendor.pan?.document
       && (vendor.policeVerification?.documentUrl || vendor.policeVerification?.method === 'admin'));
 

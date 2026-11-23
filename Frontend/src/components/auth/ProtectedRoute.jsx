@@ -87,7 +87,7 @@ const ProtectedRoute = ({ children, userType = 'user', redirectTo = null, allowD
       const path = location.pathname;
 
       if (!isApproved) {
-        if (!path.includes('/pending-approval') && !path.includes('/verification') && !path.includes('/subscription')) {
+        if (!path.includes('/pending-approval') && !path.includes('/verification') && !path.includes('/subscription') && !path.includes('/vendor/register')) {
           // the verification form decides: unfinished -> the form where they left off, submitted -> "under review"
           return <Navigate to="/vendor/verification" replace />;
         }

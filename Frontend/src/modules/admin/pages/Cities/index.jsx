@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { toast } from 'react-hot-toast';
 import { cityService } from '../../services/cityService';
 import { HiPlus, HiPencil, HiTrash, HiCheck, HiX } from 'react-icons/hi';
+import { zoneService } from '../../../../services/catalogService';
 
 
 const CityManagement = () => {
@@ -16,8 +17,10 @@ const CityManagement = () => {
     state: '',
     country: 'India',
     isActive: true,
-    isDefault: false
+    isDefault: false,
+    registrationZoneIds: []
   });
+  const [zones, setZones] = useState([]);
 
   const fetchCities = async () => {
     try {
@@ -35,6 +38,8 @@ const CityManagement = () => {
 
   useEffect(() => {
     fetchCities();
+    // the zones a partner can pick in a city are chosen from all zones
+    zoneService.getAll().then((r) => setZones(r?.zones || r?.data || [])).catch(() => {});
   }, []);
 
   const handleSubmit = async (e) => {
@@ -84,7 +89,8 @@ const CityManagement = () => {
       state: city.state,
       country: city.country,
       isActive: city.isActive,
-      isDefault: city.isDefault
+      isDefault: city.isDefault,
+      registrationZoneIds: (city.registrationZoneIds || []).map((z) => (z && z._id) || z)
     });
     setIsModalOpen(true);
   };
@@ -101,9 +107,15 @@ const CityManagement = () => {
       state: '',
       country: 'India',
       isActive: true,
-      isDefault: false
+      isDefault: false,
+      registrationZoneIds: []
     });
   };
+
+  const toggleZone = (id) => setFormData((f) => ({
+    ...f,
+    registrationZoneIds: f.registrationZoneIds.includes(id) ? f.registrationZoneIds.filter((z) => z !== id) : [...f.registrationZoneIds, id]
+  }));
 
   return (
     <div className="p-6">
@@ -233,6 +245,26 @@ const CityManagement = () => {
                   onChange={(e) => setFormData({ ...formData, country: e.target.value })}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
                 />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Zones for partner registration</label>
+                <p className="text-[11px] text-gray-500 mb-2">New partners registering in this city can pick from the zones ticked here. They get them once you approve. A city with no zone ticked is not shown on the registration page.</p>
+                <div className="max-h-40 overflow-y-auto border border-gray-200 rounded-lg divide-y divide-gray-100">
+                  {zones.length === 0 && <p className="p-3 text-xs text-gray-400">No zones found.</p>}
+                  {zones.map((z) => (
+                    <label key={z._id} className="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-gray-50">
+                      <input
+                        type="checkbox"
+                        checked={formData.registrationZoneIds.includes(z._id)}
+                        onChange={() => toggleZone(z._id)}
+                        className="w-4 h-4 text-teal-600 rounded focus:ring-teal-500"
+                      />
+                      <span className="text-sm text-gray-700">{z.name}</span>
+                      {z.isActive === false && <span className="text-[10px] text-red-500">inactive</span>}
+                    </label>
+                  ))}
+                </div>
               </div>
 
               <div className="flex items-center gap-4 pt-2">

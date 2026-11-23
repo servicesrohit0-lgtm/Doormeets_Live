@@ -19,7 +19,7 @@ const ENTRIES = {
   users_all: ['Users/AllUsers'], users_bookings: ['Users/UserBookings'], users_analytics: ['Users/UserAnalytics'], users_referrals: ['Users/ReferralSettings'],
   heatmap: ['Heatmap'],
   vendors_all: ['Vendors/AllVendors'], vendors_manual: ['Vendors/ManualAssignment'], vendors_bookings: ['Vendors/VendorBookings'], vendors_analytics: ['Vendors/VendorAnalytics'],
-  vendors_police: ['Vendors/PoliceVerification'], vendors_incentives: ['Vendors/IncentivesPage'], vendors_wallets: ['VendorWallets'], vendor_leaderboard: ['Vendors/Leaderboard'],
+  vendors_police: ['Vendors/PoliceVerification'], vendors_partner_registration: ['Vendors/PartnerRegistration'], vendors_incentives: ['Vendors/IncentivesPage'], vendors_wallets: ['VendorWallets'], vendor_leaderboard: ['Vendors/Leaderboard'],
   vendor_dashboard: ['VendorDashboard'], vendor_subscriptions: ['VendorSubscriptions/SubscriptionManagement'], vendor_requests: ['VendorRequests'], vendor_offline: ['VendorOfflineRequests'],
   level_settings: ['Settings/LevelSettings'],
   workers_all: ['Workers/AllWorkers'], workers_jobs: ['Workers/WorkerJobs'], workers_analytics: ['Workers/WorkerAnalytics'], workers_payments: ['Payments/WorkerPayments'],

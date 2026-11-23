@@ -50,6 +50,12 @@ const citySchema = new mongoose.Schema({
     type: String,
     default: 'Asia/Kolkata'
   },
+  // The zones a new partner can pick from when they register in this city. A partner who picks
+  // some gets them assigned once admin approves the application.
+  registrationZoneIds: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Zone'
+  }],
   // Display order for city lists
   displayOrder: {
     type: Number,

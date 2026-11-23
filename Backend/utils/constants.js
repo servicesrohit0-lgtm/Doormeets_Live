@@ -27,6 +27,7 @@ const PERMISSION_KEYS = [
   'view_vendors_bookings',
   'view_vendors_analytics',
   'view_vendors_police',
+  'view_vendors_partner_registration',
   'view_vendors_incentives',
   'view_vendors_wallets',
   'view_workers',

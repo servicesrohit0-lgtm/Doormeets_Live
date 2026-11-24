@@ -219,10 +219,9 @@ const PartnerRegistration = ({ mode = 'public' }) => {
         <header className="sticky top-0 z-20 border-b border-gray-100 bg-white/95 backdrop-blur">
           <div className="mx-auto flex w-full max-w-xl items-center justify-between px-5 py-3">
             <Logo className="h-8 w-auto" />
-            {account ? (
+            {/* "Already registered? Login" is on the first page only */}
+            {account && (
               <button type="button" onClick={logout} className="text-xs font-semibold text-gray-500 hover:text-gray-800">Log out</button>
-            ) : (
-              <Link to="/vendor/login" className="text-xs font-semibold" style={{ color: BRAND }}>Already registered? Login</Link>
             )}
           </div>
           <div className="mx-auto w-full max-w-xl px-5 pb-3">

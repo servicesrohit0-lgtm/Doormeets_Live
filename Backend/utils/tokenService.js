@@ -68,9 +68,9 @@ module.exports = {
    * @param {string} phone - Verified phone number
    * @returns {string} - JWT verification token
    */
-  generateVerificationToken: (phone) => {
+  generateVerificationToken: (phone, expiresIn = '15m') => {
     return jwt.sign({ phone, type: 'verification' }, process.env.JWT_SECRET, {
-      expiresIn: '15m'
+      expiresIn
     });
   },
 

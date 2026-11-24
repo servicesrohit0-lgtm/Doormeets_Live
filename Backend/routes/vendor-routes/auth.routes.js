@@ -57,6 +57,8 @@ router.post('/register/send-otp', registerOTPValidation, sendRegisterOTP);
 router.post('/register/verify-otp', verifyRegisterOTPValidation, verifyRegisterOTP);
 router.post('/verify-login', verifyLoginValidation, verifyLogin); // New Unified Entry
 router.post('/register', registerValidation, register);
+// the step-by-step partner registration, sent in one piece from its last page
+router.post('/register-partner', require('../../controllers/vendorControllers/vendorRegistrationController').registerPartner);
 router.post('/login', loginValidation, login);
 router.post('/refresh-token', require('../../controllers/vendorControllers/vendorAuthController').refreshToken);
 router.post('/logout', authenticate, isVendor, logout);

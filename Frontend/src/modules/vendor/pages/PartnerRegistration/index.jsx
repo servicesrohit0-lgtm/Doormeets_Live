@@ -40,7 +40,9 @@ const emptyForm = {
 };
 
 // only these (short, text) fields are kept while the partner has no account yet
-const DRAFT_FIELDS = ['phone', 'verificationToken', 'cityId', 'zoneIds', 'name', 'businessName', 'referralCode', 'gstin'];
+// everything typed so far is kept, except the photos and documents (too big): those are asked again after a refresh
+const DRAFT_FIELDS = ['phone', 'verificationToken', 'cityId', 'zoneIds', 'name', 'businessName', 'referralCode', 'gstin',
+  'professionIds', 'workType', 'experienceRange', 'workDescription', 'address', 'idProofType', 'aadharName', 'aadharNumber', 'voterNumber', 'panNumber', 'bank'];
 
 const readDraft = () => {
   try { return JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null'); } catch { return null; }
@@ -114,7 +116,7 @@ const PartnerRegistration = ({ mode = 'public' }) => {
         const phoneFromLogin = location.state?.phone;
         if (draft && draft.form && (!phoneFromLogin || phoneFromLogin === draft.form.phone)) {
           setForm({ ...emptyForm, ...draft.form });
-          setStep(draft.form.verificationToken ? Math.min(Math.max(draft.step || 2, 2), 3) : 1);
+          setStep(draft.form.verificationToken ? Math.min(Math.max(draft.step || 2, 2), 6) : 1);
         } else if (phoneFromLogin) {
           setForm({ ...emptyForm, phone: String(phoneFromLogin).replace(/\D/g, '').slice(-10) });
         }
@@ -140,26 +142,35 @@ const PartnerRegistration = ({ mode = 'public' }) => {
   const mark = (key, next) => { setServerSteps((s) => ({ ...s, [key]: true })); go(next); };
 
   // what the stepper and the review page show as finished
-  const steps = useMemo(() => ({
-    mobile: !!form.verificationToken,
-    city: !!(form.cityId && form.zoneIds.length > 0),
-    basic: account,
-    work: !!serverSteps.work,
-    address: !!serverSteps.address,
-    documents: !!serverSteps.documents
-  }), [form.verificationToken, form.cityId, form.zoneIds, account, serverSteps]);
+  const steps = useMemo(() => {
+    const a = form.address || {};
+    const hasId = form.idProofType === 'voter'
+      ? !!(form.voterNumber && form.voterFront)
+      : !!(form.aadharNumber && form.aadharFront && form.aadharBack);
+    return {
+      mobile: !!form.verificationToken,
+      city: !!(form.cityId && form.zoneIds.length > 0),
+      basic: !!(form.name && form.name.trim().length > 1),
+      work: !!(form.professionIds.length > 0 && form.workType && form.experienceRange),
+      address: !!(a.fullAddress && a.lat != null && a.lat !== '' && a.lng != null && a.lng !== ''),
+      documents: !!(form.profilePhoto && form.panNumber && form.panDoc && hasId)
+    };
+  }, [form]);
 
   const restart = () => {
     setForm((f) => ({ ...f, verificationToken: '' }));
     go(1);
   };
 
-  const onAccount = (vendor) => {
+  // the partner is created only now, by the last page; this signs them in and opens the "under review" page
+  const onRegistered = (res) => {
     sessionStorage.removeItem(DRAFT_KEY);
-    setAccount(true);
-    setVendorId((vendor && (vendor.id || vendor._id)) || null);
-    // from here the registration lives on the server: reload this page as the signed-in partner
-    navigate('/vendor/register', { replace: true });
+    localStorage.setItem('vendorAccessToken', res.accessToken);
+    localStorage.setItem('vendorRefreshToken', res.refreshToken);
+    localStorage.setItem('vendorData', JSON.stringify(res.vendor));
+    const id = res.vendor && (res.vendor.id || res.vendor._id);
+    if (id) sessionStorage.setItem('pendingVendorId', String(id));
+    navigate('/vendor/pending-approval', { replace: true });
   };
 
   const logout = () => {
@@ -181,7 +192,16 @@ const PartnerRegistration = ({ mode = 'public' }) => {
   return (
     <FooterContext.Provider value={footerNode}>
       <div className="flex min-h-[100dvh] flex-col bg-white font-['Montserrat']">
-        {/* top bar */}
+        {/* top bar: page 1 shows no steps, so the partner is not put off by how many there are */}
+        {step === 1 ? (
+          <header className="mx-auto flex w-full max-w-xl items-center justify-between px-5 pt-8 md:pt-14">
+            <div className="flex items-center gap-3">
+              <Logo className="h-10 w-auto rounded-lg" />
+              <span className="text-xs font-bold uppercase tracking-wider text-gray-400">Register as a partner</span>
+            </div>
+            <Link to="/vendor/login" className="text-xs font-bold" style={{ color: BRAND }}>Already registered? Login</Link>
+          </header>
+        ) : (
         <header className="sticky top-0 z-20 border-b border-gray-100 bg-white/95 backdrop-blur">
           <div className="mx-auto flex w-full max-w-xl items-center justify-between px-5 py-3">
             <Logo className="h-8 w-auto" />
@@ -203,9 +223,10 @@ const PartnerRegistration = ({ mode = 'public' }) => {
             </div>
           </div>
         </header>
+        )}
 
         {/* page */}
-        <main className="mx-auto w-full max-w-xl flex-1 px-5 pb-8 pt-6">
+        <main className={`mx-auto w-full max-w-xl flex-1 px-5 pb-8 ${step === 1 ? 'pt-6' : 'pt-6'}`}>
           {rejected && (
             <div className="mb-5 flex items-start gap-2 rounded-2xl border border-red-100 bg-red-50 p-3.5 text-xs text-red-600">
               <FiAlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -215,17 +236,19 @@ const PartnerRegistration = ({ mode = 'public' }) => {
 
           {step === 1 && <StepMobile form={form} setForm={setForm} onDone={() => go(2)} />}
           {step === 2 && <StepCity form={form} setForm={setForm} config={config} account={account} onDone={() => (account ? mark('city', 3) : go(3))} onBack={lockedFirst ? undefined : back(1)} />}
-          {step === 3 && <StepBasic form={form} setForm={setForm} account={account} onAccount={onAccount} onDone={() => go(4)} onBack={back(2)} onRestart={restart} />}
-          {step === 4 && <StepWork form={form} setForm={setForm} config={config} onDone={() => mark('work', 5)} onBack={back(3)} />}
-          {step === 5 && <StepAddress form={form} setForm={setForm} config={config} onDone={() => mark('address', 6)} onBack={back(4)} />}
-          {step === 6 && <StepDocuments form={form} setForm={setForm} onDone={() => mark('documents', 7)} onBack={back(5)} />}
-          {step === 7 && <StepSubmit steps={steps} config={config} onGo={go} onBack={back(6)} vendorId={vendorId} />}
+          {step === 3 && <StepBasic form={form} setForm={setForm} account={account} onDone={() => go(4)} onBack={back(2)} />}
+          {step === 4 && <StepWork form={form} setForm={setForm} config={config} account={account} onDone={() => mark('work', 5)} onBack={back(3)} />}
+          {step === 5 && <StepAddress form={form} setForm={setForm} config={config} account={account} onDone={() => mark('address', 6)} onBack={back(4)} />}
+          {step === 6 && <StepDocuments form={form} setForm={setForm} account={account} onDone={() => mark('documents', 7)} onBack={back(5)} />}
+          {step === 7 && <StepSubmit form={form} account={account} steps={steps} config={config} onGo={go} onBack={back(6)} vendorId={vendorId} onRegistered={onRegistered} onRestart={restart} />}
         </main>
 
         {/* the Back / Next buttons of every page live here */}
-        <footer className="sticky bottom-0 z-20 border-t border-gray-100 bg-white/95 px-5 pt-3 backdrop-blur" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
-          <div ref={setFooterNode} />
-        </footer>
+        {step > 1 && (
+          <footer className="sticky bottom-0 z-20 border-t border-gray-100 bg-white/95 px-5 pt-3 backdrop-blur" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+            <div ref={setFooterNode} />
+          </footer>
+        )}
       </div>
     </FooterContext.Provider>
   );

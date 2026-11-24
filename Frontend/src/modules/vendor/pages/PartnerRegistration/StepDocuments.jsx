@@ -21,7 +21,7 @@ const Section = ({ title, tag, children }) => (
  * Page 6: profile photo, ID proof (Aadhaar or Voter ID), PAN card are required.
  * Police verification, bank details and the GST certificate are optional.
  */
-const StepDocuments = ({ form, setForm, onDone, onBack }) => {
+const StepDocuments = ({ form, setForm, account, onDone, onBack }) => {
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState({});
   const set = (patch) => { setForm((f) => ({ ...f, ...patch })); };
@@ -59,6 +59,7 @@ const StepDocuments = ({ form, setForm, onDone, onBack }) => {
 
   const next = async () => {
     if (!validate()) return;
+    if (!account) return onDone(); // sent with the registration on the last page
     setSaving(true);
     try {
       const gstin = (form.gstin || '').trim().toUpperCase();

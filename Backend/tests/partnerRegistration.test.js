@@ -162,3 +162,83 @@ test('approval hands the requested zones over, but never overrides zones admin a
   const kept = await Vendor.findById(b._id);
   assert.deepStrictEqual(kept.zoneIds.map(String), [String(w.z2._id)], 'zones set by admin are kept');
 });
+
+test('a number that belongs to a deleted account is refused up front, never sent to Login', async () => {
+  const phone = ph();
+  await Vendor.create({ name: 'Gone', phone, isDeleted: true, deletedAt: new Date(), isActive: false });
+  const otp = await call(auth.sendRegisterOTP, { body: { phone } });
+  assert.strictEqual(otp.status, 409);
+  assert.strictEqual(otp.body.code, 'ACCOUNT_DELETED');
+  const r = await call(auth.register, { body: { name: 'Again', phone, verificationToken: generateVerificationToken(phone) } });
+  assert.strictEqual(r.status, 409);
+  assert.strictEqual(r.body.code, 'ACCOUNT_DELETED');
+  assert.ok(!r.body.isPhoneConflict, 'must not send the partner to the Login page');
+});
+
+test('registerPartner creates the account only when everything is valid, in one request', async () => {
+  const w = await world();
+  const phone = ph();
+  const base = () => ({
+    verificationToken: generateVerificationToken(phone),
+    name: 'Nitin Verma', businessName: 'Nitin Works', referralCode: '', gstin: '',
+    cityId: w.city._id, zoneIds: [w.z1._id],
+    professionIds: [w.prof._id], workType: 'individual', experienceRange: '3-4', workDescription: 'Pipes',
+    address: { fullAddress: 'Vijay Nagar, Indore', addressLine1: '12', landmark: 'Temple', city: 'Indore', state: 'MP', pincode: '452010', lat: 22.7, lng: 75.8 },
+    profilePhoto: 'https://x/p.jpg', idProofType: 'aadhar', aadharName: 'Nitin Verma', aadharNumber: '234567890123',
+    aadharFront: 'https://x/a1.jpg', aadharBack: 'https://x/a2.jpg',
+    panNumber: 'abcde1234f', panDoc: 'https://x/pan.jpg', bank: {}, consent: true
+  });
+  const post = (body) => call(reg.registerPartner, { body });
+
+  // a bad page is reported with its page number and creates nothing
+  let r = await post({ ...base(), panNumber: 'bad' });
+  assert.strictEqual(r.status, 400); assert.strictEqual(r.body.page, 6);
+  r = await post({ ...base(), consent: false });
+  assert.strictEqual(r.status, 400); assert.strictEqual(r.body.page, 7);
+  r = await post({ ...base(), zoneIds: [w.empty._id] });
+  assert.strictEqual(r.status, 400); assert.strictEqual(r.body.page, 2);
+  r = await post({ ...base(), verificationToken: 'nope' });
+  assert.strictEqual(r.body.code, 'VERIFICATION_EXPIRED');
+  assert.strictEqual(await Vendor.countDocuments({ phone }), 0, 'nothing is created while anything is wrong');
+
+  r = await post(base());
+  assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+  assert.ok(r.body.accessToken && r.body.refreshToken);
+  const v = await Vendor.findOne({ phone });
+  assert.strictEqual(v.name, 'Nitin Verma');
+  assert.strictEqual(v.pan.number, 'ABCDE1234F');
+  assert.strictEqual(v.workType, 'individual');
+  assert.strictEqual(v.experienceRange, '3-4');
+  assert.deepStrictEqual(v.requestedZoneIds.map(String), [String(w.z1._id)]);
+  assert.strictEqual(v.zoneIds.length, 0, 'zones are given on approval');
+  assert.ok(v.registration.completedAt, 'registration is complete the moment the account exists');
+  assert.strictEqual(v.policeVerification.method, 'admin');
+  assert.strictEqual(v.approvalStatus, 'pending');
+  assert.strictEqual(v.address.lat, 22.7);
+  assert.strictEqual(v.vendorType, 'unregistered');
+
+  // the same number again (a double tap, or a second try) is refused, the first account stays as it is
+  r = await post({ ...base(), name: 'Someone Else' });
+  assert.strictEqual(r.status, 409); assert.strictEqual(r.body.code, 'ALREADY_REGISTERED');
+  assert.strictEqual(await Vendor.countDocuments({ phone }), 1);
+  assert.strictEqual((await Vendor.findOne({ phone })).name, 'Nitin Verma');
+});
+
+test('the login phone check says "waiting for approval" only for a partner who has sent everything', async () => {
+  const waiting = await Vendor.create({ name: 'Waiting', phone: ph(), 'registration.completedAt': new Date(), approvalStatus: 'pending' });
+  const half = await Vendor.create({ name: 'Half', phone: ph(), approvalStatus: 'pending' });
+  const approved = await Vendor.create({ name: 'Done', phone: ph(), 'registration.completedAt': new Date(), approvalStatus: 'approved' });
+  const rejected = await Vendor.create({ name: 'No', phone: ph(), 'registration.completedAt': new Date(), approvalStatus: 'rejected' });
+  const ask = async (v) => (await call(auth.checkStatus, { body: { phone: v.phone } })).body;
+
+  let r = await ask(waiting);
+  assert.strictEqual(r.awaitingApproval, true, 'goes straight to the "under review" page, no OTP');
+  assert.strictEqual(r.approvalStatus, 'pending');
+  assert.strictEqual((await ask(half)).awaitingApproval, false, 'an unfinished registration logs in with an OTP and carries on');
+  r = await ask(approved);
+  assert.strictEqual(r.awaitingApproval, false, 'approved: OTP login');
+  assert.strictEqual(r.approvalStatus, 'approved');
+  assert.strictEqual((await ask(rejected)).awaitingApproval, false, 'rejected: OTP login, to send the corrections');
+  const keys = Object.keys(await ask(waiting)).sort();
+  assert.deepStrictEqual(keys, ['approvalStatus', 'awaitingApproval', 'exists', 'hasPasscode', 'pvMethod', 'success'], 'nothing else about the account is given out');
+});

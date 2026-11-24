@@ -672,9 +672,14 @@ const AllVendors = () => {
   const handleEditClick = async (listVendor) => {
     const vendor = await withFullDocuments(listVendor);
     setSelectedVendor(vendor);
-    const existingZoneIds = Array.isArray(vendor.zoneIds)
+    let existingZoneIds = Array.isArray(vendor.zoneIds)
       ? vendor.zoneIds.map(z => typeof z === 'object' ? (z._id || z.id) : z)
       : (vendor.zoneId ? [typeof vendor.zoneId === 'object' ? (vendor.zoneId._id || vendor.zoneId.id) : vendor.zoneId] : []);
+    // A partner who is not approved yet has no zones assigned: show the zones they asked for while registering
+    // (they become theirs when approved). Nothing is saved until the admin presses Save.
+    const requestedZoneIds = (vendor.requestedZones || []).map(z => String(z._id || z.id || z));
+    const zonesFromRegistration = existingZoneIds.length === 0 && requestedZoneIds.length > 0 && vendor.approvalStatus !== 'approved';
+    if (zonesFromRegistration) existingZoneIds = requestedZoneIds;
 
     // Build zoneLocations dictionary from vendor.zoneLocations array
     const zLocMap = {};
@@ -696,16 +701,16 @@ const AllVendors = () => {
     const primaryLng = isValidCoord(vendor.address?.lat, vendor.address?.lng) ? Number(vendor.address.lng) : null;
     const primaryAddr = vendor.address?.fullAddress || [vendor.address?.city, vendor.address?.state].filter(Boolean).join(', ');
 
-    // If vendor has default address lat/lng and exactly 1 assigned zone, pre-fill if not present
-    if (existingZoneIds.length === 1 && primaryLat && primaryLng) {
-      const firstZId = String(existingZoneIds[0]);
-      if (!zLocMap[firstZId]) {
-        zLocMap[firstZId] = {
-          lat: primaryLat,
-          lng: primaryLng,
-          address: primaryAddr
-        };
-      }
+    // The pin the partner dropped on the map while registering is their location in the zone it falls in
+    // (vendor.zoneId, worked out from the pin): pre-fill it there, or in their only zone. The admin can move it.
+    if (primaryLat && primaryLng) {
+      const pinZone = vendor.zoneId ? String(typeof vendor.zoneId === 'object' ? (vendor.zoneId._id || vendor.zoneId.id) : vendor.zoneId) : null;
+      existingZoneIds.forEach((zid) => {
+        const z = String(zid);
+        if (!zLocMap[z] && (existingZoneIds.length === 1 || z === pinZone)) {
+          zLocMap[z] = { lat: primaryLat, lng: primaryLng, address: primaryAddr };
+        }
+      });
     }
 
     setEditFormData({
@@ -720,8 +725,9 @@ const AllVendors = () => {
       currentLevel: vendor.currentLevel || 'L3',
       vendorType: vendor.vendorType || 'unregistered',
       gstin: vendor.gstin || '',
-      zoneId: vendor.zoneId ? (typeof vendor.zoneId === 'object' ? (vendor.zoneId._id || vendor.zoneId.id) : vendor.zoneId) : '',
+      zoneId: zonesFromRegistration ? existingZoneIds[0] : (vendor.zoneId ? (typeof vendor.zoneId === 'object' ? (vendor.zoneId._id || vendor.zoneId.id) : vendor.zoneId) : ''),
       zoneIds: existingZoneIds,
+      zonesFromRegistration,
       zoneLocations: zLocMap,
       lat: primaryLat,
       lng: primaryLng,
@@ -2131,9 +2137,19 @@ const AllVendors = () => {
                           } else {
                             updated = currentIds.filter(id => id !== zId);
                           }
+                          let zoneLocations = prev.zoneLocations;
+                          const regLat = selectedVendor?.address?.lat;
+                          const regLng = selectedVendor?.address?.lng;
+                          if (e.target.checked && !(zoneLocations || {})[zId] && isValidCoord(regLat, regLng)) {
+                            const pinZone = selectedVendor?.zoneId ? String(typeof selectedVendor.zoneId === 'object' ? (selectedVendor.zoneId._id || selectedVendor.zoneId.id) : selectedVendor.zoneId) : null;
+                            if (updated.length === 1 || String(zId) === pinZone) {
+                              zoneLocations = { ...(zoneLocations || {}), [zId]: { lat: Number(regLat), lng: Number(regLng), address: selectedVendor?.address?.fullAddress || '' } };
+                            }
+                          }
                           return {
                             ...prev,
                             zoneIds: updated,
+                            zoneLocations,
                             zoneId: updated.length > 0 ? updated[0] : ''
                           };
                         });
@@ -2146,6 +2162,11 @@ const AllVendors = () => {
               })}
             </div>
             <p className="text-xs text-gray-500 mt-1">Check all the zones where this vendor should be able to receive booking requests.</p>
+            {editFormData.zonesFromRegistration && (
+              <p className="text-xs text-purple-700 bg-purple-50 border border-purple-100 rounded-lg px-2.5 py-1.5 mt-2">
+                These are the zones the partner asked for while registering. They are given to the partner when you approve, or when you press Save here. The location pin below is the one they set on the map.
+              </p>
+            )}
           </div>
 
           {/* Operating Location Pin (Multi-Zone Polygon-Aware Picker) */}

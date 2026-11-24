@@ -19,6 +19,26 @@ const toUrl = async (value, folder) => {
   return up.url;
 };
 
+/** the services a partner can see follow their professions (the same rule the old signup used) */
+const catalogFor = async (professions) => {
+  const catSet = new Set();
+  professions.forEach(p => (p.categories || []).forEach(c => catSet.add(c.toString())));
+  const categories = [...catSet];
+  let subCategories = [];
+  let brands = [];
+  if (categories.length) {
+    const SubCategory = require('../../models/SubCategory');
+    const Brand = require('../../models/Brand');
+    subCategories = (await SubCategory.find({ categoryId: { $in: categories } }).select('_id')).map(s => s._id.toString());
+    brands = (await Brand.find({ $or: [{ categoryIds: { $in: categories } }, { categoryId: { $in: categories } }] }).select('_id')).map(b => b._id.toString());
+  }
+  return { categories, subCategories, brands };
+};
+
+const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const VOTER_REGEX = /^[A-Z]{3}[0-9]{7}$/;
+const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+
 /** Which of the seven registration pages are finished (page 1, the phone check, is done once the account exists). */
 const stepState = (v) => {
   const hasIdProof = v.idProofType === 'voter'
@@ -130,18 +150,7 @@ const saveWork = async (req, res) => {
     const professions = await Profession.find({ _id: { $in: professionIds }, status: 'active' });
     if (professions.length !== professionIds.length) return res.status(400).json({ success: false, message: 'One of the selected professions is not available.' });
 
-    // the services a partner can see follow their professions (the same rule the old signup used)
-    const catSet = new Set();
-    professions.forEach(p => (p.categories || []).forEach(c => catSet.add(c.toString())));
-    const categories = [...catSet];
-    let subCategories = [];
-    let brands = [];
-    if (categories.length) {
-      const SubCategory = require('../../models/SubCategory');
-      const Brand = require('../../models/Brand');
-      subCategories = (await SubCategory.find({ categoryId: { $in: categories } }).select('_id')).map(s => s._id.toString());
-      brands = (await Brand.find({ $or: [{ categoryIds: { $in: categories } }, { categoryId: { $in: categories } }] }).select('_id')).map(b => b._id.toString());
-    }
+    const { categories, subCategories, brands } = await catalogFor(professions);
 
     v.professions = professionIds;
     v.categories = categories;
@@ -276,4 +285,270 @@ const submit = async (req, res) => {
   }
 };
 
-module.exports = { getProgress, saveCity, saveWork, saveExtras, submit, stepState };
+/**
+ * The whole partner registration in ONE request, sent from the last page. Nothing is saved before this:
+ * every check and every file upload happens first, and the partner account is created only if all of it works,
+ * so a partner can never be left half registered.
+ * POST /api/vendors/auth/register-partner   (public: the phone proof is the verificationToken)
+ */
+const registerPartner = async (req, res) => {
+  const fail = (status, message, extra = {}) => res.status(status).json({ success: false, message, ...extra });
+  try {
+    const { verifyVerificationToken, generateTokenPair } = require('../../utils/tokenService');
+    const { USER_ROLES, VENDOR_STATUS } = require('../../utils/constants');
+    const b = req.body || {};
+
+    // 1. the phone must be the one that passed the OTP
+    const phone = b.verificationToken ? verifyVerificationToken(b.verificationToken) : null;
+    if (!phone) return fail(400, 'Your mobile verification has expired. Please verify your number again.', { code: 'VERIFICATION_EXPIRED' });
+
+    const Worker = require('../../models/Worker');
+    const [existing, existingWorker] = await Promise.all([
+      Vendor.findOne({ phone }).select('_id isDeleted'),
+      Worker.findOne({ phone, isDeleted: { $ne: true } }).select('_id')
+    ]);
+    if (existing && existing.isDeleted) {
+      return fail(409, 'This mobile number belonged to an account that was deleted, so it cannot be registered again. Please contact Doormeets support.', { code: 'ACCOUNT_DELETED' });
+    }
+    if (existing || existingWorker) {
+      return fail(409, 'This mobile number is already registered. Please login instead.', { code: 'ALREADY_REGISTERED', isPhoneConflict: true });
+    }
+
+    // 2. every page, checked again here (the browser is never trusted)
+    const name = clean(b.name);
+    if (!/^[a-zA-Z\s]{2,}$/.test(name)) return fail(400, 'Please enter your name (letters only).', { page: 3 });
+    const gstin = clean(b.gstin).toUpperCase();
+    if (gstin && !GSTIN_REGEX.test(gstin)) return fail(400, 'Please enter a valid 15-character GST number.', { page: 3 });
+
+    const cz = await checkCityZones(b.cityId, b.zoneIds);
+    if (cz.error) return fail(400, cz.error, { page: 2 });
+
+    const professionIds = Array.isArray(b.professionIds) ? [...new Set(b.professionIds.map(String))].filter(isId) : [];
+    if (professionIds.length === 0) return fail(400, 'Please select at least one profession.', { page: 4 });
+    if (!WORK_TYPES.some(w => w.value === b.workType)) return fail(400, 'Please choose whether you work as a team or individually.', { page: 4 });
+    const exp = EXPERIENCE_OPTIONS.find(o => o.value === b.experienceRange);
+    if (!exp) return fail(400, 'Please select your work experience.', { page: 4 });
+    const professions = await Profession.find({ _id: { $in: professionIds }, status: 'active' });
+    if (professions.length !== professionIds.length) return fail(400, 'One of the selected professions is not available.', { page: 4 });
+
+    const a = b.address || {};
+    const lat = Number(a.lat);
+    const lng = Number(a.lng);
+    if (!clean(a.fullAddress) || a.lat === undefined || a.lat === null || a.lat === '' || a.lng === undefined || a.lng === null || a.lng === '' || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return fail(400, 'Please set your address and drop the pin on the map.', { page: 5 });
+    }
+    if (a.pincode && !/^\d{6}$/.test(String(a.pincode))) return fail(400, 'Pincode must be 6 digits.', { page: 5 });
+
+    if (!b.profilePhoto) return fail(400, 'Please upload your profile photo.', { page: 6 });
+    const idProofType = b.idProofType === 'voter' ? 'voter' : 'aadhar';
+    let aadhar = null;
+    let voterId = null;
+    if (idProofType === 'aadhar') {
+      const an = clean(b.aadharNumber);
+      const aname = clean(b.aadharName).replace(/[^a-zA-Z\s]/g, '').trim();
+      if (!/^[a-zA-Z\s]{2,}$/.test(aname)) return fail(400, 'Please enter the name as on the Aadhaar card.', { page: 6 });
+      if (!/^\d{12}$/.test(an) || /^(\d)\1{11}$/.test(an)) return fail(400, 'Please enter a valid 12-digit Aadhaar number.', { page: 6 });
+      if (!b.aadharFront || !b.aadharBack) return fail(400, 'Please upload both sides of your Aadhaar card.', { page: 6 });
+      aadhar = { name: aname, number: an };
+    } else {
+      const vn = clean(b.voterNumber).toUpperCase();
+      if (!VOTER_REGEX.test(vn)) return fail(400, 'Voter ID number must look like ABC1234567.', { page: 6 });
+      if (!b.voterFront) return fail(400, 'Please upload the front of your Voter ID card.', { page: 6 });
+      voterId = { number: vn };
+    }
+    const pan = clean(b.panNumber).toUpperCase();
+    if (!PAN_REGEX.test(pan)) return fail(400, 'PAN number must look like ABCDE1234F.', { page: 6 });
+    if (!b.panDoc) return fail(400, 'Please upload your PAN card.', { page: 6 });
+
+    let bank = null;
+    if (b.bank && typeof b.bank === 'object') {
+      const k = {
+        accountHolderName: clean(b.bank.accountHolderName),
+        accountNumber: clean(b.bank.accountNumber).replace(/\s/g, ''),
+        ifsc: clean(b.bank.ifsc).toUpperCase(),
+        bankName: clean(b.bank.bankName),
+        upiId: clean(b.bank.upiId)
+      };
+      const hasAccount = k.accountNumber || k.ifsc || k.accountHolderName || k.bankName;
+      if (hasAccount) {
+        if (!k.accountHolderName) return fail(400, 'Please enter the account holder name.', { page: 6 });
+        if (!/^[0-9]{9,18}$/.test(k.accountNumber)) return fail(400, 'Account number must be 9 to 18 digits.', { page: 6 });
+        if (!IFSC_REGEX.test(k.ifsc)) return fail(400, 'Please enter a valid IFSC code (like SBIN0001234).', { page: 6 });
+      }
+      if (k.upiId && !/^[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}$/.test(k.upiId)) return fail(400, 'Please enter a valid UPI ID (like name@bank).', { page: 6 });
+      if (Object.values(k).some(Boolean)) bank = k;
+    }
+
+    if (b.consent !== true) return fail(400, 'Please tick the declaration to submit.', { page: 7 });
+
+    // 3. the referral code
+    let referredByShopOwner = null;
+    let referredByVendor = null;
+    if (clean(b.referralCode)) {
+      const code = clean(b.referralCode).toUpperCase();
+      const ShopOwner = require('../../models/ShopOwner');
+      const shop = await ShopOwner.findOne({ referralCode: code });
+      if (shop) referredByShopOwner = shop._id;
+      else {
+        const referrer = await Vendor.findOne({ referralCode: code });
+        if (!referrer) return fail(400, 'Invalid referral code.', { page: 3 });
+        referredByVendor = referrer._id;
+      }
+    }
+
+    // 4. the files: all uploaded now, before the account exists. If one fails nothing is created.
+    let urls;
+    try {
+      const up = (v, folder) => toUrl(v, folder);
+      const [profilePhoto, aadharFront, aadharBack, voterFront, voterBack, panDoc, policeDoc, gstCertificate] = await Promise.all([
+        up(b.profilePhoto, 'vendors/profiles'),
+        idProofType === 'aadhar' ? up(b.aadharFront, 'vendors/documents') : null,
+        idProofType === 'aadhar' ? up(b.aadharBack, 'vendors/documents') : null,
+        idProofType === 'voter' ? up(b.voterFront, 'vendors/documents') : null,
+        idProofType === 'voter' && b.voterBack ? up(b.voterBack, 'vendors/documents') : null,
+        up(b.panDoc, 'vendors/documents'),
+        b.policeDoc ? up(b.policeDoc, 'vendors/police_verification') : null,
+        b.gstCertificate ? up(b.gstCertificate, 'vendors/documents') : null
+      ]);
+      urls = { profilePhoto, aadharFront, aadharBack, voterFront, voterBack, panDoc, policeDoc, gstCertificate };
+    } catch (uploadError) {
+      console.error('Partner registration upload error:', uploadError);
+      return fail(502, uploadError.message || 'Could not upload your documents. Please try again.', { page: 6 });
+    }
+
+    // 5. the same set-up the older registration did
+    const Settings = require('../../models/Settings');
+    let policeVerificationDays = 7;
+    try {
+      const settings = await Settings.findOne({ type: 'global' });
+      if (settings && settings.policeVerificationDays) policeVerificationDays = settings.policeVerificationDays;
+    } catch (err) { console.error('Error fetching settings for PV days:', err); }
+    const pvDueDate = new Date();
+    pvDueDate.setDate(pvDueDate.getDate() + policeVerificationDays);
+
+    let referralCode;
+    for (let i = 0; i < 20; i += 1) {
+      const candidate = `VN-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+      if (!(await Vendor.findOne({ referralCode: candidate }).select('_id'))) { referralCode = candidate; break; }
+    }
+    if (!referralCode) return fail(500, 'Could not create your account. Please try again.');
+
+    const { categories, subCategories, brands } = await catalogFor(professions);
+    const consent = await loadConsent();
+
+    // the zone the pin falls in (admin's assignment still decides where they may work: zones are given on approval)
+    let zoneId = null;
+    try {
+      const { findZoneByLocation } = require('../../services/zoneService');
+      const matched = await findZoneByLocation(lat, lng);
+      zoneId = matched ? matched._id : null;
+    } catch (zoneError) { console.error('Zone lookup failed during partner registration:', zoneError.message); }
+
+    // GST: a number alone is only stored; the tax bracket becomes "registered" with the number AND its certificate
+    const registeredForGst = !!(gstin && urls.gstCertificate);
+
+    // 6. create the partner, once
+    const vendorDoc = {
+      name,
+      businessName: clean(b.businessName) || null,
+      phone,
+      professions: professionIds,
+      categories,
+      service: categories,
+      subCategories,
+      brands,
+      workType: b.workType,
+      experienceRange: exp.value,
+      experience: exp.years,
+      workDescription: clean(b.workDescription).slice(0, 1000),
+      registrationCityId: cz.cityId,
+      requestedZoneIds: cz.zoneIds,
+      approvalStatus: VENDOR_STATUS.PENDING,
+      isActive: true,
+      settings: { serviceRange: 15 },
+      address: {
+        fullAddress: clean(a.fullAddress),
+        addressLine1: clean(a.addressLine1),
+        landmark: clean(a.landmark),
+        city: clean(a.city),
+        state: clean(a.state),
+        pincode: clean(a.pincode),
+        lat,
+        lng
+      },
+      geoLocation: { type: 'Point', coordinates: [lng, lat] },
+      zoneId,
+      profilePhoto: urls.profilePhoto,
+      idProofType,
+      ...(aadhar ? { aadhar: { ...aadhar, document: urls.aadharFront, backDocument: urls.aadharBack } } : {}),
+      ...(voterId ? { voterId: { ...voterId, document: urls.voterFront, backDocument: urls.voterBack || undefined } } : {}),
+      pan: { number: pan, document: urls.panDoc },
+      gstin: gstin || null,
+      gstCertificate: urls.gstCertificate || null,
+      vendorType: registeredForGst ? 'registered' : 'unregistered',
+      ...(bank ? { bankDetails: bank } : {}),
+      // a police paper uploaded now goes to admin for review; without one the Doormeets team arranges it
+      policeVerification: urls.policeDoc
+        ? { status: 'submitted', documentUrl: urls.policeDoc, submittedAt: new Date(), dueDate: pvDueDate, method: 'self', isGracePeriodActive: true }
+        : { status: 'pending', dueDate: pvDueDate, method: 'admin', isGracePeriodActive: true },
+      referralCode,
+      referredByShopOwner,
+      referredByVendor,
+      registration: { completedAt: new Date(), consentAcceptedAt: new Date(), consentVersion: consent.version }
+    };
+
+    const loginSessionId = Date.now().toString();
+    let vendor;
+    try {
+      vendor = await Vendor.create({ ...vendorDoc, loginSessionId });
+    } catch (createError) {
+      // two submits at the same moment: the second one lands here, the first one already created the account
+      if (createError && createError.code === 11000) {
+        return fail(409, 'This mobile number is already registered. Please login instead.', { code: 'ALREADY_REGISTERED', isPhoneConflict: true });
+      }
+      throw createError;
+    }
+
+    (async () => {
+      try {
+        const { createNotification } = require('../notificationControllers/notificationController');
+        const Admin = require('../../models/Admin');
+        const admins = await Admin.find({ role: { $in: ['SUPER_ADMIN', 'super_admin', 'ZONE_ADMIN', 'zone_admin', 'CITY_ADMIN', 'city_admin'] } });
+        await Promise.all(admins.map(admin => createNotification({
+          type: 'new_vendor_registration',
+          title: 'New partner registration',
+          message: `${vendor.name} (${vendor.phone}) has completed the partner registration and is waiting for approval.`,
+          relatedId: vendor._id,
+          relatedType: 'vendor',
+          adminId: admin._id
+        })));
+        const { getIO } = require('../../sockets');
+        const io = getIO();
+        if (io) io.to('all_admins').emit('new_vendor_registered', { vendorId: vendor._id, name: vendor.name, phone: vendor.phone, businessName: vendor.businessName, createdAt: vendor.createdAt });
+      } catch (e) {
+        console.error('Non-blocking admin notification error:', e);
+      }
+    })();
+
+    const tokens = generateTokenPair({ userId: vendor._id, role: USER_ROLES.VENDOR, loginSessionId });
+    res.status(201).json({
+      success: true,
+      message: 'Your application has been submitted for review.',
+      vendor: {
+        id: vendor._id,
+        name: vendor.name,
+        phone: vendor.phone,
+        approvalStatus: vendor.approvalStatus,
+        isSubscriptionActive: vendor.isSubscriptionActive,
+        subscription: vendor.subscription,
+        referralCode: vendor.referralCode
+      },
+      ...tokens
+    });
+  } catch (error) {
+    console.error('Partner registration error:', error);
+    res.status(500).json({ success: false, message: 'Could not complete your registration. Please try again.' });
+  }
+};
+
+module.exports = { getProgress, saveCity, saveWork, saveExtras, submit, stepState, registerPartner };

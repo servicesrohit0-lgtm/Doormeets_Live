@@ -119,6 +119,17 @@ const VendorLogin = () => {
       // Check if vendor exists and has passcode set
       try {
         const statusRes = await checkStatus(cleanPhone);
+        // registered, everything submitted, waiting for the admin: no OTP, show "under review" right away
+        if (statusRes?.success && statusRes?.exists && statusRes?.awaitingApproval) {
+          localStorage.removeItem('vendorAccessToken');
+          localStorage.removeItem('vendorRefreshToken');
+          localStorage.removeItem('vendorData');
+          sessionStorage.removeItem('pendingVendorId');
+          sessionStorage.setItem('pendingPhone', cleanPhone);
+          setIsLoading(false);
+          navigate('/vendor/pending-approval', { state: { phone: cleanPhone, pvMethod: statusRes.pvMethod } });
+          return;
+        }
         if (statusRes?.success && statusRes?.exists && statusRes?.hasPasscode) {
           setIsLoading(false);
           setStep('passcode');

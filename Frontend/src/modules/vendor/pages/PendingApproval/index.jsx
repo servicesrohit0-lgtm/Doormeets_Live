@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { FiClock, FiLogOut, FiArrowLeft, FiX, FiPhone, FiMail } from 'react-icons/fi';
 import Logo from '../../../../components/common/Logo';
 import { themeColors } from '../../../../theme';
-import { getRegistrationStatus } from '../../services/authService';
+import { getRegistrationStatus, checkStatus as checkPhoneStatus } from '../../services/authService';
 import { configService } from '../../../../services/configService';
 import { getCleanSupportPhone } from '../../../../utils/phoneUtils';
 
@@ -15,7 +15,10 @@ const PendingApproval = () => {
   const reason = location.state?.reason || 'Your application did not meet our requirements.';
   // Only 'admin' (vendor asked admin to run their police verification) gets the longer estimate
   // below — a vendor who verified themselves keeps the original 24-48 hour message unchanged.
-  const [pvMethod, setPvMethod] = useState(null);
+  // a partner who typed their number on the login page is not logged in: their approval is watched by the number
+  const waitingPhone = location.state?.phone || sessionStorage.getItem('pendingPhone') || '';
+  const loggedIn = !!(localStorage.getItem('vendorAccessToken') || sessionStorage.getItem('vendorAccessToken'));
+  const [pvMethod, setPvMethod] = useState(location.state?.pvMethod || null);
   const [supportPhone, setSupportPhone] = useState('');
 
   useEffect(() => {
@@ -31,6 +34,27 @@ const PendingApproval = () => {
 
     const checkStatus = async () => {
       if (hasNotified) return;
+
+      // not logged in: wait for the approval by phone number, then ask them to log in with an OTP
+      if (!loggedIn && waitingPhone) {
+        try {
+          const res = await checkPhoneStatus(waitingPhone);
+          if (!res?.success || !res.exists) return;
+          if (res.pvMethod) setPvMethod(res.pvMethod);
+          if (!res.awaitingApproval) {
+            hasNotified = true;
+            sessionStorage.removeItem('pendingPhone');
+            const toast = (await import('react-hot-toast')).toast;
+            toast.success(res.approvalStatus === 'approved'
+              ? 'Your account is approved! Login with the OTP to continue.'
+              : 'Please login to continue.', { id: 'vendor-approval-notification', duration: 6000 });
+            navigate('/vendor/login', { replace: true, state: { phone: waitingPhone } });
+          }
+        } catch (error) {
+          console.error('Failed to check vendor status:', error);
+        }
+        return;
+      }
 
       let vendorId = sessionStorage.getItem('pendingVendorId');
       if (!vendorId) {
@@ -72,7 +96,7 @@ const PendingApproval = () => {
     checkStatus();
     const interval = setInterval(checkStatus, 5000);
     return () => clearInterval(interval);
-  }, [navigate, isRejected]);
+  }, [navigate, isRejected, loggedIn, waitingPhone]);
 
   const handleBackToLogin = () => {
     // Clear any temporary tokens if they exist
@@ -85,6 +109,7 @@ const PendingApproval = () => {
     sessionStorage.removeItem('vendorRefreshToken');
     sessionStorage.removeItem('vendorData');
     sessionStorage.removeItem('pendingVendorId');
+    sessionStorage.removeItem('pendingPhone');
     
     window.location.href = '/vendor/login';
   };

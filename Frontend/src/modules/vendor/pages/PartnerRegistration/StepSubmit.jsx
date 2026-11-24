@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { FiCheck, FiAlertCircle, FiEdit2 } from 'react-icons/fi';
@@ -14,31 +14,88 @@ const ROWS = [
   { key: 'documents', label: 'Documents', step: 6 }
 ];
 
-/** Page 7: every finished page shows a tick; the partner agrees to the declaration and submits. */
-const StepSubmit = ({ steps, config, onGo, onBack, vendorId }) => {
+/**
+ * Page 7: every finished page shows a tick; the partner agrees to the declaration and submits.
+ * The partner account is created by this Submit and by nothing before it: one request carries every page.
+ * (A partner whose account already exists, from the older flow, just sends the final confirmation.)
+ */
+const StepSubmit = ({ form, account, steps, config, onGo, onBack, vendorId, onRegistered, onRestart }) => {
   const navigate = useNavigate();
   const [agree, setAgree] = useState(false);
   const [saving, setSaving] = useState(false);
+  const busy = useRef(false);
   const allDone = ROWS.every((r) => steps[r.key]);
   const consent = config?.consent || {};
 
   const submit = async () => {
+    if (busy.current) return; // a double tap must not send the registration twice
     if (!allDone) return showError('Please finish every page first');
     if (!agree) return showError('Please tick the declaration to submit');
-    setSaving(true);
+    busy.current = true; setSaving(true);
     try {
-      await api.post('/vendors/registration/submit', { consent: true });
+      if (account) {
+        await api.post('/vendors/registration/submit', { consent: true });
+        toast.success('Application submitted');
+        if (vendorId) sessionStorage.setItem('pendingVendorId', String(vendorId));
+        navigate('/vendor/pending-approval', { replace: true });
+        return;
+      }
+
+      const a = form.address || {};
+      const res = await api.post('/vendors/auth/register-partner', {
+        verificationToken: form.verificationToken,
+        name: form.name,
+        businessName: form.businessName,
+        referralCode: form.referralCode,
+        gstin: form.gstin,
+        cityId: form.cityId,
+        zoneIds: form.zoneIds,
+        professionIds: form.professionIds,
+        workType: form.workType,
+        experienceRange: form.experienceRange,
+        workDescription: form.workDescription,
+        address: { fullAddress: a.fullAddress, addressLine1: a.addressLine1, landmark: a.landmark, city: a.city, state: a.state, pincode: a.pincode, lat: a.lat, lng: a.lng },
+        profilePhoto: form.profilePhoto,
+        idProofType: form.idProofType,
+        aadharName: form.aadharName,
+        aadharNumber: form.aadharNumber,
+        aadharFront: form.aadharFront,
+        aadharBack: form.aadharBack,
+        voterNumber: form.voterNumber,
+        voterFront: form.voterFront,
+        voterBack: form.voterBack,
+        panNumber: form.panNumber,
+        panDoc: form.panDoc,
+        policeDoc: form.policeDoc,
+        gstCertificate: form.gstCertificate,
+        bank: form.bank,
+        consent: true
+      }, { timeout: 300000 }); // photos and documents travel with it, on a slow connection that takes a while
+
+      if (!res.data?.success) return showError(res.data?.message || 'Could not submit your application');
       toast.success('Application submitted');
-      if (vendorId) sessionStorage.setItem('pendingVendorId', String(vendorId));
-      navigate('/vendor/pending-approval', { replace: true });
+      onRegistered(res.data);
     } catch (err) {
-      showError(err.response?.data?.message || 'Could not submit your application');
-    } finally { setSaving(false); }
+      const data = err.response?.data;
+      if (data?.code === 'ALREADY_REGISTERED') {
+        showError('This number is already registered. Taking you to Login...');
+        setTimeout(() => navigate('/vendor/login', { state: { phone: form.phone } }), 1200);
+      } else if (data?.code === 'ACCOUNT_DELETED' || data?.code === 'VERIFICATION_EXPIRED') {
+        showError(data.message);
+        onRestart();
+      } else if (data?.page) {
+        // one page has something to fix: open it
+        showError(data.message);
+        onGo(data.page);
+      } else {
+        showError(data?.message || (err.code === 'ECONNABORTED' ? 'This is taking too long. Please check your internet and try again.' : 'Could not submit your application'));
+      }
+    } finally { busy.current = false; setSaving(false); }
   };
 
   return (
     <div className="space-y-5">
-      <PageHead title="Review and submit" subtitle="Check that every page is complete. You can open any page to change it." />
+      <PageHead title="Review and submit" subtitle="Check that every page is complete. You can open any page to change it. Your account is created when you press Submit." />
 
       <ul className="divide-y divide-gray-100 overflow-hidden rounded-2xl border border-gray-200 bg-white">
         {ROWS.map((r) => {

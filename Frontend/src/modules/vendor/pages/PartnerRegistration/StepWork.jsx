@@ -4,7 +4,7 @@ import api from '../../../../services/api';
 import { Field, SelectBox, TextArea, PrimaryButton, BackButton, PageHead, showError, BRAND, StepFooter } from './ui';
 
 /** Page 4: professions (as many as they do), team or individual, years of experience, and a note about their work. */
-const StepWork = ({ form, setForm, config, onDone, onBack }) => {
+const StepWork = ({ form, setForm, config, account, onDone, onBack }) => {
   const [professions, setProfessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -22,6 +22,7 @@ const StepWork = ({ form, setForm, config, onDone, onBack }) => {
     if (!form.professionIds.length) return showError('Please select at least one profession');
     if (!form.workType) return showError('Please choose Individual or Work as a team');
     if (!form.experienceRange) return showError('Please select your work experience');
+    if (!account) return onDone(); // saved with the registration on the last page
     setSaving(true);
     try {
       await api.put('/vendors/registration/work', {

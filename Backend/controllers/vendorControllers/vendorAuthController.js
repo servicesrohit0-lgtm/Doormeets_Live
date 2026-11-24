@@ -126,9 +126,10 @@ const sendRegisterOTP = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid phone number format.' });
     }
 
-    const [existingVendor, existingWorker] = await Promise.all([
+    const [existingVendor, existingWorker, deletedVendor] = await Promise.all([
       Vendor.findOne({ phone: cleanPhone, isDeleted: { $ne: true } }).select('_id'),
-      Worker.findOne({ phone: cleanPhone, isDeleted: { $ne: true } }).select('_id')
+      Worker.findOne({ phone: cleanPhone, isDeleted: { $ne: true } }).select('_id'),
+      Vendor.findOne({ phone: cleanPhone, isDeleted: true }).select('_id')
     ]);
 
     if (existingVendor || existingWorker) {
@@ -136,6 +137,16 @@ const sendRegisterOTP = async (req, res) => {
         success: false,
         code: 'ALREADY_REGISTERED',
         message: 'This phone number is already registered. Please login instead.'
+      });
+    }
+
+    // A deleted account stays on file (its history is reviewed in Deleted Accounts) and keeps its number,
+    // so that number cannot start a second account. Say so now, not after the partner has filled the form.
+    if (deletedVendor) {
+      return res.status(409).json({
+        success: false,
+        code: 'ACCOUNT_DELETED',
+        message: 'This mobile number belonged to an account that was deleted, so it cannot be registered again. Please contact Doormeets support.'
       });
     }
 
@@ -185,7 +196,8 @@ const verifyRegisterOTP = async (req, res) => {
       return res.status(400).json({ success: false, message: verification.message });
     }
 
-    const verificationToken = generateVerificationToken(cleanPhone);
+    // the registration is a long form: the phone proof lasts an hour, not the usual 15 minutes
+    const verificationToken = generateVerificationToken(cleanPhone, '60m');
     res.status(200).json({
       success: true,
       message: 'Phone number verified',
@@ -500,6 +512,13 @@ const register = async (req, res) => {
 
     // Check existing (using sanitized, verified phone)
     const existing = await Vendor.findOne({ phone });
+    if (existing && existing.isDeleted) {
+      return res.status(409).json({
+        success: false,
+        code: 'ACCOUNT_DELETED',
+        message: 'This mobile number belonged to an account that was deleted, so it cannot be registered again. Please contact Doormeets support.'
+      });
+    }
     if (existing) {
       console.log('[REGISTER] Conflict found: Phone');
       return res.status(400).json({
@@ -1118,10 +1137,20 @@ const checkStatus = async (req, res) => {
     });
 
     if (vendor) {
+      // A partner who has sent the whole registration and is only waiting for the admin needs no OTP: the login
+      // page shows them the "under review" screen straight away. An OTP is asked once they are approved.
+      // Only the status is returned here, nothing else about the account.
+      const submitted = !!vendor.registration?.completedAt || !!(vendor.profilePhoto && vendor.aadhar?.number && vendor.aadhar?.document && vendor.aadhar?.backDocument
+        && vendor.pan?.number && vendor.pan?.document
+        && (vendor.policeVerification?.documentUrl || vendor.policeVerification?.method === 'admin'));
+      const awaitingApproval = submitted && ['pending', 'under_review'].includes(vendor.approvalStatus);
       return res.status(200).json({
         success: true,
         exists: true,
-        hasPasscode: Boolean(vendor.hasPasscode)
+        hasPasscode: Boolean(vendor.hasPasscode),
+        approvalStatus: vendor.approvalStatus,
+        awaitingApproval,
+        pvMethod: awaitingApproval ? (vendor.policeVerification?.method || 'self') : undefined
       });
     }
 

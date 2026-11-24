@@ -5,7 +5,7 @@ import GoogleMapPicker from '../AddressManagement/components/GoogleMapPicker';
 import { Field, TextInput, TextArea, PrimaryButton, BackButton, PageHead, showError, StepFooter } from './ui';
 
 /** Page 5: the full address. Dropping the pin on the map fills the address in. */
-const StepAddress = ({ form, setForm, config, onDone, onBack }) => {
+const StepAddress = ({ form, setForm, config, account, onDone, onBack }) => {
   const [saving, setSaving] = useState(false);
   const a = form.address || {};
   const set = (patch) => setForm((f) => ({ ...f, address: { ...(f.address || {}), ...patch } }));
@@ -27,6 +27,11 @@ const StepAddress = ({ form, setForm, config, onDone, onBack }) => {
     if (!hasPin) return showError('Please drop a pin on the map to set your location');
     if (!(a.fullAddress || '').trim()) return showError('Please enter your full address');
     if (a.pincode && !/^\d{6}$/.test(a.pincode)) return showError('Pincode must be 6 digits');
+    if (!account) {
+      // keep the city / state in the form too, they are sent with the registration
+      set({ city: (a.city || cityDoc?.name || '').trim(), state: (a.state || cityDoc?.state || '').trim() });
+      return onDone();
+    }
     setSaving(true);
     try {
       await api.put('/vendors/profile', {

@@ -55,7 +55,6 @@ const lazyLoad = (importFunc) => {
 
 // Lazy load vendor pages for code splitting
 const Login = lazyLoad(() => import('../pages/login'));
-const Signup = lazyLoad(() => import('../pages/signup'));
 const PendingApproval = lazyLoad(() => import('../pages/PendingApproval'));
 const SubscriptionSelection = lazyLoad(() => import('../pages/Subscription/SubscriptionSelection'));
 const VerificationGate = lazyLoad(() => import('../pages/VerificationGate'));

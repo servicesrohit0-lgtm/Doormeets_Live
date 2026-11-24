@@ -1,12 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
-import { FiCheck } from 'react-icons/fi';
+import { FiCheck, FiArrowRight } from 'react-icons/fi';
 import { sendRegisterOTP, verifyRegisterOTP } from '../../services/authService';
-import { PrimaryButton, showError, BRAND } from './ui';
+import { showError, BRAND } from './ui';
 
 const PHONE_OK = /^[6-9]\d{9}$/;
-const box = 'rounded-2xl border border-gray-200 bg-white transition-all focus-within:border-[#B33A35] focus-within:ring-1 focus-within:ring-[#B33A35]';
 
 /**
  * Page 1: mobile number and OTP on one page. The OTP is sent as soon as a full number is typed;
@@ -75,76 +74,87 @@ const StepMobile = ({ form, setForm, onDone }) => {
   };
 
   return (
-    <div className="rounded-3xl border border-gray-200 bg-white p-6 shadow-[0_24px_60px_-28px_rgba(15,23,42,0.28)] sm:p-8">
-      <h1 className="text-2xl font-bold tracking-tight text-slate-900">Mobile Verification</h1>
-      <p className="mt-2 text-sm leading-relaxed text-gray-500">Enter your mobile number. We will send a 6-digit OTP to confirm it is yours.</p>
+    <div className="flex-1 bg-white px-7 py-6 flex flex-col justify-between">
+      <div>
+        <h2 className="text-xl font-bold text-gray-900 tracking-tight">Register as a partner</h2>
+        <p className="mt-1 text-xs text-gray-500 font-normal">Enter your mobile number. We will send a 6-digit OTP to confirm it is yours.</p>
 
-      <div className="mt-7 space-y-6">
-        <div>
-          <div className="mb-2 flex items-center justify-between text-sm font-semibold text-gray-600">
-            <label htmlFor="partner-phone">Mobile Number</label>
-            {verified && <span className="flex items-center gap-1 text-xs font-bold text-emerald-600"><FiCheck className="h-3.5 w-3.5 stroke-[3]" /> Verified</span>}
-          </div>
-          <div className={`relative ${box}`}>
-            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4">
-              <span className="border-r border-gray-200 pr-3 text-sm font-medium text-gray-500">+91</span>
-            </div>
-            <input
-              id="partner-phone"
-              type="tel" inputMode="tel" autoComplete="tel" maxLength={10}
-              value={form.phone || ''}
-              onChange={(e) => onPhone(e.target.value)}
-              placeholder="98765 43210"
-              className="block w-full border-0 bg-transparent py-3.5 pl-16 pr-4 text-[15px] text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-0"
-            />
-          </div>
-          {!verified && (
-            <p className="mt-2 text-xs text-gray-400">
-              {sending ? 'Sending OTP...' : otpSent ? (
-                <>
-                  OTP sent to +91 {form.phone}.{' '}
-                  {wait > 0
-                    ? <span>Resend in {wait}s</span>
-                    : <button type="button" onClick={() => sendOtp(form.phone)} className="font-bold" style={{ color: BRAND }}>Resend OTP</button>}
-                </>
-              ) : 'We will send the OTP as soon as you enter your number.'}
-            </p>
-          )}
-        </div>
-
-        <div>
-          <label htmlFor="partner-otp" className="mb-2 block text-sm font-semibold text-gray-600">OTP (6-digit)</label>
-          <div className="flex gap-3">
-            <div className={`flex-1 ${box}`}>
+        <div className="mt-4 space-y-4">
+          <div>
+            <label htmlFor="partner-phone" className="mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+              <span>Mobile Number</span>
+              {verified && <span className="flex items-center gap-1 text-[10px] font-bold normal-case text-emerald-600"><FiCheck className="h-3 w-3 stroke-[3]" /> Verified</span>}
+            </label>
+            <div className="relative rounded-2xl border border-gray-200 overflow-hidden focus-within:border-[#B33A35] focus-within:ring-1 focus-within:ring-[#B33A35] transition-all">
+              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                <span className="text-gray-500 font-medium text-sm border-r border-gray-200 pr-3">+91</span>
+              </div>
               <input
-                id="partner-otp"
-                type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-                disabled={verified}
-                value={verified ? '••••••' : otp}
-                onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                placeholder="Enter OTP"
-                className="block w-full border-0 bg-transparent px-4 py-3.5 text-[15px] tracking-[0.2em] text-gray-900 placeholder:tracking-normal placeholder:text-gray-400 focus:outline-none focus:ring-0 disabled:text-gray-500"
+                id="partner-phone"
+                type="tel" inputMode="tel" autoComplete="tel" maxLength={10}
+                value={form.phone || ''}
+                onChange={(e) => onPhone(e.target.value)}
+                placeholder="98765 43210"
+                className="block w-full pl-16 pr-4 py-2.5 bg-transparent border-0 text-sm text-gray-900 focus:outline-none focus:ring-0 focus:border-0"
               />
             </div>
-            {verified ? (
-              <span className="flex w-28 shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-emerald-200 bg-emerald-50 text-sm font-bold text-emerald-600"><FiCheck className="h-4 w-4 stroke-[3]" /> Verified</span>
-            ) : (
-              <button
-                type="button" onClick={verify}
-                disabled={!otpSent || otp.length !== 6 || verifying}
-                className="w-28 shrink-0 rounded-2xl border bg-[#B33A35]/[0.07] text-sm font-bold transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-                style={{ borderColor: BRAND, color: BRAND }}
-              >
-                {verifying ? '...' : 'Verify'}
-              </button>
+            {!verified && (
+              <p className="mt-1.5 text-[11px] text-gray-400">
+                {sending ? 'Sending OTP...' : otpSent ? (
+                  <>
+                    OTP sent to +91 {form.phone}.{' '}
+                    {wait > 0
+                      ? <span>Resend in {wait}s</span>
+                      : <button type="button" onClick={() => sendOtp(form.phone)} className="font-bold" style={{ color: BRAND }}>Resend OTP</button>}
+                  </>
+                ) : 'We will send the OTP as soon as you enter your number.'}
+              </p>
             )}
           </div>
+
+          <div>
+            <label htmlFor="partner-otp" className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-gray-500">OTP (6-digit)</label>
+            <div className="flex gap-2.5">
+              <div className="flex-1 relative rounded-2xl border border-gray-200 overflow-hidden focus-within:border-[#B33A35] focus-within:ring-1 focus-within:ring-[#B33A35] transition-all">
+                <input
+                  id="partner-otp"
+                  type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+                  disabled={verified}
+                  value={verified ? '••••••' : otp}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="Enter OTP"
+                  className="block w-full px-4 py-2.5 bg-transparent border-0 text-sm text-gray-900 tracking-[0.2em] placeholder:tracking-normal focus:outline-none focus:ring-0 focus:border-0 disabled:text-gray-500"
+                />
+              </div>
+              {verified ? (
+                <span className="w-24 shrink-0 flex items-center justify-center gap-1.5 rounded-2xl border border-emerald-200 bg-emerald-50 text-xs font-bold text-emerald-600"><FiCheck className="h-3.5 w-3.5 stroke-[3]" /> Verified</span>
+              ) : (
+                <button
+                  type="button" onClick={verify}
+                  disabled={!otpSent || otp.length !== 6 || verifying}
+                  className="w-24 shrink-0 rounded-2xl border bg-[#B33A35]/[0.07] text-xs font-bold transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                  style={{ borderColor: BRAND, color: BRAND }}
+                >
+                  {verifying ? '...' : 'Verify'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button" onClick={onDone} disabled={!verified}
+            className="w-full py-3 bg-[#B33A35] hover:bg-[#9E2E2A] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-2xl transition-all duration-300 text-center flex justify-center items-center gap-2 shadow-lg shadow-[#B33A35]/20 cursor-pointer active:scale-[0.98]"
+          >
+            <span>Next</span>
+            <FiArrowRight />
+          </button>
         </div>
       </div>
 
-      <div className="mt-9">
-        <PrimaryButton type="button" disabled={!verified} onClick={onDone}>Next</PrimaryButton>
-      </div>
+      <p className="mt-4 text-center text-xs text-gray-500 font-medium">
+        Already registered?{' '}
+        <Link to="/vendor/login" className="text-[#B33A35] hover:text-[#9E2E2A] font-semibold transition-colors">Login</Link>
+      </p>
     </div>
   );
 };

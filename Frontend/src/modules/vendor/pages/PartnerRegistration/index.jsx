@@ -11,6 +11,7 @@ import StepWork from './StepWork';
 import StepAddress from './StepAddress';
 import StepDocuments from './StepDocuments';
 import StepSubmit from './StepSubmit';
+import loginIllustration from '../../../../assets/images/loginpage.png';
 import { BRAND, showError, FooterContext } from './ui';
 
 const DRAFT_KEY = 'partnerRegDraft';
@@ -187,21 +188,34 @@ const PartnerRegistration = ({ mode = 'public' }) => {
   const back = (n) => () => go(n);
   const lockedFirst = account; // the phone is verified once the account exists
 
+  // page 1 is laid out exactly like the vendor login page: the picture on top, the form under it
+  if (step === 1) {
+    return (
+      <div className="min-h-[100dvh] flex flex-col justify-start md:justify-center md:py-12 md:px-6 lg:px-8 relative overflow-x-hidden font-['Montserrat'] bg-[#F4F5F8] md:bg-gray-100 text-gray-900">
+        <div className="w-full max-w-md mx-auto md:rounded-3xl md:shadow-2xl overflow-hidden flex flex-col min-h-[100dvh] md:min-h-0 relative animate-fade-in bg-white border-0 md:border md:border-gray-100">
+          <div className="w-full h-[220px] relative flex items-center justify-center select-none border-b border-gray-100 overflow-hidden bg-[#F4F5F8]">
+            <img
+              src={loginIllustration}
+              alt="Register as a partner"
+              loading="eager"
+              fetchPriority="high"
+              className="w-full h-full object-cover scale-105 transition-all duration-300"
+              style={{ transform: 'scale(1.05)' }}
+            />
+          </div>
+          <StepMobile form={form} setForm={setForm} onDone={() => go(2)} />
+        </div>
+      </div>
+    );
+  }
+
   const current = STEP_LIST[step - 1];
 
   return (
     <FooterContext.Provider value={footerNode}>
       <div className="flex min-h-[100dvh] flex-col bg-white font-['Montserrat']">
         {/* top bar: page 1 shows no steps, so the partner is not put off by how many there are */}
-        {step === 1 ? (
-          <header className="mx-auto flex w-full max-w-xl items-center justify-between px-5 pt-8 md:pt-14">
-            <div className="flex items-center gap-3">
-              <Logo className="h-10 w-auto rounded-lg" />
-              <span className="text-xs font-bold uppercase tracking-wider text-gray-400">Register as a partner</span>
-            </div>
-            <Link to="/vendor/login" className="text-xs font-bold" style={{ color: BRAND }}>Already registered? Login</Link>
-          </header>
-        ) : (
+        {step === 1 ? null : (
         <header className="sticky top-0 z-20 border-b border-gray-100 bg-white/95 backdrop-blur">
           <div className="mx-auto flex w-full max-w-xl items-center justify-between px-5 py-3">
             <Logo className="h-8 w-auto" />
@@ -226,7 +240,7 @@ const PartnerRegistration = ({ mode = 'public' }) => {
         )}
 
         {/* page */}
-        <main className={`mx-auto w-full max-w-xl flex-1 px-5 pb-8 ${step === 1 ? 'pt-6' : 'pt-6'}`}>
+        <main className={`mx-auto w-full max-w-xl flex-1 px-5 pb-8 ${step === 1 ? 'flex flex-col justify-center pt-8' : 'pt-6'}`}>
           {rejected && (
             <div className="mb-5 flex items-start gap-2 rounded-2xl border border-red-100 bg-red-50 p-3.5 text-xs text-red-600">
               <FiAlertCircle className="mt-0.5 h-4 w-4 shrink-0" />

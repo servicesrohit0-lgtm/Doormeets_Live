@@ -149,6 +149,14 @@ const PartnerRegistration = ({ mode = 'public' }) => {
     } catch { /* storage may be unavailable */ }
   }, [form, step, ready, account]);
 
+  // tell the server which page this person is on, so admin can see where registrations stop
+  // (only after the mobile number is verified; a failure here never gets in the person's way)
+  useEffect(() => {
+    if (!ready || account || !form.verificationToken) return;
+    api.post('/public/partner-registration/progress', { verificationToken: form.verificationToken, step, name: form.name, cityId: form.cityId }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, ready, account, form.verificationToken]);
+
   const scrollTop = () => { try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch { /* ignore */ } };
   const go = useCallback((n) => { setStep(n); scrollTop(); }, []);
   const mark = (key, next) => { setServerSteps((s) => ({ ...s, [key]: true })); go(next); };

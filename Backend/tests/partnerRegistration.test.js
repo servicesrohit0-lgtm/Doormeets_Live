@@ -242,3 +242,63 @@ test('the login phone check says "waiting for approval" only for a partner who h
   const keys = Object.keys(await ask(waiting)).sort();
   assert.deepStrictEqual(keys, ['approvalStatus', 'awaitingApproval', 'exists', 'hasPasscode', 'pvMethod', 'success'], 'nothing else about the account is given out');
 });
+
+test('admin sees who stopped on which registration page, and a finished one drops off the list', async () => {
+  const adminCtl = require('../controllers/adminControllers/adminPartnerRegistrationController');
+  const Progress = require('../models/PartnerRegistrationProgress');
+  const w = await world();
+  const phone = ph();
+  const token = generateVerificationToken(phone);
+  const report = (body) => call(pub.reportProgress, { body: { verificationToken: token, ...body } });
+  const list = async (query = {}) => (await call(adminCtl.listIncomplete, { query })).body;
+
+  // nobody can write for a number they have not verified
+  let r = await call(pub.reportProgress, { body: { verificationToken: 'nope', step: 3 } });
+  assert.strictEqual(r.status, 400);
+  r = await report({ step: 9 });
+  assert.strictEqual(r.status, 400);
+  assert.strictEqual(await Progress.countDocuments({ phone }), 0);
+
+  // goes through pages 1, 2, 5, then back to 3 and leaves
+  await report({ step: 1 });
+  await report({ step: 2, cityId: w.city._id });
+  await report({ step: 5, name: 'Mohan Lal' });
+  await report({ step: 3 });
+  const row = await Progress.findOne({ phone });
+  assert.strictEqual(row.currentStep, 3, 'stopped on page 3');
+  assert.strictEqual(row.furthestStep, 5, 'but had reached page 5');
+  assert.strictEqual(row.name, 'Mohan Lal');
+
+  let l = await list();
+  const mine = l.data.find((x) => x.phone === phone);
+  assert.ok(mine, 'listed');
+  assert.strictEqual(mine.currentLabel, 'Basic details');
+  assert.strictEqual(mine.furthestLabel, 'Address');
+  assert.strictEqual(mine.city, w.city.name);
+  assert.ok(l.byStep.find((s) => s.step === 3).count >= 1);
+  assert.ok((await list({ step: 3 })).data.some((x) => x.phone === phone));
+  assert.ok(!(await list({ step: 6 })).data.some((x) => x.phone === phone), 'step filter works');
+  assert.ok((await list({ q: 'mohan' })).data.some((x) => x.phone === phone), 'search by name');
+  assert.ok((await list({ q: phone.slice(2, 8) })).data.some((x) => x.phone === phone), 'search by number');
+
+  // the final submit closes the row: no longer "stuck"
+  const body = {
+    verificationToken: token, name: 'Mohan Lal', businessName: '', referralCode: '', gstin: '',
+    cityId: w.city._id, zoneIds: [w.z1._id], professionIds: [w.prof._id], workType: 'individual', experienceRange: '1-2', workDescription: '',
+    address: { fullAddress: 'Indore', lat: 22.7, lng: 75.8, city: 'Indore', state: 'MP', pincode: '452001' },
+    profilePhoto: 'https://x/p.jpg', idProofType: 'aadhar', aadharName: 'Mohan Lal', aadharNumber: '234567890123',
+    aadharFront: 'https://x/a1.jpg', aadharBack: 'https://x/a2.jpg', panNumber: 'ABCDE1234F', panDoc: 'https://x/pan.jpg', bank: {}, consent: true
+  };
+  r = await call(reg.registerPartner, { body });
+  assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+  await new Promise((res) => setTimeout(res, 300)); // the row is closed in the background
+  const done = await Progress.findOne({ phone });
+  assert.ok(done.completedAt && done.vendorId);
+  assert.ok(!(await list()).data.some((x) => x.phone === phone), 'finished: not listed');
+
+  // a number that already has a partner account is never listed as stuck either
+  const other = ph();
+  await Vendor.create({ name: 'Old', phone: other });
+  await Progress.create({ phone: other, currentStep: 4, furthestStep: 4 });
+  assert.ok(!(await list()).data.some((x) => x.phone === other));
+});

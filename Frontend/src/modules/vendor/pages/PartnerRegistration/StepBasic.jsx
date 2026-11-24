@@ -80,7 +80,7 @@ const StepBasic = ({ form, setForm, account, onDone, onBack }) => {
       </Field>
 
       <Field label="GST" error={errors.gstRegistered}>
-        <div className={`grid grid-cols-2 gap-1 rounded-2xl bg-white p-1 ring-1 ${errors.gstRegistered ? 'ring-red-500' : 'ring-gray-200'}`}>
+        <div className={`grid grid-cols-2 gap-1 rounded-2xl bg-white p-1 ring-1 ${errors.gstRegistered ? 'ring-red-300' : 'ring-gray-200'}`}>
           {[['yes', 'Registered'], ['no', 'Not registered']].map(([v, l]) => (
             <button key={v} type="button" onClick={() => pickGst(v)}
               className={`rounded-xl py-2.5 text-xs font-bold transition-all ${form.gstRegistered === v ? 'text-white shadow' : 'text-gray-500'}`}

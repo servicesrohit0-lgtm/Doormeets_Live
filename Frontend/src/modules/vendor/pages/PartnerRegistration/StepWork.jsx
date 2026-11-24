@@ -51,7 +51,7 @@ const StepWork = ({ form, setForm, config, account, onDone, onBack }) => {
     <div className="space-y-5">
       <PageHead title="Your profession" subtitle="Select every kind of work you do. You will receive jobs for the services under these professions." />
 
-      <div className={errors.professions ? 'rounded-2xl border border-red-500 bg-red-50/40 p-2 ring-1 ring-red-500' : ''}>
+      <div className={errors.professions ? 'rounded-2xl border border-red-300 bg-red-50/30 p-2' : ''}>
         <div className="mb-2 flex items-center justify-between">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Profession</p>
           {form.professionIds.length > 0 && <span className="text-[10px] font-bold" style={{ color: BRAND }}>{form.professionIds.length} selected</span>}

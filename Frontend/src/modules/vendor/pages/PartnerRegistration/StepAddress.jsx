@@ -64,7 +64,7 @@ const StepAddress = ({ form, setForm, config, account, onDone, onBack }) => {
     <div className="space-y-4">
       <PageHead title="Your address" subtitle="Tap on the map to drop a pin at your location. The address fills in by itself and you can edit it." />
 
-      <div className={`overflow-hidden rounded-2xl border ${errors.pin ? 'border-red-500 ring-1 ring-red-500' : 'border-gray-200'}`}>
+      <div className={`overflow-hidden rounded-2xl border ${errors.pin ? 'border-red-300' : 'border-gray-200'}`}>
         <GoogleMapPicker onLocationSelect={onPin} initialPosition={hasPin ? { lat: Number(a.lat), lng: Number(a.lng) } : null} />
       </div>
       {errors.pin && <p className="text-[11px] font-medium text-red-500">{errors.pin}</p>}

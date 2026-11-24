@@ -32,7 +32,7 @@ const shell = 'relative rounded-2xl border border-gray-200 bg-white transition-a
 
 /** single line input with an optional icon / prefix on the left */
 // a required field that was left empty / wrong turns red
-const shellOf = (invalid) => (invalid ? 'relative rounded-2xl border border-red-500 bg-red-50/40 ring-1 ring-red-500 transition-all' : shell);
+const shellOf = (invalid) => (invalid ? 'relative rounded-2xl border border-red-300 bg-red-50/30 transition-all' : shell);
 
 export const TextInput = ({ icon: Icon, prefix, invalid, className = '', inputClassName = '', ...props }) => (
   <div className={`${shellOf(invalid)} ${className}`}>

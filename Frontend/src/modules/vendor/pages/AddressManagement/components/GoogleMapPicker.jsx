@@ -178,7 +178,7 @@ const GoogleMapPicker = ({ onLocationSelect, initialPosition = null }) => {
         {/* Locate Me Button */}
         <button
           onClick={handleCurrentLocation}
-          className="absolute bottom-4 right-4 w-10 h-10 bg-white rounded-full shadow-lg flex items-center justify-center hover:bg-gray-50 transition-colors z-10"
+          className="absolute top-3 right-3 w-10 h-10 bg-white rounded-full shadow-lg flex items-center justify-center hover:bg-gray-50 transition-colors z-10"
         >
           <div className="w-6 h-6 border-2 border-gray-600 rounded-full flex items-center justify-center">
             <div className="w-2 h-2 bg-gray-600 rounded-full"></div>

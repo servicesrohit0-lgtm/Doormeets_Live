@@ -31,8 +31,11 @@ export const Field = ({ label, optional, hint, error, right, children }) => (
 const shell = 'relative rounded-2xl border border-gray-200 bg-white transition-all focus-within:border-[#B33A35] focus-within:ring-1 focus-within:ring-[#B33A35]';
 
 /** single line input with an optional icon / prefix on the left */
-export const TextInput = ({ icon: Icon, prefix, className = '', inputClassName = '', ...props }) => (
-  <div className={`${shell} ${className}`}>
+// a required field that was left empty / wrong turns red
+const shellOf = (invalid) => (invalid ? 'relative rounded-2xl border border-red-500 bg-red-50/40 ring-1 ring-red-500 transition-all' : shell);
+
+export const TextInput = ({ icon: Icon, prefix, invalid, className = '', inputClassName = '', ...props }) => (
+  <div className={`${shellOf(invalid)} ${className}`}>
     {(Icon || prefix) && (
       <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-gray-400">
         {Icon && <Icon className="h-4 w-4" />}
@@ -46,8 +49,8 @@ export const TextInput = ({ icon: Icon, prefix, className = '', inputClassName =
   </div>
 );
 
-export const TextArea = ({ className = '', ...props }) => (
-  <div className={`${shell} ${className}`}>
+export const TextArea = ({ invalid, className = '', ...props }) => (
+  <div className={`${shellOf(invalid)} ${className}`}>
     <textarea
       {...props}
       className="block w-full resize-none border-0 bg-transparent px-4 py-3 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-0"
@@ -56,8 +59,8 @@ export const TextArea = ({ className = '', ...props }) => (
 );
 
 /** native dropdown, styled to match */
-export const SelectBox = ({ icon: Icon, value, onChange, placeholder, options, disabled }) => (
-  <div className={shell}>
+export const SelectBox = ({ icon: Icon, value, onChange, placeholder, options, disabled, invalid }) => (
+  <div className={shellOf(invalid)}>
     {Icon && <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 text-gray-400"><Icon className="h-4 w-4" /></div>}
     <select
       value={value || ''}

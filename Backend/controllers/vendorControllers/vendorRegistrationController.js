@@ -86,6 +86,7 @@ const getProgress = async (req, res) => {
         workType: v.workType || '',
         experienceRange: v.experienceRange || '',
         workDescription: v.workDescription || '',
+        experienceProof: v.experienceProof || '',
         address: v.address || {},
         profilePhoto: v.profilePhoto || '',
         idProofType: v.idProofType || 'aadhar',
@@ -161,6 +162,8 @@ const saveWork = async (req, res) => {
     v.experienceRange = exp.value;
     v.experience = exp.years;
     v.workDescription = clean(req.body.workDescription).slice(0, 1000);
+    if (req.body.experienceProof && String(req.body.experienceProof).startsWith('data:')) v.experienceProof = await toUrl(req.body.experienceProof, 'vendors/documents');
+    else if (req.body.experienceProof === '') v.experienceProof = null;
     await v.save();
     res.status(200).json({ success: true, message: 'Saved' });
   } catch (error) {
@@ -400,7 +403,7 @@ const registerPartner = async (req, res) => {
     let urls;
     try {
       const up = (v, folder) => toUrl(v, folder);
-      const [profilePhoto, aadharFront, aadharBack, voterFront, voterBack, panDoc, policeDoc, gstCertificate] = await Promise.all([
+      const [profilePhoto, aadharFront, aadharBack, voterFront, voterBack, panDoc, policeDoc, gstCertificate, experienceProof] = await Promise.all([
         up(b.profilePhoto, 'vendors/profiles'),
         idProofType === 'aadhar' ? up(b.aadharFront, 'vendors/documents') : null,
         idProofType === 'aadhar' ? up(b.aadharBack, 'vendors/documents') : null,
@@ -408,9 +411,10 @@ const registerPartner = async (req, res) => {
         idProofType === 'voter' && b.voterBack ? up(b.voterBack, 'vendors/documents') : null,
         up(b.panDoc, 'vendors/documents'),
         b.policeDoc ? up(b.policeDoc, 'vendors/police_verification') : null,
-        b.gstCertificate ? up(b.gstCertificate, 'vendors/documents') : null
+        b.gstCertificate ? up(b.gstCertificate, 'vendors/documents') : null,
+        b.experienceProof ? up(b.experienceProof, 'vendors/documents') : null
       ]);
-      urls = { profilePhoto, aadharFront, aadharBack, voterFront, voterBack, panDoc, policeDoc, gstCertificate };
+      urls = { profilePhoto, aadharFront, aadharBack, voterFront, voterBack, panDoc, policeDoc, gstCertificate, experienceProof };
     } catch (uploadError) {
       console.error('Partner registration upload error:', uploadError);
       return fail(502, uploadError.message || 'Could not upload your documents. Please try again.', { page: 6 });
@@ -461,6 +465,7 @@ const registerPartner = async (req, res) => {
       experienceRange: exp.value,
       experience: exp.years,
       workDescription: clean(b.workDescription).slice(0, 1000),
+      experienceProof: urls.experienceProof || null,
       registrationCityId: cz.cityId,
       requestedZoneIds: cz.zoneIds,
       approvalStatus: VENDOR_STATUS.PENDING,

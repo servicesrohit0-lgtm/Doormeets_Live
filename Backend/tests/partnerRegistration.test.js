@@ -50,7 +50,7 @@ test('the public page lists only active cities that have active zones to pick', 
   assert.deepStrictEqual(c.zones.map((z) => z.name).sort(), [w.z1.name, w.z2.name].sort(), 'inactive zone is not offered');
   assert.ok(!body.cities.find((x) => x._id.toString() === w.empty._id.toString()), 'a city with no zones is not open');
   assert.ok(body.consent.text.length > 10, 'default declaration is there');
-  assert.deepStrictEqual(body.experienceOptions.map((o) => o.value), ['lt1', '1-2', '3-4', '5+']);
+  assert.deepStrictEqual(body.experienceOptions.map((o) => o.value), ['lt1', '1-2', '3-4', '5-7', '7-9', '10-15']);
 });
 
 test('register keeps the city and requested zones, rejects a zone the city does not offer', async () => {

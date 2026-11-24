@@ -54,6 +54,7 @@ const StepSubmit = ({ form, account, steps, config, onGo, onBack, vendorId, onRe
         workType: form.workType,
         experienceRange: form.experienceRange,
         workDescription: form.workDescription,
+        experienceProof: form.experienceProof,
         address: { fullAddress: a.fullAddress, addressLine1: a.addressLine1, landmark: a.landmark, city: a.city, state: a.state, pincode: a.pincode, lat: a.lat, lng: a.lng },
         profilePhoto: form.profilePhoto,
         idProofType: form.idProofType,

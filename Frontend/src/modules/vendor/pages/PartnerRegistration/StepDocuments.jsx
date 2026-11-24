@@ -4,7 +4,6 @@ import api from '../../../../services/api';
 import { Field, TextInput, FileBox, PrimaryButton, BackButton, PageHead, showError, BRAND, StepFooter } from './ui';
 
 const PAN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
-const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 const IFSC = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 
 const Section = ({ title, tag, children }) => (
@@ -44,7 +43,6 @@ const StepDocuments = ({ form, setForm, account, onDone, onBack }) => {
     }
     if (!PAN.test((form.panNumber || '').toUpperCase())) e.panNumber = 'PAN must look like ABCDE1234F';
     if (!form.panDoc) e.panDoc = 'PAN card photo is required';
-    if (form.gstin && !GSTIN.test(form.gstin)) e.gstin = 'Enter a valid 15-character GST number';
     const anyBank = bank.accountHolderName || bank.accountNumber || bank.ifsc || bank.bankName;
     if (anyBank) {
       if (!(bank.accountHolderName || '').trim()) e.bankHolder = 'Enter the account holder name';
@@ -118,10 +116,10 @@ const StepDocuments = ({ form, setForm, account, onDone, onBack }) => {
         {aadhar ? (
           <>
             <Field label="Name as on Aadhaar" error={errors.aadharName}>
-              <TextInput icon={FiUser} value={form.aadharName || ''} onChange={(e) => set({ aadharName: e.target.value.replace(/[^a-zA-Z\s]/g, '') })} placeholder="Name on the card" />
+              <TextInput icon={FiUser} invalid={!!errors.aadharName} value={form.aadharName || ''} onChange={(e) => set({ aadharName: e.target.value.replace(/[^a-zA-Z\s]/g, '') })} placeholder="Name on the card" />
             </Field>
             <Field label="Aadhaar number" error={errors.aadharNumber}>
-              <TextInput icon={FiCreditCard} inputMode="numeric" maxLength={12} value={form.aadharNumber || ''} onChange={(e) => set({ aadharNumber: e.target.value.replace(/\D/g, '').slice(0, 12) })} placeholder="12-digit number" />
+              <TextInput icon={FiCreditCard} invalid={!!errors.aadharNumber} inputMode="numeric" maxLength={12} value={form.aadharNumber || ''} onChange={(e) => set({ aadharNumber: e.target.value.replace(/\D/g, '').slice(0, 12) })} placeholder="12-digit number" />
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <FileBox label="Front" value={form.aadharFront} error={errors.aadharFront} onChange={(v) => set({ aadharFront: v })} />
@@ -131,7 +129,7 @@ const StepDocuments = ({ form, setForm, account, onDone, onBack }) => {
         ) : (
           <>
             <Field label="Voter ID number" error={errors.voterNumber}>
-              <TextInput icon={FiCreditCard} maxLength={10} value={form.voterNumber || ''} onChange={(e) => set({ voterNumber: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} placeholder="ABC1234567" />
+              <TextInput icon={FiCreditCard} invalid={!!errors.voterNumber} maxLength={10} value={form.voterNumber || ''} onChange={(e) => set({ voterNumber: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} placeholder="ABC1234567" />
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <FileBox label="Front" value={form.voterFront} error={errors.voterFront} onChange={(v) => set({ voterFront: v })} />
@@ -143,7 +141,7 @@ const StepDocuments = ({ form, setForm, account, onDone, onBack }) => {
 
       <Section title="PAN card" tag="Required">
         <Field label="PAN number" error={errors.panNumber}>
-          <TextInput icon={FiHash} maxLength={10} value={form.panNumber || ''} onChange={(e) => set({ panNumber: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} placeholder="ABCDE1234F" />
+          <TextInput icon={FiHash} invalid={!!errors.panNumber} maxLength={10} value={form.panNumber || ''} onChange={(e) => set({ panNumber: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} placeholder="ABCDE1234F" />
         </Field>
         <FileBox label="PAN card photo" value={form.panDoc} error={errors.panDoc} onChange={(v) => set({ panDoc: v })} />
       </Section>
@@ -155,14 +153,14 @@ const StepDocuments = ({ form, setForm, account, onDone, onBack }) => {
 
       <Section title="Bank details" tag="Optional">
         <Field label="Account holder name" error={errors.bankHolder}>
-          <TextInput value={bank.accountHolderName || ''} onChange={(e) => setBank({ accountHolderName: e.target.value })} placeholder="Name as in the bank" />
+          <TextInput invalid={!!errors.bankHolder} value={bank.accountHolderName || ''} onChange={(e) => setBank({ accountHolderName: e.target.value })} placeholder="Name as in the bank" />
         </Field>
         <Field label="Account number" error={errors.bankNumber}>
-          <TextInput inputMode="numeric" value={bank.accountNumber || ''} onChange={(e) => setBank({ accountNumber: e.target.value.replace(/\D/g, '').slice(0, 18) })} placeholder="Account number" />
+          <TextInput invalid={!!errors.bankNumber} inputMode="numeric" value={bank.accountNumber || ''} onChange={(e) => setBank({ accountNumber: e.target.value.replace(/\D/g, '').slice(0, 18) })} placeholder="Account number" />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="IFSC code" error={errors.bankIfsc}>
-            <TextInput maxLength={11} value={bank.ifsc || ''} onChange={(e) => setBank({ ifsc: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} placeholder="SBIN0001234" />
+            <TextInput invalid={!!errors.bankIfsc} maxLength={11} value={bank.ifsc || ''} onChange={(e) => setBank({ ifsc: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} placeholder="SBIN0001234" />
           </Field>
           <Field label="Bank name">
             <TextInput value={bank.bankName || ''} onChange={(e) => setBank({ bankName: e.target.value })} placeholder="Bank" />
@@ -173,12 +171,11 @@ const StepDocuments = ({ form, setForm, account, onDone, onBack }) => {
         </Field>
       </Section>
 
-      <Section title="GST" tag="Optional">
-        <Field label="GST number" error={errors.gstin}>
-          <TextInput icon={FiFileText} maxLength={15} value={form.gstin || ''} onChange={(e) => set({ gstin: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} placeholder="22AAAAA0000A1Z5" />
-        </Field>
-        <FileBox label="GST certificate" optional value={form.gstCertificate} onChange={(v) => set({ gstCertificate: v })} hint="Add the certificate if you are GST registered" />
-      </Section>
+      {form.gstRegistered === 'yes' && (
+        <Section title="GST certificate" tag="Optional">
+          <FileBox label="GST certificate" optional value={form.gstCertificate} onChange={(v) => set({ gstCertificate: v })} hint={`GST number: ${form.gstin || ''}. Add the certificate to be treated as GST registered`} />
+        </Section>
+      )}
 
       <StepFooter onBack={onBack}>
         <PrimaryButton type="button" loading={saving} onClick={next}>Next</PrimaryButton>

@@ -32,7 +32,9 @@ const vendorSchema = new mongoose.Schema({
   },
   // ── Partner registration (the step-by-step signup) ──
   workType: { type: String, enum: ['individual', 'team', null], default: null },
-  experienceRange: { type: String, enum: ['lt1', '1-2', '3-4', '5+', null], default: null },
+  experienceRange: { type: String, enum: ['lt1', '1-2', '3-4', '5+', '5-7', '7-9', '10-15', null], default: null },
+  // optional photo / certificate that backs up the experience
+  experienceProof: { type: String, default: null },
   // free text the partner writes about their work
   workDescription: { type: String, trim: true, default: '' },
   // the city they registered in, and the zones they asked for there: the zones only become

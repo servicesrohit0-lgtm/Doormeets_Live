@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { FiCheck, FiUsers, FiAward } from 'react-icons/fi';
 import api from '../../../../services/api';
-import { Field, SelectBox, TextArea, PrimaryButton, BackButton, PageHead, showError, BRAND, StepFooter } from './ui';
+import { Field, SelectBox, TextArea, FileBox, PrimaryButton, PageHead, showError, BRAND, StepFooter } from './ui';
 
-/** Page 4: professions (as many as they do), team or individual, years of experience, and a note about their work. */
+/** Page 4: professions (as many as they do), team or individual, years of experience, an optional proof photo, and a note about their work. */
 const StepWork = ({ form, setForm, config, account, onDone, onBack }) => {
   const [professions, setProfessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState({});
+  const clearError = (k) => setErrors((e) => (e[k] ? { ...e, [k]: '' } : e));
 
   useEffect(() => {
     api.get('/public/professions')
@@ -16,12 +18,19 @@ const StepWork = ({ form, setForm, config, account, onDone, onBack }) => {
       .finally(() => setLoading(false));
   }, []);
 
-  const toggle = (id) => setForm((f) => ({ ...f, professionIds: f.professionIds.includes(id) ? f.professionIds.filter((p) => p !== id) : [...f.professionIds, id] }));
+  const toggle = (id) => {
+    clearError('professions');
+    setForm((f) => ({ ...f, professionIds: f.professionIds.includes(id) ? f.professionIds.filter((p) => p !== id) : [...f.professionIds, id] }));
+  };
 
   const next = async () => {
-    if (!form.professionIds.length) return showError('Please select at least one profession');
-    if (!form.workType) return showError('Please choose Individual or Work as a team');
-    if (!form.experienceRange) return showError('Please select your work experience');
+    const e = {};
+    if (!form.professionIds.length) e.professions = 'Please select at least one profession';
+    if (!form.workType) e.workType = 'Please choose Individual or Work as a team';
+    if (!form.experienceRange) e.experienceRange = 'Please select your work experience';
+    setErrors(e);
+    const first = Object.values(e)[0];
+    if (first) return showError(first);
     if (!account) return onDone(); // saved with the registration on the last page
     setSaving(true);
     try {
@@ -29,7 +38,8 @@ const StepWork = ({ form, setForm, config, account, onDone, onBack }) => {
         professionIds: form.professionIds,
         workType: form.workType,
         experienceRange: form.experienceRange,
-        workDescription: form.workDescription
+        workDescription: form.workDescription,
+        experienceProof: form.experienceProof || ''
       });
       onDone();
     } catch (err) {
@@ -41,7 +51,7 @@ const StepWork = ({ form, setForm, config, account, onDone, onBack }) => {
     <div className="space-y-5">
       <PageHead title="Your profession" subtitle="Select every kind of work you do. You will receive jobs for the services under these professions." />
 
-      <div>
+      <div className={errors.professions ? 'rounded-2xl border border-red-500 bg-red-50/40 p-2 ring-1 ring-red-500' : ''}>
         <div className="mb-2 flex items-center justify-between">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Profession</p>
           {form.professionIds.length > 0 && <span className="text-[10px] font-bold" style={{ color: BRAND }}>{form.professionIds.length} selected</span>}
@@ -68,17 +78,22 @@ const StepWork = ({ form, setForm, config, account, onDone, onBack }) => {
             })}
           </div>
         )}
+        {errors.professions && <p className="mt-2 px-1 text-[11px] font-medium text-red-500">{errors.professions}</p>}
       </div>
 
-      <Field label="Work as">
-        <SelectBox icon={FiUsers} placeholder="Team or individual" value={form.workType}
-          onChange={(v) => setForm((f) => ({ ...f, workType: v }))} options={config?.workTypes || []} />
+      <Field label="Work as" error={errors.workType}>
+        <SelectBox icon={FiUsers} placeholder="Team or individual" value={form.workType} invalid={!!errors.workType}
+          onChange={(v) => { clearError('workType'); setForm((f) => ({ ...f, workType: v })); }} options={config?.workTypes || []} />
       </Field>
 
-      <Field label="Work experience">
-        <SelectBox icon={FiAward} placeholder="Select your experience" value={form.experienceRange}
-          onChange={(v) => setForm((f) => ({ ...f, experienceRange: v }))} options={config?.experienceOptions || []} />
+      <Field label="Work experience" error={errors.experienceRange}>
+        <SelectBox icon={FiAward} placeholder="Select your experience" value={form.experienceRange} invalid={!!errors.experienceRange}
+          onChange={(v) => { clearError('experienceRange'); setForm((f) => ({ ...f, experienceRange: v })); }} options={config?.experienceOptions || []} />
       </Field>
+
+      <FileBox label="Experience proof" optional accept="image/*" value={form.experienceProof}
+        onChange={(v) => setForm((f) => ({ ...f, experienceProof: v }))}
+        hint="A photo of your past work, a certificate or an ID card that shows your experience" />
 
       <Field label="About your work" optional hint="Tell us what you have done so far: types of jobs, tools you use, areas you cover.">
         <TextArea rows={4} maxLength={1000} value={form.workDescription || ''} placeholder="Write a few lines about your work"

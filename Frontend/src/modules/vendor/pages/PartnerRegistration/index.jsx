@@ -30,8 +30,8 @@ const KEYS = ['mobile', 'city', 'basic', 'work', 'address', 'documents', 'submit
 const emptyForm = {
   phone: '', verificationToken: '',
   cityId: '', zoneIds: [],
-  name: '', businessName: '', referralCode: '', gstin: '',
-  professionIds: [], workType: '', experienceRange: '', workDescription: '',
+  name: '', businessName: '', referralCode: '', gstin: '', gstRegistered: '',
+  professionIds: [], workType: '', experienceRange: '', workDescription: '', experienceProof: '',
   address: {},
   profilePhoto: '', idProofType: 'aadhar',
   aadharName: '', aadharNumber: '', aadharFront: '', aadharBack: '',
@@ -42,19 +42,20 @@ const emptyForm = {
 
 // only these (short, text) fields are kept while the partner has no account yet
 // everything typed so far is kept, except the photos and documents (too big): those are asked again after a refresh
-const DRAFT_FIELDS = ['phone', 'verificationToken', 'cityId', 'zoneIds', 'name', 'businessName', 'referralCode', 'gstin',
+const DRAFT_FIELDS = ['phone', 'verificationToken', 'cityId', 'zoneIds', 'name', 'businessName', 'referralCode', 'gstin', 'gstRegistered',
   'professionIds', 'workType', 'experienceRange', 'workDescription', 'address', 'idProofType', 'aadharName', 'aadharNumber', 'voterNumber', 'panNumber', 'bank'];
+const FILE_FIELDS = ['experienceProof', 'profilePhoto', 'aadharFront', 'aadharBack', 'voterFront', 'voterBack', 'panDoc', 'policeDoc', 'gstCertificate'];
 
 const readDraft = () => {
-  try { return JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null'); } catch { return null; }
+  try { return JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch { return null; }
 };
 
 const fromProgress = (d) => ({
   ...emptyForm,
   phone: d.phone || '', verificationToken: 'done',
   cityId: d.cityId || '', zoneIds: d.zoneIds || [],
-  name: d.name || '', businessName: d.businessName || '', referralCode: d.referralCode || '', gstin: d.gstin || '',
-  professionIds: d.professionIds || [], workType: d.workType || '', experienceRange: d.experienceRange || '', workDescription: d.workDescription || '',
+  name: d.name || '', businessName: d.businessName || '', referralCode: d.referralCode || '', gstin: d.gstin || '', gstRegistered: d.gstin ? 'yes' : 'no',
+  professionIds: d.professionIds || [], workType: d.workType || '', experienceRange: d.experienceRange || '', workDescription: d.workDescription || '', experienceProof: d.experienceProof || '',
   address: d.address || {},
   profilePhoto: d.profilePhoto || '', idProofType: d.idProofType || 'aadhar',
   aadharName: d.aadhar?.name || d.name || '', aadharNumber: d.aadhar?.number || '', aadharFront: d.aadhar?.document || '', aadharBack: d.aadhar?.backDocument || '',
@@ -116,10 +117,13 @@ const PartnerRegistration = ({ mode = 'public' }) => {
         const draft = readDraft();
         const phoneFromLogin = location.state?.phone;
         if (draft && draft.form && (!phoneFromLogin || phoneFromLogin === draft.form.phone)) {
-          setForm({ ...emptyForm, ...draft.form });
-          setStep(draft.form.verificationToken ? Math.min(Math.max(draft.step || 2, 2), 6) : 1);
+          // a fresh verification (the partner just logged in with this number) replaces the saved one
+          const token = location.state?.verificationToken || draft.form.verificationToken;
+          setForm({ ...emptyForm, ...draft.form, verificationToken: token || '' });
+          setStep(token ? Math.min(Math.max(draft.step || 2, 2), 7) : 1);
         } else if (phoneFromLogin) {
-          setForm({ ...emptyForm, phone: String(phoneFromLogin).replace(/\D/g, '').slice(-10) });
+          setForm({ ...emptyForm, phone: String(phoneFromLogin).replace(/\D/g, '').slice(-10), verificationToken: location.state?.verificationToken || '' });
+          if (location.state?.verificationToken) setStep(2);
         }
       }
       if (!cancelled) setReady(true);
@@ -134,7 +138,14 @@ const PartnerRegistration = ({ mode = 'public' }) => {
     try {
       const small = {};
       DRAFT_FIELDS.forEach((k) => { small[k] = form[k]; });
-      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ form: small, step }));
+      const full = { ...small };
+      FILE_FIELDS.forEach((k) => { full[k] = form[k]; });
+      try {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({ form: full, step }));
+      } catch {
+        // photos too big for the browser storage: keep the typed answers at least
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({ form: small, step }));
+      }
     } catch { /* storage may be unavailable */ }
   }, [form, step, ready, account]);
 
@@ -165,7 +176,7 @@ const PartnerRegistration = ({ mode = 'public' }) => {
 
   // the partner is created only now, by the last page; this signs them in and opens the "under review" page
   const onRegistered = (res) => {
-    sessionStorage.removeItem(DRAFT_KEY);
+    localStorage.removeItem(DRAFT_KEY);
     localStorage.setItem('vendorAccessToken', res.accessToken);
     localStorage.setItem('vendorRefreshToken', res.refreshToken);
     localStorage.setItem('vendorData', JSON.stringify(res.vendor));

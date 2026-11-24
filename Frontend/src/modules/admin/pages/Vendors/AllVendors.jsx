@@ -1822,7 +1822,7 @@ const AllVendors = () => {
                     </span>
                   )}
                   {selectedVendor.workType && <span><span className="text-gray-400">Works as:</span> {selectedVendor.workType === 'team' ? 'A team' : 'Individual'}</span>}
-                  {selectedVendor.experienceRange && <span><span className="text-gray-400">Experience:</span> {({ lt1: 'Less than 1 year', '1-2': '1-2 years', '3-4': '3-4 years', '5+': 'More than 5 years' })[selectedVendor.experienceRange] || selectedVendor.experienceRange}</span>}
+                  {selectedVendor.experienceRange && <span><span className="text-gray-400">Experience:</span> {({ lt1: 'Less than 1 year', '1-2': '1-2 years', '3-4': '3-4 years', '5+': 'More than 5 years', '5-7': '5-7 years', '7-9': '7-9 years', '10-15': '10-15 years' })[selectedVendor.experienceRange] || selectedVendor.experienceRange}</span>}
                   {selectedVendor.idProofType === 'voter' && selectedVendor.voterNumber && <span><span className="text-gray-400">Voter ID No.:</span> {selectedVendor.voterNumber}</span>}
                   {selectedVendor.workDescription && <span className="sm:col-span-2"><span className="text-gray-400">About their work:</span> {selectedVendor.workDescription}</span>}
                   {selectedVendor.bankDetails?.accountNumber && (

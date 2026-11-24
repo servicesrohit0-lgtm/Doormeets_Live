@@ -6,7 +6,9 @@ const EXPERIENCE_OPTIONS = [
   { value: 'lt1', label: 'Less than 1 year', years: 0 },
   { value: '1-2', label: '1-2 years', years: 1 },
   { value: '3-4', label: '3-4 years', years: 3 },
-  { value: '5+', label: 'More than 5 years', years: 5 }
+  { value: '5-7', label: '5-7 years', years: 5 },
+  { value: '7-9', label: '7-9 years', years: 7 },
+  { value: '10-15', label: '10-15 years', years: 10 }
 ];
 
 const WORK_TYPES = [

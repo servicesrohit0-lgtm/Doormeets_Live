@@ -20,6 +20,8 @@ const StepMobile = ({ form, setForm, onDone }) => {
   const [wait, setWait] = useState(0);
   const lastSent = useRef('');
   const verified = !!form.verificationToken;
+  // full number entered -> the main button becomes "Verify"; otherwise it stays "Next"
+  const showVerify = !verified && PHONE_OK.test(form.phone || '');
 
   useEffect(() => {
     if (wait <= 0) return undefined;
@@ -67,6 +69,7 @@ const StepMobile = ({ form, setForm, onDone }) => {
       if (res.success) {
         setForm((f) => ({ ...f, verificationToken: res.verificationToken }));
         toast.success('Mobile number verified');
+        onDone();
       } else showError(res.message || 'Invalid OTP');
     } catch (err) {
       showError(err.response?.data?.message || 'Invalid OTP');
@@ -112,7 +115,7 @@ const StepMobile = ({ form, setForm, onDone }) => {
             )}
           </div>
 
-          <div>
+          {(showVerify || verified) && <div>
             <label htmlFor="partner-otp" className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-gray-500">OTP (6-digit)</label>
             <div className="flex gap-2.5">
               <div className="flex-1 relative rounded-2xl border border-gray-200 overflow-hidden focus-within:border-[#B33A35] focus-within:ring-1 focus-within:ring-[#B33A35] transition-all">
@@ -126,27 +129,17 @@ const StepMobile = ({ form, setForm, onDone }) => {
                   className="block w-full px-4 py-2.5 bg-transparent border-0 text-sm text-gray-900 tracking-[0.2em] placeholder:tracking-normal focus:outline-none focus:ring-0 focus:border-0 disabled:text-gray-500"
                 />
               </div>
-              {verified ? (
-                <span className="w-24 shrink-0 flex items-center justify-center gap-1.5 rounded-2xl border border-emerald-200 bg-emerald-50 text-xs font-bold text-emerald-600"><FiCheck className="h-3.5 w-3.5 stroke-[3]" /> Verified</span>
-              ) : (
-                <button
-                  type="button" onClick={verify}
-                  disabled={!otpSent || otp.length !== 6 || verifying}
-                  className="w-24 shrink-0 rounded-2xl border bg-[#B33A35]/[0.07] text-xs font-bold transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-                  style={{ borderColor: BRAND, color: BRAND }}
-                >
-                  {verifying ? '...' : 'Verify'}
-                </button>
-              )}
             </div>
-          </div>
+          </div>}
 
           <button
-            type="button" onClick={onDone} disabled={!verified}
+            type="button"
+            onClick={showVerify ? verify : onDone}
+            disabled={showVerify ? (otp.length !== 6 || verifying) : !verified}
             className="w-full py-3 bg-[#B33A35] hover:bg-[#9E2E2A] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-2xl transition-all duration-300 text-center flex justify-center items-center gap-2 shadow-lg shadow-[#B33A35]/20 cursor-pointer active:scale-[0.98]"
           >
-            <span>Next</span>
-            <FiArrowRight />
+            <span>{showVerify ? (verifying ? 'Verifying...' : 'Verify') : 'Next'}</span>
+            {!showVerify && <FiArrowRight />}
           </button>
         </div>
       </div>

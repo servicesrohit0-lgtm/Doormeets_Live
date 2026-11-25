@@ -139,6 +139,29 @@ const getAllBookings = async (req, res) => {
       console.warn('Could not flag painting work in the booking list:', pwErr.message);
     }
 
+    // The zone's IVR number (if one is assigned), so admin can call the customer through it
+    // straight from the list, without opening the booking or looking up the zone separately.
+    try {
+      const zoneIds = [...new Set(bookings.filter((b) => b.zoneId?._id).map((b) => String(b.zoneId._id)))];
+      if (zoneIds.length) {
+        const IvrNumber = require('../../models/IvrNumber');
+        const agents = await IvrNumber.find({ zoneIds: { $in: zoneIds }, isActive: true }).select('name number zoneIds').lean();
+        const byZone = new Map();
+        agents.forEach((a) => (a.zoneIds || []).forEach((z) => {
+          const key = String(z);
+          if (!byZone.has(key)) byZone.set(key, { _id: a._id, name: a.name, number: a.number }); // first active number for that zone
+        }));
+        bookings.forEach((b) => {
+          if (b.zoneId?._id) {
+            const agent = byZone.get(String(b.zoneId._id));
+            if (agent) b.zoneIvr = agent;
+          }
+        });
+      }
+    } catch (ivrErr) {
+      console.warn('Could not attach zone IVR numbers to the booking list:', ivrErr.message);
+    }
+
     res.status(200).json({
       success: true,
       data: bookings,
@@ -207,6 +230,18 @@ const getBookingById = async (req, res) => {
         } catch (e) {
           console.warn('Could not resolve zone for booking:', e);
         }
+      }
+    }
+
+    // The zone's active IVR number, if the admin assigned one — so the detail page can show
+    // "call via this number" or, if none, that the zone still needs one assigned.
+    if (bObj.zoneId?._id) {
+      try {
+        const IvrNumber = require('../../models/IvrNumber');
+        const agent = await IvrNumber.findOne({ zoneIds: bObj.zoneId._id, isActive: true }).select('name number').lean();
+        bObj.zoneIvr = agent || null;
+      } catch (ivrErr) {
+        console.warn('Could not look up the zone IVR number for this booking:', ivrErr.message);
       }
     }
 
@@ -652,6 +687,173 @@ const cancelBooking = async (req, res) => {
       success: false,
       message: error.message || 'Failed to cancel booking. Please try again.'
     });
+  }
+};
+
+/**
+ * The "Booking Management" page's overview: today's/this month's booking count vs last month
+ * (like-for-like, same number of days so far), a week-by-week comparison for the chart, and the
+ * bookings that need an admin's attention right now (no vendor yet, sent to a vendor but not
+ * accepted yet, or a cancellation request awaiting a decision) — pending ones first.
+ * Zone-scoped: a zone admin only sees their own zone's numbers and queue, same as the main list.
+ */
+const getManagementOverview = async (req, res) => {
+  try {
+    const tz = 'Asia/Kolkata';
+    const IST_OFFSET_MS = 5.5 * 3600 * 1000;
+    const toIstWallClock = (d) => new Date(d.getTime() + IST_OFFSET_MS); // read y/m/d of IST "now" using UTC getters
+    const fromIstWallClock = (d) => new Date(d.getTime() - IST_OFFSET_MS); // turn an IST wall-clock instant back into the real UTC instant
+
+    const nowIst = toIstWallClock(new Date());
+    const y = nowIst.getUTCFullYear();
+    const m = nowIst.getUTCMonth();
+    const dayOfMonthNow = nowIst.getUTCDate();
+
+    const startOfToday = fromIstWallClock(new Date(Date.UTC(y, m, dayOfMonthNow)));
+    const startOfTomorrow = fromIstWallClock(new Date(Date.UTC(y, m, dayOfMonthNow + 1)));
+    const startOfThisMonth = fromIstWallClock(new Date(Date.UTC(y, m, 1)));
+    const startOfLastMonth = fromIstWallClock(new Date(Date.UTC(y, m - 1, 1)));
+    const startOfNextMonth = fromIstWallClock(new Date(Date.UTC(y, m + 1, 1)));
+    const daysInLastMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const comparableDayLastMonth = Math.min(dayOfMonthNow, daysInLastMonth);
+    // same number of days as "this month so far", so the % change is a fair like-for-like
+    const endOfComparableLastMonth = fromIstWallClock(new Date(Date.UTC(y, m - 1, comparableDayLastMonth + 1)));
+
+    // This week (Mon-Sun, IST) vs last week, so "check last week" works even mid-month.
+    const weekdayOfToday = (nowIst.getUTCDay() + 6) % 7; // Mon=0 .. Sun=6
+    const startOfThisWeek = fromIstWallClock(new Date(Date.UTC(y, m, dayOfMonthNow - weekdayOfToday)));
+    const startOfLastWeek = fromIstWallClock(new Date(Date.UTC(y, m, dayOfMonthNow - weekdayOfToday - 7)));
+    const startOfNextWeek = fromIstWallClock(new Date(Date.UTC(y, m, dayOfMonthNow - weekdayOfToday + 7)));
+    const dateKeyForWeekOffset = (daysFromThisWeekStart) => {
+      const d = new Date(Date.UTC(y, m, dayOfMonthNow - weekdayOfToday + daysFromThisWeekStart));
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+    };
+
+    // Last 6 months (including this one), for the month-wise trend.
+    const MONTHS_BACK = 6;
+    const startOfMonthlyRange = fromIstWallClock(new Date(Date.UTC(y, m - (MONTHS_BACK - 1), 1)));
+    const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    // A pay-first booking whose payment never happened never became a real booking — same rule
+    // as the main list (getAllBookings above).
+    const nor = { $nor: [{ status: 'awaiting_payment', vendorId: null, paymentStatus: 'pending' }] };
+    const zoneFilter = await getZoneMatchFilter(req.user, 'zoneId');
+    const baseMatch = { ...nor, ...zoneFilter };
+
+    const [todayCount, thisMonthCount, lastMonthComparableCount, lastMonthFullCount, weekly, daily, monthly, pendingAdminCount, cancelRequestCount, awaitingAcceptCount] = await Promise.all([
+      Booking.countDocuments({ ...baseMatch, createdAt: { $gte: startOfToday, $lt: startOfTomorrow } }),
+      Booking.countDocuments({ ...baseMatch, createdAt: { $gte: startOfThisMonth, $lt: startOfTomorrow } }),
+      Booking.countDocuments({ ...baseMatch, createdAt: { $gte: startOfLastMonth, $lt: endOfComparableLastMonth } }),
+      Booking.countDocuments({ ...baseMatch, createdAt: { $gte: startOfLastMonth, $lt: startOfThisMonth } }),
+      Booking.aggregate([
+        { $match: { ...baseMatch, createdAt: { $gte: startOfLastMonth, $lt: startOfNextMonth } } },
+        { $project: {
+          monthKey: { $dateToString: { format: '%Y-%m', date: '$createdAt', timezone: tz } },
+          day: { $dayOfMonth: { date: '$createdAt', timezone: tz } }
+        } },
+        { $addFields: { week: { $ceil: { $divide: ['$day', 7] } } } },
+        { $group: { _id: { monthKey: '$monthKey', week: '$week' }, count: { $sum: 1 } } }
+      ]),
+      // Day-wise: this week vs last week, bucketed by calendar date (IST) then mapped to a weekday below.
+      Booking.aggregate([
+        { $match: { ...baseMatch, createdAt: { $gte: startOfLastWeek, $lt: startOfNextWeek } } },
+        { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: tz } }, count: { $sum: 1 } } }
+      ]),
+      // Month-wise: a plain trend over the last few months (not a this-vs-last pair).
+      Booking.aggregate([
+        { $match: { ...baseMatch, createdAt: { $gte: startOfMonthlyRange, $lt: startOfNextMonth } } },
+        { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$createdAt', timezone: tz } }, count: { $sum: 1 } } }
+      ]),
+      Booking.countDocuments({ ...baseMatch, status: 'pending_admin' }),
+      Booking.countDocuments({ ...baseMatch, cancelRequestStatus: 'pending' }),
+      Booking.countDocuments({ ...baseMatch, status: 'requested', assignedByAdmin: true })
+    ]);
+
+    const monthChangePercent = lastMonthComparableCount > 0
+      ? Math.round(((thisMonthCount - lastMonthComparableCount) / lastMonthComparableCount) * 1000) / 10
+      : (thisMonthCount > 0 ? 100 : 0);
+
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const thisMonthKey = `${y}-${pad2(m + 1)}`;
+    const lastMonthStartUtc = new Date(Date.UTC(y, m - 1, 1));
+    const lastMonthKey = `${lastMonthStartUtc.getUTCFullYear()}-${pad2(lastMonthStartUtc.getUTCMonth() + 1)}`;
+    const byKey = new Map(weekly.map((w) => [`${w._id.monthKey}_${w._id.week}`, w.count]));
+    const weeklySeries = [1, 2, 3, 4, 5].map((week) => ({
+      week,
+      thisMonth: byKey.get(`${thisMonthKey}_${week}`) || 0,
+      lastMonth: byKey.get(`${lastMonthKey}_${week}`) || 0
+    }));
+
+    // Day-wise: Mon..Sun, this week vs the same weekday last week.
+    const dailyByDate = new Map(daily.map((d) => [d._id, d.count]));
+    const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const dailySeries = WEEKDAY_LABELS.map((label, i) => ({
+      day: label,
+      thisWeek: dailyByDate.get(dateKeyForWeekOffset(i)) || 0,
+      lastWeek: dailyByDate.get(dateKeyForWeekOffset(i - 7)) || 0
+    }));
+
+    // Month-wise: a straightforward trend, oldest to newest.
+    const monthlyByKey = new Map(monthly.map((mo) => [mo._id, mo.count]));
+    const monthlySeries = Array.from({ length: MONTHS_BACK }, (_, i) => {
+      const offset = i - (MONTHS_BACK - 1); // e.g. -5 .. 0
+      const d = new Date(Date.UTC(y, m + offset, 1));
+      const key = `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}`;
+      return { month: `${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCFullYear()}`, count: monthlyByKey.get(key) || 0 };
+    });
+
+    // Needs an admin's decision right now: no vendor found yet (top priority — the customer is
+    // waiting with nobody on the job), a cancellation request waiting on approve/reject, or a
+    // booking admin sent to a vendor who hasn't accepted it yet. `no_vendors` is a terminal,
+    // already-cancelled state (see getAllBookings above), so it is not "needs action".
+    const heavyFieldsExclusion = '-workPhotos -reachedPhotos -serviceImages -reviewImages -potentialVendors -workDoneDetails';
+    const actionMatch = {
+      ...baseMatch,
+      $or: [
+        { status: 'pending_admin' },
+        { cancelRequestStatus: 'pending' },
+        { status: 'requested', assignedByAdmin: true }
+      ]
+    };
+    const actionItems = await Booking.find(actionMatch)
+      .select(heavyFieldsExclusion)
+      .populate('userId', 'name phone email')
+      .populate('vendorId', 'name businessName phone')
+      .populate('serviceId', 'title iconUrl serviceType')
+      .populate('categoryId', 'title slug')
+      .populate('zoneId', 'name city')
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .lean();
+
+    const priorityOf = (b) => (b.status === 'pending_admin' ? 1 : b.cancelRequestStatus === 'pending' ? 2 : 3);
+    actionItems.sort((a, b) => priorityOf(a) - priorityOf(b) || new Date(b.createdAt) - new Date(a.createdAt));
+    actionItems.forEach((b) => { b.actionReason = b.status === 'pending_admin' ? 'no_vendor' : b.cancelRequestStatus === 'pending' ? 'cancel_request' : 'awaiting_vendor_accept'; });
+
+    res.status(200).json({
+      success: true,
+      stats: {
+        todayCount,
+        thisMonthCount,
+        lastMonthComparableCount,
+        lastMonthFullCount,
+        monthChangePercent,
+        comparableDayLastMonth
+      },
+      weeklySeries,
+      dailySeries,
+      monthlySeries,
+      actionRequired: {
+        total: actionItems.length,
+        pendingAdminCount,
+        cancelRequestCount,
+        awaitingAcceptCount,
+        items: actionItems
+      }
+    });
+  } catch (error) {
+    console.error('Get booking management overview error:', error);
+    res.status(500).json({ success: false, message: 'Failed to load the booking management overview.' });
   }
 };
 
@@ -1931,6 +2133,7 @@ const updatePaintingWorkPlan = async (req, res) => {
 
 module.exports = {
   getAllBookings,
+  getManagementOverview,
   getBookingById,
   cancelBooking,
   getBookingAnalytics,

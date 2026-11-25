@@ -189,6 +189,7 @@
       "admin"
     ],
     "children": [
+      "Booking Management",
       "All Bookings",
       "Create Booking",
       "Booking Tracking",

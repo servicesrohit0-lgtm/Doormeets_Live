@@ -280,6 +280,7 @@ const RULES = [
 
   // ── bookings ───────────────────────────────────────────────────────
   ['GET', '/api/admin/bookings', BOOKING_VIEW, 'view'],
+  ['GET', '/api/admin/bookings/management/overview', BOOKING_VIEW, 'view'],
   ['GET', '/api/admin/bookings/analytics', BOOKING_VIEW, 'view'],
   ['GET', '/api/admin/bookings/lookup-customer', 'bookings_create', 'create'],
   ['GET', '/api/admin/bookings/eligible-vendors', BOOKING_ASSIGN, 'assign'],

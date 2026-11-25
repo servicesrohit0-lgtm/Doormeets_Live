@@ -11,6 +11,17 @@ export const adminBookingService = {
     }
   },
 
+  // Booking Management overview: today/month counts, this-vs-last-month weekly chart, and the
+  // "needs action" queue (no vendor yet, awaiting vendor accept, pending cancellation requests).
+  getManagementOverview: async () => {
+    try {
+      const response = await api.get('/admin/bookings/management/overview');
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to load the booking management overview' };
+    }
+  },
+
   // Get booking details by ID
   getBookingById: async (id) => {
     try {

@@ -4,9 +4,10 @@ import { getBookedDuration } from '../../../../utils/bookedDuration';
 import { serviceTypeLabel, serviceTypeBadgeClass } from '../../utils/serviceTypeLabels';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase, FiMapPin, FiCreditCard, FiTrash2, FiActivity, FiCpu, FiAlertTriangle, FiPieChart, FiTool, FiCamera, FiX, FiFileText, FiRefreshCw, FiUploadCloud } from 'react-icons/fi';
+import { FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase, FiMapPin, FiCreditCard, FiTrash2, FiActivity, FiCpu, FiAlertTriangle, FiPieChart, FiTool, FiCamera, FiX, FiFileText, FiRefreshCw, FiUploadCloud, FiPhoneCall, FiLoader } from 'react-icons/fi';
 import { adminBookingService } from '../../../../services/adminBookingService';
 import adminVendorService from '../../../../services/adminVendorService';
+import adminCrmService from '../../../../services/adminCrmService';
 import { toast } from 'react-hot-toast';
 import { formatCurrency } from '../../utils/adminHelpers';
 import { configService } from '../../../../services/configService';
@@ -60,6 +61,47 @@ const DeductionRow = ({ label, rate, amount, tone = 'debit' }) => (
     </span>
   </div>
 );
+
+// Call the customer through the booking's zone IVR number, if the zone has one assigned
+// (booking.zoneIvr, joined server-side by getBookingById). If not, say so plainly instead of
+// hiding the fact that no IVR is set up for this zone.
+const ZoneIvrCall = ({ booking }) => {
+  const [busy, setBusy] = useState(false);
+  const agent = booking.zoneIvr;
+  const userId = booking.userId?._id || booking.userId;
+  const zoneName = booking.zoneId?.name;
+
+  if (!agent) {
+    return (
+      <p className="mt-2 text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-1.5">
+        No IVR number assigned{zoneName ? ` to ${zoneName}` : ' to this zone'} yet. Add one in Admin → Users → IVR Numbers.
+      </p>
+    );
+  }
+  if (!userId) return null;
+
+  const call = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await adminCrmService.callPerson(userId, agent._id);
+      if (!res?.success) throw new Error(res?.message || 'Could not start the call');
+      toast.success(res.message || 'Call started. Answer your phone first.');
+    } catch (err) {
+      toast.error(err.message || 'Could not start the call');
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <button
+      type="button" onClick={call} disabled={busy}
+      title={`Rings ${agent.name} (${agent.number}) first, then the customer`}
+      className="mt-2 w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+    >
+      {busy ? <FiLoader className="h-3.5 w-3.5 animate-spin" /> : <FiPhoneCall className="h-3.5 w-3.5" />} Call via {agent.name} ({agent.number})
+    </button>
+  );
+};
 
 /**
  * Fallback for bookings with no persisted booking.taxBreakdown (every self-job/worker-completed
@@ -1925,6 +1967,7 @@ const BookingDetails = () => {
                 <p className="text-sm font-bold text-gray-800">{booking.userId?.name || 'Guest'}</p>
                 <p className="text-xs text-gray-600">{booking.userId?.phone || booking.customerPhone || 'Phone hidden'}</p>
                 <p className="text-xs text-gray-500 truncate">{booking.userId?.email || 'No email'}</p>
+                <ZoneIvrCall booking={booking} />
               </div>
             </div>
 

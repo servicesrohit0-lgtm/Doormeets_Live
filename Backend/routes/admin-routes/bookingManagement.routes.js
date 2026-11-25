@@ -8,6 +8,7 @@ const { adminAsBookingVendor } = require('../../middleware/adminBookingMiddlewar
 const { bookingInScope } = require('../../middleware/recordScope');
 const {
   getAllBookings,
+  getManagementOverview,
   getBookingById,
   cancelBooking,
   getBookingAnalytics,
@@ -132,6 +133,7 @@ const manage = [authenticate, isAdmin, bookingInScope, adminAsBookingVendor];
 
 // ── Read-only admin booking views ──────────────────────────────────────────
 router.get('/bookings', authenticate, isAdmin, getAllBookings);
+router.get('/bookings/management/overview', authenticate, isAdmin, getManagementOverview);
 router.get('/bookings/analytics', authenticate, isAdmin, getBookingAnalytics);
 router.get('/bookings/lookup-customer', authenticate, isAdmin, lookupCustomerByPhone);
 router.get('/bookings/eligible-vendors', authenticate, isAdmin, listEligibleVendorsForBooking);

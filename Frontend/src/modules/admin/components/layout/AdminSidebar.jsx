@@ -117,6 +117,7 @@ const getChildRoute = (parentRoute, childName) => {
       "Worker Payments": "/admin/workers/payments",
     },
     "/admin/bookings": {
+      "Booking Management": "/admin/bookings/management",
       "All Bookings": "/admin/bookings",
       "Create Booking": "/admin/bookings/create-self",
       "Booking Tracking": "/admin/bookings/tracking",
@@ -313,6 +314,7 @@ const childPermissionMap = {
   "Worker Analytics": "view_workers_analytics",
   "Workers_Worker Payments": "view_workers_payments",
   // Bookings
+  "Booking Management": "view_bookings_all",
   "All Bookings": "view_bookings_all",
   "Booking Tracking": "view_bookings_tracking",
   "Booking Notifications": "view_bookings_notifications",

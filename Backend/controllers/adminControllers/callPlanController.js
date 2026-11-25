@@ -266,7 +266,15 @@ const listPlan = async (req, res) => {
     const [rows, totals, mix] = await Promise.all([
       CallPlan.aggregate([
         ...scoped, ...filters,
-        { $sort: { status: 1, createdAt: 1 } },
+        // Not-yet-called first (pending, then skipped), already-called at the very bottom —
+        // plain alphabetical on `status` put 'done' before 'pending' ('d' < 'p'), which buried
+        // the ones still needing a call under the ones already handled. Oldest-planned-first
+        // within each group, same as before.
+        { $addFields: { statusOrder: { $switch: { branches: [
+          { case: { $eq: ['$status', 'pending'] }, then: 1 },
+          { case: { $eq: ['$status', 'skipped'] }, then: 2 }
+        ], default: 3 } } } },
+        { $sort: { statusOrder: 1, createdAt: 1 } },
         {
           $facet: {
             rows: [{ $skip: (page - 1) * limit }, { $limit: limit }, ...rowStages],

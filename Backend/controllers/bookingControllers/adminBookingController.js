@@ -5,6 +5,21 @@ const { validationResult } = require('express-validator');
 const { BOOKING_STATUS } = require('../../utils/constants');
 const { getZoneMatchFilter, addScope } = require('../../utils/adminFilterHelper');
 
+// Booking Management's "All Bookings" list (sort=priority) scans every matching booking's
+// _id/status/createdAt to sort pending-first/completed/cancelled-last, then paginates. That scan
+// only changes when the filters change, not when the admin just flips pages — so cache the sorted
+// id list briefly per filter set and reuse it across page clicks instead of redoing the scan each
+// time. Capped size + a short TTL: stale for at most a few seconds, which is fine for paging a list
+// that is not expected to change under the admin mid-click.
+const PRIORITY_LIST_CACHE = new Map(); // cacheKey -> { ids: [ObjectId...], total, expiresAt }
+const PRIORITY_CACHE_TTL_MS = 20000;
+const PRIORITY_CACHE_MAX_ENTRIES = 200;
+const priorityCacheKey = (req) => {
+  const { page, ...rest } = req.query; // page/limit never belong in the key — same filters, any page
+  delete rest.limit;
+  return `${req.user?._id || req.user?.role || 'anon'}::${JSON.stringify(rest)}`;
+};
+
 /**
  * Get all bookings with filters and search
  */
@@ -16,11 +31,14 @@ const getAllBookings = async (req, res) => {
       userId,
       vendorId,
       workerId,
+      serviceId,
       serviceType,
       bookingKind,
       startDate,
       endDate,
       search,
+      vendorSearch,
+      userSearch,
       manual,
       page = 1,
       limit = 20
@@ -55,7 +73,24 @@ const getAllBookings = async (req, res) => {
     if (userId) query.userId = userId;
     if (vendorId) query.vendorId = vendorId;
     if (workerId) query.workerId = workerId;
+    if (serviceId && mongoose.Types.ObjectId.isValid(serviceId)) query.serviceId = serviceId;
     if (bookingKind && ['standard', 'revisit'].includes(String(bookingKind))) query.bookingKind = String(bookingKind);
+
+    // "Vendor wise" / "user wise" filters by typed name or phone — a dropdown of every vendor or
+    // customer isn't practical, so these resolve a search term to the matching IDs instead. Only
+    // used when the caller didn't already pass an exact vendorId/userId.
+    if (!vendorId && vendorSearch && String(vendorSearch).trim()) {
+      const Vendor = require('../../models/Vendor');
+      const term = String(vendorSearch).trim();
+      const ids = await Vendor.find({ $or: [{ name: { $regex: term, $options: 'i' } }, { businessName: { $regex: term, $options: 'i' } }, { phone: { $regex: term, $options: 'i' } }] }).distinct('_id');
+      query.vendorId = { $in: ids };
+    }
+    if (!userId && userSearch && String(userSearch).trim()) {
+      const User = require('../../models/User');
+      const term = String(userSearch).trim();
+      const ids = await User.find({ $or: [{ name: { $regex: term, $options: 'i' } }, { phone: { $regex: term, $options: 'i' } }] }).distinct('_id');
+      query.userId = { $in: ids };
+    }
 
     // Filter by the kind of service booked (Service.serviceType: minute_base, package_base, ...).
     // Booking only stores the serviceId, so resolve the matching services first. Normal-service and
@@ -106,22 +141,60 @@ const getAllBookings = async (req, res) => {
     // can be 1MB+ each). The admin list view doesn't need photo data.
     const heavyFieldsExclusion = '-workPhotos -reachedPhotos -serviceImages -reviewImages -potentialVendors -workDoneDetails';
 
-    // Run bookings fetch and count in parallel for faster response
-    const [bookings, total] = await Promise.all([
-      Booking.find(query)
-        .select(heavyFieldsExclusion)
-        .populate('userId', 'name phone email')
-        .populate('vendorId', 'name businessName phone')
-        .populate('serviceId', 'title iconUrl serviceType')
-        .populate('categoryId', 'title slug')
-        .populate('zoneId', 'name city')
-        .populate('workerId', 'name phone')
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(parseInt(limit))
-        .lean(),
-      Booking.countDocuments(query)
-    ]);
+    // sort=priority (used by the Booking Management page's "All Bookings" list): active/pending
+    // bookings first, completed ones after that, cancelled/no-vendor ones at the very bottom —
+    // whatever still needs eyes on it should never be buried under old cancelled bookings. The
+    // default list (plain newest-first) is unchanged for every other caller.
+    const priorityOf = (status) => (['cancelled', 'no_vendors', 'rejected'].includes(status) ? 3 : status === 'completed' ? 2 : 1);
+    const populateChain = (q) => q
+      .select(heavyFieldsExclusion)
+      .populate('userId', 'name phone email')
+      .populate('vendorId', 'name businessName phone')
+      .populate('serviceId', 'title iconUrl serviceType')
+      .populate('categoryId', 'title slug')
+      .populate('zoneId', 'name city')
+      .populate('workerId', 'name phone');
+
+    let bookings; let total;
+    if (req.query.sort === 'priority') {
+      // .find() casts id-filter strings to ObjectId automatically; aggregate()'s $match does not
+      // (see utils/adminFilterHelper.js), so this stays on .find() rather than risk a silently-wrong
+      // aggregate match. To keep it cheap at any booking count: first fetch just _id/status/createdAt
+      // for every match (no populate — light even over thousands of rows), sort+page THOSE, then
+      // populate only the one page of full documents that's actually going to be shown. The sorted
+      // id list is cached per filter set (see PRIORITY_LIST_CACHE above) so clicking through pages
+      // doesn't redo that scan every time.
+      const cacheKey = priorityCacheKey(req);
+      const cached = PRIORITY_LIST_CACHE.get(cacheKey);
+      let orderedIds; let count;
+      if (cached && cached.expiresAt > Date.now()) {
+        ({ ids: orderedIds, total: count } = cached);
+      } else {
+        const [light, docCount] = await Promise.all([
+          Booking.find(query).select('_id status createdAt').sort({ createdAt: -1 }).limit(5000).lean(),
+          Booking.countDocuments(query)
+        ]);
+        light.sort((a, b) => priorityOf(a.status) - priorityOf(b.status) || new Date(b.createdAt) - new Date(a.createdAt));
+        orderedIds = light.map((b) => b._id);
+        count = docCount;
+        if (PRIORITY_LIST_CACHE.size >= PRIORITY_CACHE_MAX_ENTRIES) {
+          PRIORITY_LIST_CACHE.delete(PRIORITY_LIST_CACHE.keys().next().value); // evict the oldest entry
+        }
+        PRIORITY_LIST_CACHE.set(cacheKey, { ids: orderedIds, total: count, expiresAt: Date.now() + PRIORITY_CACHE_TTL_MS });
+      }
+      const pageIds = orderedIds.slice(skip, skip + parseInt(limit));
+      const pageDocs = pageIds.length
+        ? await populateChain(Booking.find({ _id: { $in: pageIds } })).lean()
+        : [];
+      const byId = new Map(pageDocs.map((d) => [String(d._id), d]));
+      bookings = pageIds.map((id) => byId.get(String(id))).filter(Boolean);
+      total = count;
+    } else {
+      [bookings, total] = await Promise.all([
+        populateChain(Booking.find(query)).sort({ createdAt: -1 }).skip(skip).limit(parseInt(limit)).lean(),
+        Booking.countDocuments(query)
+      ]);
+    }
 
     // Completed painting surveys whose painting work is still open are not finished: flag them for the list.
     try {

@@ -10,6 +10,7 @@ import {
   CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis
 } from 'recharts';
 import { adminBookingService } from '../../../../services/adminBookingService';
+import { zoneService, serviceService } from '../../../../services/catalogService';
 import { formatCurrency } from '../../utils/adminHelpers';
 
 const BRAND = '#B33A35';
@@ -227,21 +228,50 @@ const BookingManagement = () => {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All Status');
+  const [serviceFilter, setServiceFilter] = useState('');
+  const [zoneListFilter, setZoneListFilter] = useState('');
+  const [vendorSearch, setVendorSearch] = useState('');
+  const [debouncedVendorSearch, setDebouncedVendorSearch] = useState('');
+  const [userSearch, setUserSearch] = useState('');
+  const [debouncedUserSearch, setDebouncedUserSearch] = useState('');
+  const [services, setServices] = useState([]);
+  const [zonesForFilter, setZonesForFilter] = useState([]);
+
+  // Catalogs for the Service / Zone dropdowns — loaded once.
+  useEffect(() => {
+    let cancelled = false;
+    serviceService.getAll().then((res) => { if (!cancelled) setServices(res?.services || []); }).catch(() => {});
+    zoneService.getAll().then((res) => { if (!cancelled) setZonesForFilter(res?.zones || res?.data || []); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search), 400);
     return () => clearTimeout(t);
   }, [search]);
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedVendorSearch(vendorSearch), 400);
+    return () => clearTimeout(t);
+  }, [vendorSearch]);
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedUserSearch(userSearch), 400);
+    return () => clearTimeout(t);
+  }, [userSearch]);
 
-  useEffect(() => { setListPage(1); }, [debouncedSearch, statusFilter]);
+  useEffect(() => { setListPage(1); }, [debouncedSearch, statusFilter, serviceFilter, zoneListFilter, debouncedVendorSearch, debouncedUserSearch]);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         setListLoading(true);
-        const params = { page: listPage, limit: PAGE_SIZE, search: debouncedSearch };
+        // Always sorted priority-first here: pending/active on top, completed next, cancelled last.
+        const params = { page: listPage, limit: PAGE_SIZE, search: debouncedSearch, sort: 'priority' };
         if (statusFilter !== 'All Status') params.status = statusFilter;
+        if (serviceFilter) params.serviceId = serviceFilter;
+        if (zoneListFilter) params.zoneId = zoneListFilter;
+        if (debouncedVendorSearch) params.vendorSearch = debouncedVendorSearch;
+        if (debouncedUserSearch) params.userSearch = debouncedUserSearch;
         const res = await adminBookingService.getAllBookings(params);
         if (cancelled) return;
         if (res.success) {
@@ -256,7 +286,7 @@ const BookingManagement = () => {
       }
     })();
     return () => { cancelled = true; };
-  }, [listPage, debouncedSearch, statusFilter]);
+  }, [listPage, debouncedSearch, statusFilter, serviceFilter, zoneListFilter, debouncedVendorSearch, debouncedUserSearch]);
 
   const stats = data?.stats;
   const action = data?.actionRequired;
@@ -298,8 +328,6 @@ const BookingManagement = () => {
             <StatCard label="Last month (full)" value={stats?.lastMonthFullCount ?? 0} icon={FiClock} sub={`vs ${stats?.lastMonthComparableCount ?? 0} in the same first ${stats?.comparableDayLastMonth ?? ''} days`} />
           </div>
 
-          <BookingTrendChart dailySeries={data?.dailySeries} weeklySeries={data?.weeklySeries} monthlySeries={data?.monthlySeries} />
-
           <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
             <div className="px-4 sm:px-5 pt-4 flex items-start justify-between gap-3 flex-wrap">
               <div>
@@ -331,30 +359,53 @@ const BookingManagement = () => {
                   <FiList className="h-4 w-4 text-[#B33A35]" /> All bookings
                   <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">{listTotal}</span>
                 </h3>
-                <p className="text-xs text-gray-500 mt-0.5">Every booking, any status — search or filter to narrow it down.</p>
+                <p className="text-xs text-gray-500 mt-0.5">Every booking — pending/active first, completed next, cancelled at the bottom. Search or filter to narrow it down.</p>
               </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <div className="relative">
-                  <FiSearch className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Booking # or service"
-                    className="pl-8 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#B33A35]/30 focus:border-[#B33A35]"
-                  />
-                </div>
-                <select
-                  value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
-                  className="py-1.5 px-2.5 bg-white border border-gray-200 rounded-lg text-xs text-gray-600 focus:outline-none focus:border-[#B33A35] cursor-pointer"
-                >
-                  <option>All Status</option>
-                  <option value="pending_admin">No vendor yet</option>
-                  <option value="requested">Requested</option>
-                  <option value="assigned">Assigned</option>
-                  <option value="in_progress">In Progress</option>
-                  <option value="completed">Completed</option>
-                  <option value="cancelled">Cancelled</option>
-                  <option value="no_vendors">No vendors (cancelled)</option>
-                </select>
+            </div>
+
+            <div className="px-4 sm:px-5 py-3 border-b border-gray-100 flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <FiSearch className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Booking # or service name"
+                  className="pl-8 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#B33A35]/30 focus:border-[#B33A35]"
+                />
               </div>
+              <input
+                value={vendorSearch} onChange={(e) => setVendorSearch(e.target.value)} placeholder="Vendor name or phone"
+                className="w-40 px-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#B33A35]/30 focus:border-[#B33A35]"
+              />
+              <input
+                value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Customer name or phone"
+                className="w-40 px-3 py-1.5 border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#B33A35]/30 focus:border-[#B33A35]"
+              />
+              <select
+                value={serviceFilter} onChange={(e) => setServiceFilter(e.target.value)}
+                className="py-1.5 px-2.5 bg-white border border-gray-200 rounded-lg text-xs text-gray-600 focus:outline-none focus:border-[#B33A35] cursor-pointer max-w-[160px]"
+              >
+                <option value="">All Services</option>
+                {services.map((s) => <option key={s._id} value={s._id}>{s.title}</option>)}
+              </select>
+              <select
+                value={zoneListFilter} onChange={(e) => setZoneListFilter(e.target.value)}
+                className="py-1.5 px-2.5 bg-white border border-gray-200 rounded-lg text-xs text-gray-600 focus:outline-none focus:border-[#B33A35] cursor-pointer"
+              >
+                <option value="">All Zones</option>
+                {zonesForFilter.map((z) => <option key={z._id} value={z._id}>{z.name}</option>)}
+              </select>
+              <select
+                value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
+                className="py-1.5 px-2.5 bg-white border border-gray-200 rounded-lg text-xs text-gray-600 focus:outline-none focus:border-[#B33A35] cursor-pointer"
+              >
+                <option>All Status</option>
+                <option value="pending_admin">No vendor yet</option>
+                <option value="requested">Requested</option>
+                <option value="assigned">Assigned</option>
+                <option value="in_progress">In Progress</option>
+                <option value="completed">Completed</option>
+                <option value="cancelled">Cancelled</option>
+                <option value="no_vendors">No vendors (cancelled)</option>
+              </select>
             </div>
 
             <div className="overflow-x-auto">
@@ -398,6 +449,8 @@ const BookingManagement = () => {
               </div>
             )}
           </div>
+
+          <BookingTrendChart dailySeries={data?.dailySeries} weeklySeries={data?.weeklySeries} monthlySeries={data?.monthlySeries} />
         </>
       )}
     </div>

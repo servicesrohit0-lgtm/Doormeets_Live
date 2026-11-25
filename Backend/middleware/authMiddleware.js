@@ -70,6 +70,12 @@ const checkAccountStatus = (user, role, decoded, req) => {
     }
   }
 
+  // Admin sign-out of every device: a token issued before the last forced reset is dead.
+  if (isAdminRole(role) && user.passwordChangedAt && decoded && decoded.iat &&
+    decoded.iat < Math.floor(new Date(user.passwordChangedAt).getTime() / 1000)) {
+    return { status: 401, body: { success: false, message: 'Your session has ended. Please login again.' } };
+  }
+
   // Single-device logout: a newer login invalidates older tokens.
   if (
     process.env.NODE_ENV === 'production' &&

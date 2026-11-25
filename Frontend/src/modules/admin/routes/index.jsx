@@ -38,6 +38,7 @@ const AdminCreateSelfCart = lazy(() => import('../pages/Bookings/AdminCreateSelf
 const AdminCreateSelfCheckout = lazy(() => import('../pages/Bookings/AdminCreateSelfCheckout'));
 const AdminAssignWorker = lazy(() => import('../pages/Bookings/AdminAssignWorker'));
 const BookingTracking = lazy(() => import('../pages/Bookings/Tracking'));
+const BookingManagement = lazy(() => import('../pages/Bookings/BookingManagement'));
 const BookingNotifications = lazy(() => import('../pages/Bookings/BookingNotifications'));
 const InstantBookingSettings = lazy(() => import('../pages/Bookings/InstantBookingSettings'));
 const BookingReassignments = lazy(() => import('../pages/Bookings/Reassignments'));
@@ -104,6 +105,7 @@ const AdminRoutes = () => {
           <Route path="heatmap" element={<CoverageHeatmap />} />
           <Route path="vendor-subscriptions/*" element={<VendorSubscriptionManagement />} />
           <Route path="bookings" element={<Bookings />} />
+          <Route path="bookings/management" element={<BookingManagement />} />
           <Route path="bookings/reassignments" element={<BookingReassignments />} />
           <Route path="bookings/tracking" element={<BookingTracking />} />
           <Route path="bookings/notifications" element={<BookingNotifications />} />

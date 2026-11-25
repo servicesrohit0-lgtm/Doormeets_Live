@@ -3,12 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   FiSearch, FiCalendar, FiDownload, FiMoreVertical, FiPlus,
-  FiClock, FiCheckCircle, FiBox, FiTruck, FiXCircle, FiRefreshCw, FiShoppingBag
+  FiClock, FiCheckCircle, FiBox, FiTruck, FiXCircle, FiRefreshCw, FiShoppingBag,
+  FiPhoneCall, FiLoader
 } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { adminBookingService } from '../../../../services/adminBookingService';
 import { getDashboardStats } from '../../../../services/adminDashboardService';
 import { zoneService } from '../../../../services/catalogService';
+import adminCrmService from '../../../../services/adminCrmService';
 import useAdminRole from '../../hooks/useAdminRole';
 import { SERVICE_TYPE_OPTIONS, serviceTypeLabel, serviceTypeBadgeClass } from '../../utils/serviceTypeLabels';
 
@@ -54,6 +56,38 @@ const PaymentCell = ({ booking }) => {
       <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide ${cls}`}>{label}</span>
       <p className="mt-0.5 text-[10px] capitalize text-gray-400">{(booking.paymentMethod || '—').replace(/_/g, ' ')}</p>
     </div>
+  );
+};
+
+// Running booking whose zone has an IVR number assigned: ring that number first, then the customer.
+// Only shown when the admin assigned an IVR to this booking's zone (booking.zoneIvr, joined server-side).
+const ZoneIvrCallButton = ({ booking }) => {
+  const [busy, setBusy] = useState(false);
+  const agent = booking.zoneIvr;
+  const userId = booking.userId?._id || booking.userId;
+  if (!agent || !userId) return null;
+
+  const call = async (e) => {
+    e.stopPropagation();
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await adminCrmService.callPerson(userId, agent._id);
+      if (!res?.success) throw new Error(res?.message || 'Could not start the call');
+      toast.success(res.message || 'Call started. Answer your phone first.');
+    } catch (err) {
+      toast.error(err.message || 'Could not start the call');
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <button
+      type="button" onClick={call} disabled={busy}
+      title={`Rings the zone's IVR number ${agent.name} (${agent.number}) first, then the customer`}
+      className="mt-1 inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+    >
+      {busy ? <FiLoader className="h-3 w-3 animate-spin" /> : <FiPhoneCall className="h-3 w-3" />} Call ({agent.name})
+    </button>
   );
 };
 
@@ -368,6 +402,7 @@ const Bookings = () => {
                       <div>
                         <p className="font-bold text-gray-900 text-xs">{booking.userId?.name || 'Guest'}</p>
                         <p className="text-[10px] text-gray-400">{booking.userId?.phone || booking.customerPhone}</p>
+                        {!['completed', 'cancelled', 'no_vendors'].includes(booking.status) && <ZoneIvrCallButton booking={booking} />}
                       </div>
                     </td>
                     <td className="px-4 py-3">

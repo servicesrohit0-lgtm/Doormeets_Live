@@ -5,6 +5,21 @@ const { validationResult } = require('express-validator');
 const { BOOKING_STATUS } = require('../../utils/constants');
 const { getZoneMatchFilter, addScope } = require('../../utils/adminFilterHelper');
 
+// Booking Management's "All Bookings" list (sort=priority) scans every matching booking's
+// _id/status/createdAt to sort pending-first/completed/cancelled-last, then paginates. That scan
+// only changes when the filters change, not when the admin just flips pages — so cache the sorted
+// id list briefly per filter set and reuse it across page clicks instead of redoing the scan each
+// time. Capped size + a short TTL: stale for at most a few seconds, which is fine for paging a list
+// that is not expected to change under the admin mid-click.
+const PRIORITY_LIST_CACHE = new Map(); // cacheKey -> { ids: [ObjectId...], total, expiresAt }
+const PRIORITY_CACHE_TTL_MS = 20000;
+const PRIORITY_CACHE_MAX_ENTRIES = 200;
+const priorityCacheKey = (req) => {
+  const { page, ...rest } = req.query; // page/limit never belong in the key — same filters, any page
+  delete rest.limit;
+  return `${req.user?._id || req.user?.role || 'anon'}::${JSON.stringify(rest)}`;
+};
+
 /**
  * Get all bookings with filters and search
  */
@@ -16,11 +31,14 @@ const getAllBookings = async (req, res) => {
       userId,
       vendorId,
       workerId,
+      serviceId,
       serviceType,
       bookingKind,
       startDate,
       endDate,
       search,
+      vendorSearch,
+      userSearch,
       manual,
       page = 1,
       limit = 20
@@ -55,7 +73,24 @@ const getAllBookings = async (req, res) => {
     if (userId) query.userId = userId;
     if (vendorId) query.vendorId = vendorId;
     if (workerId) query.workerId = workerId;
+    if (serviceId && mongoose.Types.ObjectId.isValid(serviceId)) query.serviceId = serviceId;
     if (bookingKind && ['standard', 'revisit'].includes(String(bookingKind))) query.bookingKind = String(bookingKind);
+
+    // "Vendor wise" / "user wise" filters by typed name or phone — a dropdown of every vendor or
+    // customer isn't practical, so these resolve a search term to the matching IDs instead. Only
+    // used when the caller didn't already pass an exact vendorId/userId.
+    if (!vendorId && vendorSearch && String(vendorSearch).trim()) {
+      const Vendor = require('../../models/Vendor');
+      const term = String(vendorSearch).trim();
+      const ids = await Vendor.find({ $or: [{ name: { $regex: term, $options: 'i' } }, { businessName: { $regex: term, $options: 'i' } }, { phone: { $regex: term, $options: 'i' } }] }).distinct('_id');
+      query.vendorId = { $in: ids };
+    }
+    if (!userId && userSearch && String(userSearch).trim()) {
+      const User = require('../../models/User');
+      const term = String(userSearch).trim();
+      const ids = await User.find({ $or: [{ name: { $regex: term, $options: 'i' } }, { phone: { $regex: term, $options: 'i' } }] }).distinct('_id');
+      query.userId = { $in: ids };
+    }
 
     // Filter by the kind of service booked (Service.serviceType: minute_base, package_base, ...).
     // Booking only stores the serviceId, so resolve the matching services first. Normal-service and
@@ -106,22 +141,60 @@ const getAllBookings = async (req, res) => {
     // can be 1MB+ each). The admin list view doesn't need photo data.
     const heavyFieldsExclusion = '-workPhotos -reachedPhotos -serviceImages -reviewImages -potentialVendors -workDoneDetails';
 
-    // Run bookings fetch and count in parallel for faster response
-    const [bookings, total] = await Promise.all([
-      Booking.find(query)
-        .select(heavyFieldsExclusion)
-        .populate('userId', 'name phone email')
-        .populate('vendorId', 'name businessName phone')
-        .populate('serviceId', 'title iconUrl serviceType')
-        .populate('categoryId', 'title slug')
-        .populate('zoneId', 'name city')
-        .populate('workerId', 'name phone')
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(parseInt(limit))
-        .lean(),
-      Booking.countDocuments(query)
-    ]);
+    // sort=priority (used by the Booking Management page's "All Bookings" list): active/pending
+    // bookings first, completed ones after that, cancelled/no-vendor ones at the very bottom —
+    // whatever still needs eyes on it should never be buried under old cancelled bookings. The
+    // default list (plain newest-first) is unchanged for every other caller.
+    const priorityOf = (status) => (['cancelled', 'no_vendors', 'rejected'].includes(status) ? 3 : status === 'completed' ? 2 : 1);
+    const populateChain = (q) => q
+      .select(heavyFieldsExclusion)
+      .populate('userId', 'name phone email')
+      .populate('vendorId', 'name businessName phone')
+      .populate('serviceId', 'title iconUrl serviceType')
+      .populate('categoryId', 'title slug')
+      .populate('zoneId', 'name city')
+      .populate('workerId', 'name phone');
+
+    let bookings; let total;
+    if (req.query.sort === 'priority') {
+      // .find() casts id-filter strings to ObjectId automatically; aggregate()'s $match does not
+      // (see utils/adminFilterHelper.js), so this stays on .find() rather than risk a silently-wrong
+      // aggregate match. To keep it cheap at any booking count: first fetch just _id/status/createdAt
+      // for every match (no populate — light even over thousands of rows), sort+page THOSE, then
+      // populate only the one page of full documents that's actually going to be shown. The sorted
+      // id list is cached per filter set (see PRIORITY_LIST_CACHE above) so clicking through pages
+      // doesn't redo that scan every time.
+      const cacheKey = priorityCacheKey(req);
+      const cached = PRIORITY_LIST_CACHE.get(cacheKey);
+      let orderedIds; let count;
+      if (cached && cached.expiresAt > Date.now()) {
+        ({ ids: orderedIds, total: count } = cached);
+      } else {
+        const [light, docCount] = await Promise.all([
+          Booking.find(query).select('_id status createdAt').sort({ createdAt: -1 }).limit(5000).lean(),
+          Booking.countDocuments(query)
+        ]);
+        light.sort((a, b) => priorityOf(a.status) - priorityOf(b.status) || new Date(b.createdAt) - new Date(a.createdAt));
+        orderedIds = light.map((b) => b._id);
+        count = docCount;
+        if (PRIORITY_LIST_CACHE.size >= PRIORITY_CACHE_MAX_ENTRIES) {
+          PRIORITY_LIST_CACHE.delete(PRIORITY_LIST_CACHE.keys().next().value); // evict the oldest entry
+        }
+        PRIORITY_LIST_CACHE.set(cacheKey, { ids: orderedIds, total: count, expiresAt: Date.now() + PRIORITY_CACHE_TTL_MS });
+      }
+      const pageIds = orderedIds.slice(skip, skip + parseInt(limit));
+      const pageDocs = pageIds.length
+        ? await populateChain(Booking.find({ _id: { $in: pageIds } })).lean()
+        : [];
+      const byId = new Map(pageDocs.map((d) => [String(d._id), d]));
+      bookings = pageIds.map((id) => byId.get(String(id))).filter(Boolean);
+      total = count;
+    } else {
+      [bookings, total] = await Promise.all([
+        populateChain(Booking.find(query)).sort({ createdAt: -1 }).skip(skip).limit(parseInt(limit)).lean(),
+        Booking.countDocuments(query)
+      ]);
+    }
 
     // Completed painting surveys whose painting work is still open are not finished: flag them for the list.
     try {
@@ -137,6 +210,29 @@ const getAllBookings = async (req, res) => {
       }
     } catch (pwErr) {
       console.warn('Could not flag painting work in the booking list:', pwErr.message);
+    }
+
+    // The zone's IVR number (if one is assigned), so admin can call the customer through it
+    // straight from the list, without opening the booking or looking up the zone separately.
+    try {
+      const zoneIds = [...new Set(bookings.filter((b) => b.zoneId?._id).map((b) => String(b.zoneId._id)))];
+      if (zoneIds.length) {
+        const IvrNumber = require('../../models/IvrNumber');
+        const agents = await IvrNumber.find({ zoneIds: { $in: zoneIds }, isActive: true }).select('name number zoneIds').lean();
+        const byZone = new Map();
+        agents.forEach((a) => (a.zoneIds || []).forEach((z) => {
+          const key = String(z);
+          if (!byZone.has(key)) byZone.set(key, { _id: a._id, name: a.name, number: a.number }); // first active number for that zone
+        }));
+        bookings.forEach((b) => {
+          if (b.zoneId?._id) {
+            const agent = byZone.get(String(b.zoneId._id));
+            if (agent) b.zoneIvr = agent;
+          }
+        });
+      }
+    } catch (ivrErr) {
+      console.warn('Could not attach zone IVR numbers to the booking list:', ivrErr.message);
     }
 
     res.status(200).json({
@@ -207,6 +303,18 @@ const getBookingById = async (req, res) => {
         } catch (e) {
           console.warn('Could not resolve zone for booking:', e);
         }
+      }
+    }
+
+    // The zone's active IVR number, if the admin assigned one — so the detail page can show
+    // "call via this number" or, if none, that the zone still needs one assigned.
+    if (bObj.zoneId?._id) {
+      try {
+        const IvrNumber = require('../../models/IvrNumber');
+        const agent = await IvrNumber.findOne({ zoneIds: bObj.zoneId._id, isActive: true }).select('name number').lean();
+        bObj.zoneIvr = agent || null;
+      } catch (ivrErr) {
+        console.warn('Could not look up the zone IVR number for this booking:', ivrErr.message);
       }
     }
 
@@ -652,6 +760,173 @@ const cancelBooking = async (req, res) => {
       success: false,
       message: error.message || 'Failed to cancel booking. Please try again.'
     });
+  }
+};
+
+/**
+ * The "Booking Management" page's overview: today's/this month's booking count vs last month
+ * (like-for-like, same number of days so far), a week-by-week comparison for the chart, and the
+ * bookings that need an admin's attention right now (no vendor yet, sent to a vendor but not
+ * accepted yet, or a cancellation request awaiting a decision) — pending ones first.
+ * Zone-scoped: a zone admin only sees their own zone's numbers and queue, same as the main list.
+ */
+const getManagementOverview = async (req, res) => {
+  try {
+    const tz = 'Asia/Kolkata';
+    const IST_OFFSET_MS = 5.5 * 3600 * 1000;
+    const toIstWallClock = (d) => new Date(d.getTime() + IST_OFFSET_MS); // read y/m/d of IST "now" using UTC getters
+    const fromIstWallClock = (d) => new Date(d.getTime() - IST_OFFSET_MS); // turn an IST wall-clock instant back into the real UTC instant
+
+    const nowIst = toIstWallClock(new Date());
+    const y = nowIst.getUTCFullYear();
+    const m = nowIst.getUTCMonth();
+    const dayOfMonthNow = nowIst.getUTCDate();
+
+    const startOfToday = fromIstWallClock(new Date(Date.UTC(y, m, dayOfMonthNow)));
+    const startOfTomorrow = fromIstWallClock(new Date(Date.UTC(y, m, dayOfMonthNow + 1)));
+    const startOfThisMonth = fromIstWallClock(new Date(Date.UTC(y, m, 1)));
+    const startOfLastMonth = fromIstWallClock(new Date(Date.UTC(y, m - 1, 1)));
+    const startOfNextMonth = fromIstWallClock(new Date(Date.UTC(y, m + 1, 1)));
+    const daysInLastMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const comparableDayLastMonth = Math.min(dayOfMonthNow, daysInLastMonth);
+    // same number of days as "this month so far", so the % change is a fair like-for-like
+    const endOfComparableLastMonth = fromIstWallClock(new Date(Date.UTC(y, m - 1, comparableDayLastMonth + 1)));
+
+    // This week (Mon-Sun, IST) vs last week, so "check last week" works even mid-month.
+    const weekdayOfToday = (nowIst.getUTCDay() + 6) % 7; // Mon=0 .. Sun=6
+    const startOfThisWeek = fromIstWallClock(new Date(Date.UTC(y, m, dayOfMonthNow - weekdayOfToday)));
+    const startOfLastWeek = fromIstWallClock(new Date(Date.UTC(y, m, dayOfMonthNow - weekdayOfToday - 7)));
+    const startOfNextWeek = fromIstWallClock(new Date(Date.UTC(y, m, dayOfMonthNow - weekdayOfToday + 7)));
+    const dateKeyForWeekOffset = (daysFromThisWeekStart) => {
+      const d = new Date(Date.UTC(y, m, dayOfMonthNow - weekdayOfToday + daysFromThisWeekStart));
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+    };
+
+    // Last 6 months (including this one), for the month-wise trend.
+    const MONTHS_BACK = 6;
+    const startOfMonthlyRange = fromIstWallClock(new Date(Date.UTC(y, m - (MONTHS_BACK - 1), 1)));
+    const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    // A pay-first booking whose payment never happened never became a real booking — same rule
+    // as the main list (getAllBookings above).
+    const nor = { $nor: [{ status: 'awaiting_payment', vendorId: null, paymentStatus: 'pending' }] };
+    const zoneFilter = await getZoneMatchFilter(req.user, 'zoneId');
+    const baseMatch = { ...nor, ...zoneFilter };
+
+    const [todayCount, thisMonthCount, lastMonthComparableCount, lastMonthFullCount, weekly, daily, monthly, pendingAdminCount, cancelRequestCount, awaitingAcceptCount] = await Promise.all([
+      Booking.countDocuments({ ...baseMatch, createdAt: { $gte: startOfToday, $lt: startOfTomorrow } }),
+      Booking.countDocuments({ ...baseMatch, createdAt: { $gte: startOfThisMonth, $lt: startOfTomorrow } }),
+      Booking.countDocuments({ ...baseMatch, createdAt: { $gte: startOfLastMonth, $lt: endOfComparableLastMonth } }),
+      Booking.countDocuments({ ...baseMatch, createdAt: { $gte: startOfLastMonth, $lt: startOfThisMonth } }),
+      Booking.aggregate([
+        { $match: { ...baseMatch, createdAt: { $gte: startOfLastMonth, $lt: startOfNextMonth } } },
+        { $project: {
+          monthKey: { $dateToString: { format: '%Y-%m', date: '$createdAt', timezone: tz } },
+          day: { $dayOfMonth: { date: '$createdAt', timezone: tz } }
+        } },
+        { $addFields: { week: { $ceil: { $divide: ['$day', 7] } } } },
+        { $group: { _id: { monthKey: '$monthKey', week: '$week' }, count: { $sum: 1 } } }
+      ]),
+      // Day-wise: this week vs last week, bucketed by calendar date (IST) then mapped to a weekday below.
+      Booking.aggregate([
+        { $match: { ...baseMatch, createdAt: { $gte: startOfLastWeek, $lt: startOfNextWeek } } },
+        { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: tz } }, count: { $sum: 1 } } }
+      ]),
+      // Month-wise: a plain trend over the last few months (not a this-vs-last pair).
+      Booking.aggregate([
+        { $match: { ...baseMatch, createdAt: { $gte: startOfMonthlyRange, $lt: startOfNextMonth } } },
+        { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$createdAt', timezone: tz } }, count: { $sum: 1 } } }
+      ]),
+      Booking.countDocuments({ ...baseMatch, status: 'pending_admin' }),
+      Booking.countDocuments({ ...baseMatch, cancelRequestStatus: 'pending' }),
+      Booking.countDocuments({ ...baseMatch, status: 'requested', assignedByAdmin: true })
+    ]);
+
+    const monthChangePercent = lastMonthComparableCount > 0
+      ? Math.round(((thisMonthCount - lastMonthComparableCount) / lastMonthComparableCount) * 1000) / 10
+      : (thisMonthCount > 0 ? 100 : 0);
+
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const thisMonthKey = `${y}-${pad2(m + 1)}`;
+    const lastMonthStartUtc = new Date(Date.UTC(y, m - 1, 1));
+    const lastMonthKey = `${lastMonthStartUtc.getUTCFullYear()}-${pad2(lastMonthStartUtc.getUTCMonth() + 1)}`;
+    const byKey = new Map(weekly.map((w) => [`${w._id.monthKey}_${w._id.week}`, w.count]));
+    const weeklySeries = [1, 2, 3, 4, 5].map((week) => ({
+      week,
+      thisMonth: byKey.get(`${thisMonthKey}_${week}`) || 0,
+      lastMonth: byKey.get(`${lastMonthKey}_${week}`) || 0
+    }));
+
+    // Day-wise: Mon..Sun, this week vs the same weekday last week.
+    const dailyByDate = new Map(daily.map((d) => [d._id, d.count]));
+    const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const dailySeries = WEEKDAY_LABELS.map((label, i) => ({
+      day: label,
+      thisWeek: dailyByDate.get(dateKeyForWeekOffset(i)) || 0,
+      lastWeek: dailyByDate.get(dateKeyForWeekOffset(i - 7)) || 0
+    }));
+
+    // Month-wise: a straightforward trend, oldest to newest.
+    const monthlyByKey = new Map(monthly.map((mo) => [mo._id, mo.count]));
+    const monthlySeries = Array.from({ length: MONTHS_BACK }, (_, i) => {
+      const offset = i - (MONTHS_BACK - 1); // e.g. -5 .. 0
+      const d = new Date(Date.UTC(y, m + offset, 1));
+      const key = `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}`;
+      return { month: `${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCFullYear()}`, count: monthlyByKey.get(key) || 0 };
+    });
+
+    // Needs an admin's decision right now: no vendor found yet (top priority — the customer is
+    // waiting with nobody on the job), a cancellation request waiting on approve/reject, or a
+    // booking admin sent to a vendor who hasn't accepted it yet. `no_vendors` is a terminal,
+    // already-cancelled state (see getAllBookings above), so it is not "needs action".
+    const heavyFieldsExclusion = '-workPhotos -reachedPhotos -serviceImages -reviewImages -potentialVendors -workDoneDetails';
+    const actionMatch = {
+      ...baseMatch,
+      $or: [
+        { status: 'pending_admin' },
+        { cancelRequestStatus: 'pending' },
+        { status: 'requested', assignedByAdmin: true }
+      ]
+    };
+    const actionItems = await Booking.find(actionMatch)
+      .select(heavyFieldsExclusion)
+      .populate('userId', 'name phone email')
+      .populate('vendorId', 'name businessName phone')
+      .populate('serviceId', 'title iconUrl serviceType')
+      .populate('categoryId', 'title slug')
+      .populate('zoneId', 'name city')
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .lean();
+
+    const priorityOf = (b) => (b.status === 'pending_admin' ? 1 : b.cancelRequestStatus === 'pending' ? 2 : 3);
+    actionItems.sort((a, b) => priorityOf(a) - priorityOf(b) || new Date(b.createdAt) - new Date(a.createdAt));
+    actionItems.forEach((b) => { b.actionReason = b.status === 'pending_admin' ? 'no_vendor' : b.cancelRequestStatus === 'pending' ? 'cancel_request' : 'awaiting_vendor_accept'; });
+
+    res.status(200).json({
+      success: true,
+      stats: {
+        todayCount,
+        thisMonthCount,
+        lastMonthComparableCount,
+        lastMonthFullCount,
+        monthChangePercent,
+        comparableDayLastMonth
+      },
+      weeklySeries,
+      dailySeries,
+      monthlySeries,
+      actionRequired: {
+        total: actionItems.length,
+        pendingAdminCount,
+        cancelRequestCount,
+        awaitingAcceptCount,
+        items: actionItems
+      }
+    });
+  } catch (error) {
+    console.error('Get booking management overview error:', error);
+    res.status(500).json({ success: false, message: 'Failed to load the booking management overview.' });
   }
 };
 
@@ -1931,6 +2206,7 @@ const updatePaintingWorkPlan = async (req, res) => {
 
 module.exports = {
   getAllBookings,
+  getManagementOverview,
   getBookingById,
   cancelBooking,
   getBookingAnalytics,

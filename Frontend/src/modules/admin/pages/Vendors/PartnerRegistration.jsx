@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { FiSave, FiRotateCcw, FiCheckCircle } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import CityManagement from '../Cities';
+import IncompleteRegistrations from './IncompleteRegistrations';
 import api from '../../../../services/api';
 import useAdminRole from '../../hooks/useAdminRole';
 
@@ -49,6 +50,8 @@ const PartnerRegistration = () => {
 
   return (
     <div className="space-y-6">
+      <IncompleteRegistrations />
+
       <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
         <div className="px-5 sm:px-6 pt-5">
           <h3 className="text-base font-bold text-gray-900">Cities and zones for registration</h3>

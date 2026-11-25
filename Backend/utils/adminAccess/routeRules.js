@@ -272,6 +272,7 @@ const RULES = [
   ['PUT', '/api/admin/image-boxes/:id', 'home_image_boxes', 'edit'],
   ['DELETE', '/api/admin/image-boxes/:id', 'home_image_boxes', 'delete'],
   ['GET', '/api/admin/partner-registration', 'vendors_partner_registration', 'view'],
+  ['GET', '/api/admin/partner-registration/incomplete', 'vendors_partner_registration', 'view'],
   ['PUT', '/api/admin/partner-registration', 'vendors_partner_registration', 'edit'],
   ['GET', '/api/admin/vendor-privacy-policy', 'home_vendor_privacy', 'view'],
   ['PUT', '/api/admin/vendor-privacy-policy', 'home_vendor_privacy', 'edit'],
@@ -279,6 +280,7 @@ const RULES = [
 
   // ── bookings ───────────────────────────────────────────────────────
   ['GET', '/api/admin/bookings', BOOKING_VIEW, 'view'],
+  ['GET', '/api/admin/bookings/management/overview', BOOKING_VIEW, 'view'],
   ['GET', '/api/admin/bookings/analytics', BOOKING_VIEW, 'view'],
   ['GET', '/api/admin/bookings/lookup-customer', 'bookings_create', 'create'],
   ['GET', '/api/admin/bookings/eligible-vendors', BOOKING_ASSIGN, 'assign'],

@@ -535,6 +535,13 @@ const registerPartner = async (req, res) => {
       }
     })();
 
+    // the registration is finished: close this person's "in progress" row (admin no longer lists them as stuck)
+    require('../../models/PartnerRegistrationProgress').updateOne(
+      { phone },
+      { $set: { completedAt: new Date(), vendorId: vendor._id, currentStep: 7, name: vendor.name, lastActiveAt: new Date() }, $max: { furthestStep: 7 } },
+      { upsert: true }
+    ).catch((e) => console.error('Could not close the registration progress row:', e.message));
+
     const tokens = generateTokenPair({ userId: vendor._id, role: USER_ROLES.VENDOR, loginSessionId });
     res.status(201).json({
       success: true,

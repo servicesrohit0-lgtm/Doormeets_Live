@@ -33,6 +33,12 @@ const adminSchema = new mongoose.Schema({
     select: false
   },
 
+  // Set when every device must be signed out (e.g. a password reset): tokens issued before this are rejected
+  passwordChangedAt: {
+    type: Date,
+    default: null
+  },
+
   // Roles: SUPER_ADMIN has full access, CITY_ADMIN is scoped. Custom roles like MANAGER or SUPPORT are allowed.
   // Legacy values 'super_admin' and 'admin' are treated as SUPER_ADMIN / CITY_ADMIN for backward compat
   role: {

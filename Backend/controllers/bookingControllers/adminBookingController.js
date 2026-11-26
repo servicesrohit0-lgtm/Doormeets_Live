@@ -107,15 +107,28 @@ const getAllBookings = async (req, res) => {
       if (endDate) query.scheduledDate.$lte = new Date(endDate);
     }
 
-    // Search by booking number or service name.
+    // Search by booking number, service name, or the customer's/vendor's own name or phone — the
+    // search box just says "Search bookings...", so a customer's name or number has to work too,
+    // not only the booking number and service name it used to match.
     // Pushed into $and rather than assigned to query.$or: the `manual` branches above already
     // set a top-level $or, and assigning here would silently replace it — turning a filtered
     // manual-assignment queue into a search across every booking.
     if (search) {
+      const term = String(search).trim();
+      const digits = term.replace(/\D/g, '');
+      const phoneRe = digits.length >= 3 ? new RegExp(digits.length > 10 ? digits.slice(-10) : digits) : new RegExp(term, 'i');
+      const User = require('../../models/User');
+      const Vendor = require('../../models/Vendor');
+      const [matchedUserIds, matchedVendorIds] = await Promise.all([
+        User.find({ $or: [{ name: { $regex: term, $options: 'i' } }, { phone: phoneRe }] }).select('_id').limit(500).lean(),
+        Vendor.find({ $or: [{ name: { $regex: term, $options: 'i' } }, { businessName: { $regex: term, $options: 'i' } }, { phone: phoneRe }] }).select('_id').limit(500).lean()
+      ]);
       query.$and = (query.$and || []).concat([{
         $or: [
-          { bookingNumber: { $regex: search, $options: 'i' } },
-          { serviceName: { $regex: search, $options: 'i' } }
+          { bookingNumber: { $regex: term, $options: 'i' } },
+          { serviceName: { $regex: term, $options: 'i' } },
+          ...(matchedUserIds.length ? [{ userId: { $in: matchedUserIds.map((u) => u._id) } }] : []),
+          ...(matchedVendorIds.length ? [{ vendorId: { $in: matchedVendorIds.map((v) => v._id) } }] : [])
         ]
       }]);
     }

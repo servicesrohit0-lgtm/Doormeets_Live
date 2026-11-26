@@ -15,8 +15,9 @@ const Contact = () => {
       toast.error('Please fill in all fields');
       return;
     }
-    toast.success('Thank you! Your message has been received.');
-    setFormData({ name: '', email: '', message: '' });
+    // there is no enquiry API: hand the message to support on WhatsApp, where the visitor presses send
+    const text = `Name: ${formData.name}\nEmail: ${formData.email}\n\n${formData.message}`;
+    window.open(`https://wa.me/917773939400?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
   };
 
   return (
@@ -43,8 +44,8 @@ const Contact = () => {
                 </div>
                 <div>
                   <h4 className="font-bold text-xs uppercase tracking-wider mb-0.5" style={{ color: 'var(--text-muted)' }}>Email</h4>
-                  <a href="mailto:support@Doormeets.in" className="text-sm font-bold hover:text-[#B33A35] transition-colors" style={{ color: 'var(--text-primary)' }}>
-                    support@Doormeets.in
+                  <a href="mailto:support@doormeets.com" className="text-sm font-bold hover:text-[#B33A35] transition-colors" style={{ color: 'var(--text-primary)' }}>
+                    support@doormeets.com
                   </a>
                 </div>
               </div>
@@ -55,8 +56,8 @@ const Contact = () => {
                 </div>
                 <div>
                   <h4 className="font-bold text-xs uppercase tracking-wider mb-0.5" style={{ color: 'var(--text-muted)' }}>Phone</h4>
-                  <a href="tel:+919876543210" className="text-sm font-bold hover:text-[#B33A35] transition-colors" style={{ color: 'var(--text-primary)' }}>
-                    +91 98765 43210
+                  <a href="tel:+917773939400" className="text-sm font-bold hover:text-[#B33A35] transition-colors" style={{ color: 'var(--text-primary)' }}>
+                    +91 77739 39400
                   </a>
                 </div>
               </div>
@@ -66,9 +67,9 @@ const Contact = () => {
                   <FiMapPin className="w-5 h-5" />
                 </div>
                 <div>
-                  <h4 className="font-bold text-xs uppercase tracking-wider mb-0.5" style={{ color: 'var(--text-muted)' }}>Headquarters</h4>
+                  <h4 className="font-bold text-xs uppercase tracking-wider mb-0.5" style={{ color: 'var(--text-muted)' }}>Serving</h4>
                   <p className="text-sm font-bold leading-relaxed" style={{ color: 'var(--text-primary)' }}>
-                    Bhopal, Madhya Pradesh, India
+                    Nagpur, Raipur, Gondia
                   </p>
                 </div>
               </div>
@@ -120,7 +121,7 @@ const Contact = () => {
                 type="submit"
                 className="w-full py-3.5 bg-[#B33A35] hover:bg-[#9E2E2A] text-white font-bold rounded-2xl transition-all flex items-center justify-center gap-2 active:scale-95 shadow-lg shadow-[#B33A35]/15 cursor-pointer"
               >
-                <span>Send Message</span>
+                <span>Send on WhatsApp</span>
                 <FiSend />
               </button>
             </form>

@@ -1042,8 +1042,6 @@ const BookingDetails = () => {
   const allBillServices = bill?.services || [];
   const services = allBillServices.filter(s => !s.isOriginal);
   const originalServiceFromBill = allBillServices.find(s => s.isOriginal);
-  const parts = bill?.parts || [];
-  const customItems = bill?.customItems || [];
 
   let extraServiceBase = 0;
   let extraServiceGST = 0;
@@ -1055,16 +1053,6 @@ const BookingDetails = () => {
     const gst = parseFloat(s.gstAmount) || 0;
     extraServiceBase += base;
     extraServiceGST += gst;
-  });
-
-  let partsBase = 0;
-  parts.forEach(p => {
-    const qty = parseFloat(p.quantity) || 1;
-    partsBase += ((parseFloat(p.price) || 0) * qty);
-  });
-  customItems.forEach(c => {
-    const qty = parseFloat(c.quantity) || 1;
-    partsBase += ((parseFloat(c.price) || 0) * qty);
   });
 
   // Use bill.originalGST if available — when no bill, use stored tax (GST already included in customer price)
@@ -2227,37 +2215,8 @@ const BookingDetails = () => {
                               </div>
                             </div>
 
-                            {/* Parts Section */}
-                            {(parts.length > 0 || customItems.length > 0) && (
-                              <div>
-                                <h4 className="flex items-center gap-1.5 text-[10px] md:text-xs font-bold text-secondary-text uppercase tracking-wide mb-1.5 md:mb-2 mt-3 md:mt-4">
-                                  <FiPackage className="w-3.5 h-3.5 text-orange-500" /> Parts & Material
-                                </h4>
-                                <div className="space-y-1.5 md:space-y-2 pl-1">
-                                  {parts.map((p, i) => (
-                                    <div key={`p-${i}`} className="flex justify-between items-center text-secondary-text">
-                                      <span>{p.name} <span className="text-secondary-text opacity-50 text-xs">x{p.quantity}</span></span>
-                                      <span className="font-mono text-xs text-dark-text">₹{(p.price * p.quantity).toFixed(2)}</span>
-                                    </div>
-                                  ))}
-                                  {customItems.map((c, i) => (
-                                    <div key={`c-${i}`} className="flex justify-between items-center text-secondary-text">
-                                      <div>
-                                        <span>{c.name} <span className="text-secondary-text opacity-50 text-xs">x{c.quantity}</span></span>
-                                        {c.hsnCode && <span className="block text-[9px] text-secondary-text">HSN: {c.hsnCode}</span>}
-                                      </div>
-                                      <span className="font-mono text-xs text-dark-text">₹{(c.price * c.quantity).toFixed(2)}</span>
-                                    </div>
-                                  ))}
-
-                                  {/* Parts Subtotal */}
-                                  <div className="flex justify-between font-bold text-dark-text pt-1 text-xs md:text-sm">
-                                    <span>Total Parts</span>
-                                    <span>₹{partsBase.toFixed(2)}</span>
-                                  </div>
-                                </div>
-                              </div>
-                            )}
+                            {/* Parts & Material section intentionally hidden from the customer view —
+                                parts cost still rolls into Grand Total below, just not itemised here. */}
 
                             {/* Transport Charges */}
                             {bill?.transportCharges > 0 && (

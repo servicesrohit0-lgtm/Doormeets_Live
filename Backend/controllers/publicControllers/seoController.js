@@ -14,7 +14,7 @@ const Brand = require('../../models/Brand');
 const SITE_URL = (process.env.PUBLIC_SITE_URL || 'https://doormeets.com').replace(/\/+$/, '');
 const SITE_NAME = 'Doormeets';
 const DEFAULT_IMAGE = `${SITE_URL}/doormeets-logo.png`;
-const CITIES = ['Indore', 'Gondia', 'Raipur', 'Nagpur'];
+const CITIES = ['Nagpur', 'Raipur', 'Gondia'];
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
 const plain = (v) => String(v || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
@@ -47,8 +47,8 @@ const STATIC = {
   '/': { title: 'Doormeets – Home Services at Your Doorstep | Electrician, Plumber, Cleaning, AC Repair', description: 'Book trusted electricians, plumbers, home cleaning, painters, AC and appliance repair with Doormeets. Verified professionals, upfront pricing and on-time service.', changefreq: 'daily', priority: '1.0',
     ld: [] }, // the Organization + WebSite data of the home page is in index.html itself
   '/user/categories': { title: 'All Home Services – Repairs, Cleaning, Painting & More | Doormeets', description: 'Browse every home service on Doormeets: electrician, plumber, carpenter, cleaning, painting, AC service, appliance repair and more. Book online in minutes.', changefreq: 'weekly', priority: '0.9' },
-  '/user/about': { title: 'About Doormeets – Your Door. Our Service.', description: 'Learn how Doormeets connects households with verified service professionals for repairs, cleaning and maintenance.', changefreq: 'monthly', priority: '0.5' },
-  '/user/contact': { title: 'Contact Doormeets – Support & Help', description: 'Get in touch with Doormeets for booking help, partner enquiries and support.', changefreq: 'monthly', priority: '0.5' },
+  '/user/about': { title: 'About Doormeets – Your Home. Our Responsibility.', description: 'Learn how Doormeets connects households with verified service professionals for repairs, cleaning and maintenance.', changefreq: 'monthly', priority: '0.5' },
+  '/user/contact': { title: 'Contact Doormeets – Support & Help', description: 'Contact Doormeets for booking help and partner enquiries. Call +91 77739 39400 or email support@doormeets.com. Serving Nagpur, Raipur and Gondia.', changefreq: 'monthly', priority: '0.5' },
   '/user/about-cleaning-expert': { title: 'About Cleaning Expert | Doormeets', description: 'Know more about Cleaning Expert, the professional cleaning service on Doormeets.', changefreq: 'monthly', priority: '0.4' },
   '/user/privacy-policy': { title: 'Privacy Policy | Doormeets', description: 'How Doormeets collects, uses and protects your personal information.', changefreq: 'yearly', priority: '0.3' },
   '/user/terms-and-conditions': { title: 'Terms & Conditions | Doormeets', description: 'The terms that apply when you use Doormeets to book home services.', changefreq: 'yearly', priority: '0.3' },
@@ -128,7 +128,7 @@ exports.getSeoMeta = async (req, res) => {
       const b = await Brand.findOne({ slug: m[1], ...isLive }).lean();
       if (b) return res.json({ success: true, data: brandMeta(b) });
     }
-    return res.json({ success: true, data: { path, title: `${SITE_NAME} – Your Door. Our Service.`, description: STATIC['/'].description, image: DEFAULT_IMAGE, canonical: canonicalOf(path), robots: 'noindex,follow', ld: [] } });
+    return res.json({ success: true, data: { path, title: `${SITE_NAME} – Your Home. Our Responsibility.`, description: STATIC['/'].description, image: DEFAULT_IMAGE, canonical: canonicalOf(path), robots: 'noindex,follow', ld: [] } });
   } catch (error) {
     console.error('[SEO] meta failed:', error.message);
     res.status(500).json({ success: false, message: 'Could not load the page SEO' });

@@ -180,7 +180,7 @@ const PendingApproval = () => {
 
         <p className="mt-3 text-center text-xs text-gray-500 flex items-center justify-center gap-2 flex-wrap">
           <span>Need help?</span>
-          <a href="mailto:support@Doormeets.in" className="inline-flex items-center gap-1 font-bold text-[#B33A35] hover:underline">
+          <a href="mailto:support@doormeets.com" className="inline-flex items-center gap-1 font-bold text-[#B33A35] hover:underline">
             <FiMail className="w-3.5 h-3.5" /> Contact Support
           </a>
           <a href={`tel:${getCleanSupportPhone(supportPhone)}`} className="inline-flex items-center gap-1 font-bold text-[#B33A35] hover:underline">

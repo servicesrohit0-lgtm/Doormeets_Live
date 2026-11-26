@@ -235,7 +235,10 @@ const AdminRevenue = () => {
         <div className="flex items-center gap-3 w-full md:w-auto">
           <select
             value={filters.status}
-            onChange={(e) => setFilters(prev => ({ ...prev, status: e.target.value }))}
+            onChange={(e) => {
+              setFilters(prev => ({ ...prev, status: e.target.value }));
+              setPagination(prev => ({ ...prev, page: 1 }));
+            }}
             className="px-4 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all text-sm font-medium text-gray-600 min-w-[150px]"
           >
             <option value="all">All Status</option>
@@ -246,7 +249,10 @@ const AdminRevenue = () => {
 
           <select
             value={filters.type}
-            onChange={(e) => setFilters(prev => ({ ...prev, type: e.target.value }))}
+            onChange={(e) => {
+              setFilters(prev => ({ ...prev, type: e.target.value }));
+              setPagination(prev => ({ ...prev, page: 1 }));
+            }}
             className="px-4 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all text-sm font-medium text-gray-600 min-w-[150px]"
           >
             <option value="all">All Types</option>

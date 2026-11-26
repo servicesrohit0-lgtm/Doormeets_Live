@@ -19,6 +19,15 @@ const getAllTransactions = async (req, res) => {
     if (entity === 'admin') {
       const skip = (parseInt(page) - 1) * parseInt(limit);
 
+      // Every revenue row comes from a completed booking, so there is nothing pending or failed to list
+      if (status && status !== 'all' && status !== 'completed') {
+        return res.status(200).json({
+          success: true,
+          data: [],
+          pagination: { total: 0, page: parseInt(page), limit: parseInt(limit), pages: 0 }
+        });
+      }
+
       // Build query for Bookings
       let bookingQuery = {
         status: { $in: ['COMPLETED', 'completed', 'paid', 'PAID'] } // Assuming revenue realized on completion

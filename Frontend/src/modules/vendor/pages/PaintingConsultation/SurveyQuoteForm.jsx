@@ -3,6 +3,7 @@ import { toast } from 'react-hot-toast';
 import { createPortal } from 'react-dom';
 import MaterialList from '../../../../components/painting/MaterialList';
 import RoomSummary from '../../../../components/painting/RoomSummary';
+import CostGroup from '../../components/painting/CostGroup';
 import compressImage from '../../utils/compressImage';
 import {
   FiArrowLeft, FiArrowRight, FiCheck, FiPlus, FiTrash2, FiMapPin, FiPhone, FiHome, FiChevronDown, FiChevronUp,
@@ -642,7 +643,7 @@ const OpeningsPaint = ({ rooms, paints, onChange, readOnly }) => {
  * putty / primer / paint coats per face. The paint AND the labour come from that exterior paint;
  * putty and primer cost the same as inside.
  */
-const ExteriorSheet = ({ block, paints, putty, primer, extras, readOnly, onChange, onRemove, onClose }) => {
+const ExteriorSheet = ({ block, paints, putty, primer, extras, readOnly, onChange, onRemove, onClose, priced, pricing }) => {
   useEffect(() => {
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -652,9 +653,8 @@ const ExteriorSheet = ({ block, paints, putty, primer, extras, readOnly, onChang
   const paint = paints.find((p) => String(p._id) === String(block.exteriorPaintId || ''));
   const faces = block.walls || [];
   const totalArea = Math.round(faces.reduce((s, w) => s + wallNet(w), 0) * 100) / 100;
-  const paintCost = paint ? Math.round(totalArea * (Number(paint.ratePerSqft) || 0) * 100) / 100 : 0;
-  const coatArea = Math.round(faces.reduce((s, w) => s + wallNet(w) * (Number(w.paintCoats) === 1 ? 1 : 2), 0) * 100) / 100;
-  const labourCost = paint ? Math.round(coatArea * (Number(paint.labourRatePerSqft) || 0) * 100) / 100 : 0;
+  // the exterior block as the server last priced it (it re-prices shortly after every change)
+  const pricedTotal = totalArea > 0 ? Number(priced?.cost?.total) || 0 : 0;
 
   const setFace = (id, next) => onChange({ ...block, walls: faces.map((w) => (w._localId === id ? next : w)) });
   const removeFace = (id) => onChange({ ...block, walls: faces.filter((w) => w._localId !== id) });
@@ -723,13 +723,15 @@ const ExteriorSheet = ({ block, paints, putty, primer, extras, readOnly, onChang
             ))}
           </div>
         </div>
+
+        {pricedTotal > 0 && <CostGroup title="Exterior total" rooms={[priced]} />}
       </main>
 
       <div className="fixed left-0 right-0 bottom-0 bg-white border-t border-gray-200 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
         <div className="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
-          <div className="min-w-0 text-[11px] text-gray-500">
-            <p><b className="text-gray-900">{totalArea} sq ft</b>{paint ? <> · paint {money(paintCost)} · labour {money(labourCost)}</> : ' · choose a paint'}</p>
-            <p className="text-[10px] text-gray-400">Putty / primer and the final bill are added by the server.</p>
+          <div className="min-w-0">
+            <p className="text-[11px] text-gray-400 font-semibold">{totalArea} sq ft{!paint ? ' · choose a paint' : pricing ? ' · calculating…' : ''}</p>
+            <p className="text-lg font-bold text-gray-900 leading-tight">{money(pricedTotal)}</p>
           </div>
           <button type="button" onClick={onClose} className="ml-auto px-6 py-3 rounded-xl text-white text-sm font-bold" style={{ background: RED }}>Done</button>
         </div>
@@ -750,7 +752,7 @@ const LabourCard = ({ brand, methodName, labourSummary }) => {
       <p className="text-[11px] text-gray-400 mb-2.5">Set by admin for {brand.name}{methodName ? ` · ${methodName}` : ''}. This is your earning on this job.</p>
       <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-2.5 flex items-center justify-between gap-3">
         <span className="min-w-0">
-          <span className="block text-[13px] font-bold text-gray-900">Putty, primer &amp; paint</span>
+          <span className="block text-[13px] font-bold text-gray-900">Labour rate</span>
           <span className="block text-[11px] text-gray-500">per sq ft, for each coat</span>
         </span>
         <span className="text-lg font-bold text-gray-900 shrink-0">₹{rate}</span>
@@ -759,12 +761,7 @@ const LabourCard = ({ brand, methodName, labourSummary }) => {
         <p className="mt-2 text-[11px] text-amber-600">Admin has not set the labour rate for {brand.name} — no labour will be charged.</p>
       )}
       {s && (
-        <div className="mt-3 border-t border-gray-100 pt-2.5 space-y-1">
-          {[['Paint', s.paint], ['Putty', s.putty], ['Primer', s.primer], ['Exterior paint', s.exterior]].filter(([, v]) => Number(v) > 0).map(([k, v]) => (
-            <div key={k} className="flex justify-between text-xs text-gray-600"><span>{k}</span><span className="font-semibold text-gray-900">{money(v)}</span></div>
-          ))}
-          <div className="flex justify-between border-t border-gray-100 pt-1.5 text-sm font-bold text-gray-900"><span>Your labour total</span><span>{money(s.total)}</span></div>
-        </div>
+        <div className="mt-3 flex justify-between border-t border-gray-100 pt-2.5 text-sm font-bold text-gray-900"><span>Labour charge</span><span>{money(s.total)}</span></div>
       )}
     </section>
   );
@@ -1024,6 +1021,21 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
   const charges = quote?.additionalCharges || [];
   const breakdown = quote?.categoryBreakdown || {};
   const sentRooms = (quote?.rooms || []).filter((r) => (r.sqft || 0) > 0);
+  // Price details: everything priced room by room is shown as one Interior and one Exterior total;
+  // what belongs to the whole quote (add-ons, delivery ...) stays as its own line.
+  const costedRooms = sentRooms.filter((r) => Number(r.cost?.total) > 0);
+  const interiorPriced = costedRooms.filter((r) => r.scope !== 'EXTERIOR');
+  const exteriorPriced = costedRooms.filter((r) => r.scope === 'EXTERIOR');
+  const quoteLines = [
+    ...(quote?.vendorExtras?.addOns || []).map((a) => ({ title: a.name, amount: a.cost })),
+    ...(Number(quote?.deliveryCharge) > 0 ? [{ title: 'Project Delivery Charges', amount: quote.deliveryCharge }] : []),
+    ...charges.filter((c) => c.kind === 'ADDON')
+  ];
+  const sumOf = (list, pick) => list.reduce((t, x) => t + (Number(pick(x)) || 0), 0);
+  const unexplained = Math.round((sumOf(charges, (c) => c.amount) - sumOf(costedRooms, (r) => r.cost.total) - sumOf(quoteLines, (l) => l.amount)) * 100) / 100;
+  // an old quotation without room costs (or one that does not add up this way) keeps the plain line list
+  const grouped = costedRooms.length > 0 && unexplained > -1;
+  const otherLines = grouped ? [...quoteLines, ...(unexplained >= 1 ? [{ title: 'Other charges', amount: unexplained }] : [])] : charges;
 
   return (
     <div className="pj-ui min-h-screen bg-gray-50 pb-48">
@@ -1246,7 +1258,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
                         )}
                       </ul>
                       {server && (server.cost || server.materialList) && (
-                        <div className="border-t border-gray-100 bg-gray-50/60 p-3"><RoomSummary room={server} /></div>
+                        <div className="border-t border-gray-100 bg-gray-50/60 p-3"><RoomSummary room={server} combineLabour /></div>
                       )}
                     </section>
                   );
@@ -1280,7 +1292,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
                         ))}
                       </ul>
                       {server && (server.cost || server.materialList) && (
-                        <div className="border-t border-gray-100 bg-gray-50/60 p-3"><RoomSummary room={server} /></div>
+                        <div className="border-t border-gray-100 bg-gray-50/60 p-3"><RoomSummary room={server} combineLabour /></div>
                       )}
                     </section>
                   );
@@ -1311,7 +1323,13 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
               <h2 className="text-sm font-bold text-gray-900 mb-2">Price details</h2>
               {totalArea <= 0 ? <p className="text-xs text-gray-400">Enter the wall sizes in step 1.</p> : (
                 <div className="space-y-1.5 text-sm">
-                  {charges.map((c, i) => (
+                  {grouped && (
+                    <div className="space-y-2 pb-1">
+                      <CostGroup title="Interior" rooms={interiorPriced} />
+                      <CostGroup title="Exterior" rooms={exteriorPriced} />
+                    </div>
+                  )}
+                  {otherLines.map((c, i) => (
                     <div key={i} className="flex justify-between gap-3 text-gray-600">
                       <span className="min-w-0"><span className="block truncate">{c.title}</span>{c.remarks && <span className="block text-[11px] text-gray-400">{c.remarks}</span>}</span>
                       <span className="font-semibold text-gray-900 whitespace-nowrap">{money(c.amount)}</span>
@@ -1321,7 +1339,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
                   <div className="flex justify-between text-gray-500 pt-1 border-t border-gray-100"><span>GST ({quote?.gst?.gstPercentage || 18}%) included</span><span>{money(summary.gst)}</span></div>
                   <div className="flex justify-between pt-2 border-t border-gray-100 font-bold text-gray-900 text-base"><span>Total</span><span>{money(summary.grandTotal)}</span></div>
                   {Number(quote?.labourSummary?.total) > 0 && (
-                    <div className="flex justify-between text-emerald-700 text-xs pt-1"><span>Of which your labour</span><span className="font-bold">{money(quote.labourSummary.total)}</span></div>
+                    <div className="flex justify-between text-emerald-700 text-xs pt-1"><span>Total labour charge (your earning)</span><span className="font-bold">{money(quote.labourSummary.total)}</span></div>
                   )}
                   {unpriced.length > 0 && !pricing && <p className="text-[11px] text-amber-600 pt-1">Pick a brand and tier to price: {unpriced.join(', ')}</p>}
                   {breakdown && Number(breakdown.others) > 0 && null}
@@ -1367,6 +1385,8 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
           onChange={(next) => updateRoom(extBlock._localId, next)}
           onRemove={removeExterior}
           onClose={() => setExtOpen(false)}
+          priced={sentRooms.find((r) => r.blockType === 'EXTERIOR') || null}
+          pricing={pricing}
         />
       )}
     </div>

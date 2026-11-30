@@ -11,6 +11,7 @@ const Vendor = require('../models/Vendor');
 const User = require('../models/User');
 const { createQuotation, updateQuotation, getExtras } = require('../controllers/vendorControllers/paintingQuotationController');
 const adminPainting = require('../controllers/adminControllers/paintingController');
+const { getMyConsultations } = require('../controllers/userControllers/paintingConsultationController');
 
 /**
  * End to end: admin sets seepage + crack seal -> the vendor sees the rates -> prices a quotation with one room finished
@@ -68,6 +69,16 @@ test('room-wise + wall-wise finish, seepage and crack seal: saved on the quotati
   assert.ok(titles.includes('Seepage treatment') && titles.includes('Crack seal') && titles.includes('Putty – 2 coats'), titles.join(' | '));
   const total = q.additionalCharges.reduce((s, c) => s + c.amount, 0);
   assert.strictEqual(total, hall.cost.total + bath.cost.total, 'the bill is the sum of the rooms');
+
+  // the customer gets the quotation and its rooms, never the material needed for them
+  const mine = res();
+  await getMyConsultations({ user: { id: user._id } }, mine);
+  const customerCopy = JSON.parse(JSON.stringify(mine.body.data[0].quotationId));
+  assert.strictEqual(customerCopy.rooms.length, 2);
+  assert.strictEqual(customerCopy.rooms[0].cost.paint, 500 * 20);
+  for (const key of ['materialList', 'materials', 'products', 'versions']) assert.ok(!(key in customerCopy), `${key} must not reach the customer`);
+  assert.ok(customerCopy.rooms.every((r) => !('materialList' in r)), 'no per-room material list either');
+  assert.ok((await PaintingQuotation.findById(q._id)).materialList.rows.length, 'the painter and admin still have it');
 
   // edit: switch the hall to wall-wise and drop the seepage
   rooms[0].finishMode = 'WALL'; rooms[0].walls[0].puttyCoats = 0;

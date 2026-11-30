@@ -5,7 +5,7 @@ import { downloadMaterialListPdf } from '../../utils/materialListPdf';
 
 /**
  * Material list of a painting quotation (litres of paint, kg of putty / primer ... ) with a PDF download.
- * Shared by the admin, vendor and customer screens. `materialList` is what the server stored on the quotation.
+ * Shared by the admin and vendor screens; the customer is never shown it. `materialList` is what the server stored on the quotation.
  */
 const MaterialList = ({ materialList, meta = {}, fileName = 'material-list', className = '' }) => {
   const [busy, setBusy] = useState(false);

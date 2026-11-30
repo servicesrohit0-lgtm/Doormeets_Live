@@ -13,6 +13,16 @@ const numberMaskingEnabled = async () => {
 const canRevealConsultationPhone = (status, maskingEnabled) =>
   !maskingEnabled && ['VENDOR_EN_ROUTE', 'INSPECTION_IN_PROGRESS'].includes(String(status || '').toUpperCase());
 
+// The material a job needs (list, quantities, packs, product lines) is for the painter and admin only:
+// it is removed from the customer's copy of a quotation. `versions` goes too, as its snapshots repeat it.
+const hideMaterials = (quotation) => {
+  delete quotation.materialList;
+  delete quotation.materials;
+  delete quotation.products;
+  delete quotation.versions;
+  (quotation.rooms || []).forEach((room) => { delete room.materialList; });
+};
+
 exports.requestConsultation = async (req, res) => {
   try {
     const { propertyType, address, wizardData, bookingType, scheduledSlot } = req.body;
@@ -155,7 +165,10 @@ exports.getMyConsultations = async (req, res) => {
         o.vendorId.phone = undefined;
         o.vendorId.email = undefined;
       }
-      if (o.quotationId && typeof o.quotationId === 'object') o.quotationId.areaSummary = buildAreaSummary(o.quotationId);
+      if (o.quotationId && typeof o.quotationId === 'object') {
+        o.quotationId.areaSummary = buildAreaSummary(o.quotationId);
+        hideMaterials(o.quotationId);
+      }
       o.advancePercent = advancePercent;
       return o;
     });

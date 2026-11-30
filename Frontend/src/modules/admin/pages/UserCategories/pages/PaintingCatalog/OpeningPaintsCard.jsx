@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
-import { FiPlus, FiTrash2, FiSave } from 'react-icons/fi';
+import { FiPlus, FiTrash2 } from 'react-icons/fi';
 import * as paintingService from '../../../../services/paintingService';
 import PacksEditor, { packsToForm, packsForSave } from './PacksEditor';
+import { Section, Button, SaveButton, IconButton, Input, Switch, Coverage, Empty } from './ratesUi';
 
 /**
  * Paints for doors & windows (Enamel, PU, Melamine …), each priced per sq ft.
@@ -10,6 +11,8 @@ import PacksEditor, { packsToForm, packsForSave } from './PacksEditor';
  * On the quotation the vendor deducts each door / window from the wall and can pick one of these
  * paints for it: that door's / window's area × this rate is added to the quotation as its own line.
  */
+const GRID = 'grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_10rem_4.5rem_2rem] md:items-center';
+
 const OpeningPaintsCard = () => {
   const [rows, setRows] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -56,52 +59,37 @@ const OpeningPaintsCard = () => {
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-      <div className="flex items-start justify-between gap-3 mb-1">
-        <div>
-          <h3 className="text-base font-bold text-gray-900">Door &amp; window paints</h3>
-          <p className="text-xs text-gray-400 mt-0.5">
-            The vendor deducts doors and windows from the wall, then picks one of these paints for each. Its area × this rate is added to the quotation.
-          </p>
-        </div>
-        <button onClick={() => setRows((list) => [...list, { name: '', description: '', pricePerSqft: '', packs: [], isActive: true }])} className="shrink-0 flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold">
-          <FiPlus /> Add paint
-        </button>
-      </div>
-
+    <Section title="Door & window paints"
+      description="The vendor picks one for each door or window; its area × this rate is added to the quotation."
+      action={<Button onClick={() => setRows((list) => [...list, { name: '', description: '', pricePerSqft: '', packs: [], isActive: true }])}><FiPlus /> Add paint</Button>}
+      footer={<SaveButton saving={saving} onClick={save} />}
+      flush>
       {rows.length === 0 ? (
-        <p className="py-8 text-center text-xs text-gray-400">No paints yet. Click "Add paint" (for example Enamel ₹30 per sq ft).</p>
+        <Empty title="No paints yet">For example Enamel at ₹30 per sq ft.</Empty>
       ) : (
-        <div className="mt-4 space-y-2">
-          {rows.map((a, i) => (
-            <div key={a._id || i} className={`rounded-xl border p-3 space-y-2 ${a.isActive !== false ? 'border-gray-100' : 'border-gray-100 bg-gray-50 opacity-70'}`}>
-            <div className="flex flex-wrap items-center gap-2">
-              <input value={a.name} onChange={(e) => setRow(i, { name: e.target.value })} placeholder="Paint, e.g. Enamel"
-                className="flex-1 min-w-[140px] border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-blue-500" />
-              <input value={a.description || ''} onChange={(e) => setRow(i, { description: e.target.value })} placeholder="Short note (optional)"
-                className="flex-1 min-w-[140px] border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-blue-500" />
-              <div className="relative w-36">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">₹</span>
-                <input type="number" min="0" step="0.5" value={a.pricePerSqft} onChange={(e) => setRow(i, { pricePerSqft: e.target.value })} placeholder="per sq ft"
-                  className="w-full border border-gray-200 rounded-xl pl-7 pr-3 py-2.5 text-sm outline-none focus:border-blue-500" />
+        <>
+          <div className={`${GRID} hidden border-b border-gray-200 bg-gray-50 px-5 py-2 text-[11px] font-medium text-gray-500 md:grid`}>
+            <span>Paint</span><span>Short note</span><span>Rate</span><span>Show</span><span />
+          </div>
+          <div className="divide-y divide-gray-100">
+            {rows.map((a, i) => (
+              <div key={a._id || i} className="space-y-1 px-5 py-3">
+                <div className={GRID}>
+                  <Input aria-label="Paint name" value={a.name} onChange={(e) => setRow(i, { name: e.target.value })} placeholder="e.g. Enamel" />
+                  <Input aria-label="Short note" value={a.description || ''} onChange={(e) => setRow(i, { description: e.target.value })} placeholder="Optional" />
+                  <Input aria-label="Rate per sq ft" type="number" min="0" step="0.5" prefix="₹" suffix="/ sq ft" value={a.pricePerSqft} onChange={(e) => setRow(i, { pricePerSqft: e.target.value })} placeholder="0" />
+                  <Switch checked={a.isActive !== false} onChange={(e) => setRow(i, { isActive: e.target.checked })} />
+                  <IconButton danger label="Remove paint" onClick={() => setRows((list) => list.filter((_, idx) => idx !== i))}><FiTrash2 className="h-4 w-4" /></IconButton>
+                </div>
+                <Coverage packs={a.packs}>
+                  <PacksEditor value={a.packs || []} defaultUnit="L" onChange={(packs) => setRow(i, { packs })} onSave={() => save()} />
+                </Coverage>
               </div>
-              <label className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-500 cursor-pointer select-none">
-                <input type="checkbox" checked={a.isActive !== false} onChange={(e) => setRow(i, { isActive: e.target.checked })} className="accent-blue-600" /> Show
-              </label>
-              <button onClick={() => setRows((list) => list.filter((_, idx) => idx !== i))} className="p-2 rounded-lg text-red-400 hover:bg-red-50" title="Remove"><FiTrash2 className="w-4 h-4" /></button>
-            </div>
-            <PacksEditor value={a.packs || []} defaultUnit="L" onChange={(packs) => setRow(i, { packs })} onSave={() => save()} />
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        </>
       )}
-
-      <div className="flex justify-end mt-4">
-        <button onClick={save} disabled={saving} className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold disabled:opacity-60">
-          <FiSave /> {saving ? 'Saving…' : 'Save paints'}
-        </button>
-      </div>
-    </div>
+    </Section>
   );
 };
 

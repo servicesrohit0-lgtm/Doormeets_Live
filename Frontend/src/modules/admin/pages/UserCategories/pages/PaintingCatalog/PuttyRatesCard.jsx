@@ -1,44 +1,43 @@
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
-import { FiSave, FiPlus, FiTrash2 } from 'react-icons/fi';
+import { FiPlus, FiTrash2 } from 'react-icons/fi';
 import * as paintingService from '../../../../services/paintingService';
 import PacksEditor, { packsToForm, packsForSave } from './PacksEditor';
-
-const Rate = ({ label, value, onChange }) => (
-  <label className="block">
-    <span className="block text-[11px] font-bold text-gray-500 mb-1">{label}</span>
-    <div className="relative w-44"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">₹</span>
-      <input type="number" min="0" step="0.5" value={value} onChange={(e) => onChange(e.target.value)} className="w-full border border-gray-200 rounded-xl pl-7 pr-12 py-2.5 text-sm outline-none focus:border-blue-500" />
-      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-gray-400">/ sq ft</span></div>
-  </label>
-);
+import { Section, Button, SaveButton, IconButton, Input, Field, CoverageButton, Dialog } from './ratesUi';
 
 const blank = { single: '', double: '', triple: '' };
 const four = (r) => (Number(r.triple) || 0) + (Number(r.single) || 0);
 
-/** One finish: its name (fixed for Putty / Primer, editable for the ones the admin adds) and its 1 / 2 / 3 coat rates. */
-const FinishBlock = ({ title, note, rates, onChange, name, onName, onRemove, packs, onPacks, onSavePacks, unit = 'L' }) => (
-  <div className="border-t border-gray-100 first:border-t-0 pt-4 first:pt-0">
-    <div className="flex items-start justify-between gap-3">
-      <div className="min-w-0 flex-1">
-        {onName ? (
-          <input value={name} onChange={(e) => onName(e.target.value)} placeholder="Finish name, e.g. Sealer"
-            className="w-full max-w-xs border border-gray-200 rounded-xl px-3.5 py-2 text-sm font-bold outline-none focus:border-blue-500" />
-        ) : (
-          <h3 className="text-base font-bold text-gray-900">{title}</h3>
-        )}
-        <p className="text-xs text-gray-400 mt-1">{note} 4 or more coats = the 3-coat rate + the 1-coat rate for every coat beyond the third (4 coats now = ₹{four(rates)}/sq ft).</p>
+const GRID = 'grid grid-cols-2 gap-3 lg:grid-cols-[minmax(9rem,1.2fr)_repeat(3,minmax(0,1fr))_6rem_2rem] lg:items-center';
+
+/** One finish as a table row: its name (fixed for Putty / Primer, editable for added ones), the 1 / 2 / 3 coat rates and its pack coverage. */
+const FinishRow = ({ title, rates, onChange, name, onName, onRemove, packs, onPacks, onSavePacks, unit = 'L' }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="px-5 py-3">
+      <div className={GRID}>
+        <div className="col-span-2 min-w-0 lg:col-span-1">
+          {onName
+            ? <Input aria-label="Finish name" value={name} onChange={(e) => onName(e.target.value)} placeholder="e.g. Sealer" />
+            : <p className="text-[13px] font-semibold text-gray-900">{title}</p>}
+        </div>
+        {[['single', '1 coat'], ['double', '2 coats'], ['triple', '3 coats']].map(([key, label]) => (
+          <div key={key} className="min-w-0">
+            <span className="mb-1 block text-[11px] text-gray-500 lg:hidden">{label}</span>
+            <Input aria-label={`${title || name} ${label}`} type="number" min="0" step="0.5" prefix="₹" value={rates[key]} onChange={(e) => onChange({ ...rates, [key]: e.target.value })} />
+          </div>
+        ))}
+        <div className="min-w-0">
+          <span className="mb-1 block text-[11px] text-gray-500 lg:hidden">4 coats</span>
+          <p className="text-[13px] tabular-nums text-gray-500">₹{four(rates)}</p>
+        </div>
+        <div>{onRemove && <IconButton danger label="Remove finish" onClick={onRemove}><FiTrash2 className="h-4 w-4" /></IconButton>}</div>
       </div>
-      {onRemove && <button type="button" onClick={onRemove} className="p-2 rounded-lg text-red-400 hover:bg-red-50 shrink-0" title="Remove"><FiTrash2 className="w-4 h-4" /></button>}
+      <div className="mt-1"><CoverageButton packs={packs} open={open} onClick={() => setOpen((o) => !o)} /></div>
+      <div className={open ? 'mt-2' : 'hidden'}><PacksEditor value={packs || []} defaultUnit={unit} onChange={onPacks} onSave={onSavePacks} /></div>
     </div>
-    <div className="flex flex-wrap items-end gap-4 mt-3">
-      <Rate label="1 coat" value={rates.single} onChange={(v) => onChange({ ...rates, single: v })} />
-      <Rate label="2 coats" value={rates.double} onChange={(v) => onChange({ ...rates, double: v })} />
-      <Rate label="3 coats" value={rates.triple} onChange={(v) => onChange({ ...rates, triple: v })} />
-    </div>
-    <div className="mt-3"><PacksEditor value={packs || []} defaultUnit={unit} onChange={onPacks} onSave={onSavePacks} /></div>
-  </div>
-);
+  );
+};
 
 /**
  * Finish rates (₹ per sq ft of the wall): Putty, Primer and any other finish the admin adds — each priced for
@@ -114,66 +113,55 @@ const PuttyRatesCard = () => {
     }
   };
 
+  const closeAdd = () => { setAdding(false); setNewName(''); };
+
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-5">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="text-base font-bold text-gray-900">Finish rates</h3>
-          <p className="text-xs text-gray-400 mt-0.5">Putty, Primer and any other finish you add here. The vendor picks how many coats of each (with + / −), for a whole room or wall by wall; area × the rate is added to the quotation as its own line.</p>
+    <div className="space-y-4">
+      <Section title="Finish rates"
+        description="Price per sq ft of wall. 4 or more coats = the 3-coat rate + the 1-coat rate for each extra coat."
+        action={<Button onClick={() => setAdding(true)}><FiPlus /> Add finish</Button>}
+        flush>
+        <div className={`${GRID} hidden border-b border-gray-200 bg-gray-50 px-5 py-2 text-[11px] font-medium text-gray-500 lg:grid`}>
+          <span>Finish</span><span>1 coat</span><span>2 coats</span><span>3 coats</span><span>4 coats</span><span />
         </div>
-        <button type="button" onClick={() => setAdding(true)}
-          className="shrink-0 flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold"><FiPlus /> Add finish</button>
-      </div>
-
-      <FinishBlock title="Putty" note="Put on each wall before paint." rates={putty} onChange={setPutty} packs={puttyPacks} onPacks={setPuttyPacks} onSavePacks={() => save()} unit="kg" />
-      <FinishBlock title="Primer" note="First coat under the paint." rates={primer} onChange={setPrimer} packs={primerPacks} onPacks={setPrimerPacks} onSavePacks={() => save()} />
-      {extras.map((x, i) => (
-        <FinishBlock key={x._id || i} name={x.name} onName={(v) => setExtra(i, { name: v })} note="Another finish the vendor can add on a wall."
-          rates={x} onChange={(r) => setExtra(i, { single: r.single, double: r.double, triple: r.triple })} packs={x.packs} onPacks={(p) => setExtra(i, { packs: p })} onSavePacks={() => save()}
-          onRemove={() => setExtras((l) => l.filter((_, idx) => idx !== i))} />
-      ))}
-
-      <div className="border-t border-gray-100 pt-4">
-        <h3 className="text-base font-bold text-gray-900">Seepage &amp; crack seal</h3>
-        <p className="text-xs text-gray-400 mt-0.5">The vendor ticks "Seepage" on a wall while measuring and enters the damp patch (width × height) and the area of crack seal. Seepage is charged per sq ft of the patch; crack seal is charged from the pack price and the area one pack covers.</p>
-        <div className="flex flex-wrap items-end gap-4 mt-3">
-          <Rate label="Seepage treatment" value={seepage} onChange={setSeepage} />
-          <label className="block">
-            <span className="block text-[11px] font-bold text-gray-500 mb-1">Crack seal: price of one pack</span>
-            <div className="relative w-44"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">₹</span>
-              <input type="number" min="0" step="0.5" value={crack.price} onChange={(e) => setCrack((c) => ({ ...c, price: e.target.value }))} className="w-full border border-gray-200 rounded-xl pl-7 pr-3 py-2.5 text-sm outline-none focus:border-blue-500" /></div>
-          </label>
-          <label className="block">
-            <span className="block text-[11px] font-bold text-gray-500 mb-1">One pack covers</span>
-            <div className="relative w-44">
-              <input type="number" min="0" step="0.5" value={crack.coverage} onChange={(e) => setCrack((c) => ({ ...c, coverage: e.target.value }))} className="w-full border border-gray-200 rounded-xl pl-3 pr-14 py-2.5 text-sm outline-none focus:border-blue-500" />
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-gray-400">sq ft</span></div>
-          </label>
-          <p className="text-[11px] text-gray-500 pb-3">{Number(crack.coverage) > 0 ? `= ₹${Math.round((Number(crack.price) || 0) / Number(crack.coverage) * 100) / 100} per sq ft` : 'Enter the area one pack covers'}</p>
+        <div className="divide-y divide-gray-100">
+          <FinishRow title="Putty" rates={putty} onChange={setPutty} packs={puttyPacks} onPacks={setPuttyPacks} onSavePacks={() => save()} unit="kg" />
+          <FinishRow title="Primer" rates={primer} onChange={setPrimer} packs={primerPacks} onPacks={setPrimerPacks} onSavePacks={() => save()} />
+          {extras.map((x, i) => (
+            <FinishRow key={x._id || i} name={x.name} onName={(v) => setExtra(i, { name: v })}
+              rates={x} onChange={(r) => setExtra(i, { single: r.single, double: r.double, triple: r.triple })} packs={x.packs} onPacks={(p) => setExtra(i, { packs: p })} onSavePacks={() => save()}
+              onRemove={() => setExtras((l) => l.filter((_, idx) => idx !== i))} />
+          ))}
         </div>
-      </div>
+      </Section>
+
+      <Section title="Seepage & crack seal"
+        description="Charged when the vendor marks seepage on a wall and enters the damp patch and the crack-seal area."
+        footer={<SaveButton saving={saving} label="Save rates" onClick={save} />}>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <Field label="Seepage treatment">
+            <Input type="number" min="0" step="0.5" prefix="₹" suffix="/ sq ft" value={seepage} onChange={(e) => setSeepage(e.target.value)} />
+          </Field>
+          <Field label="Crack seal: price of one pack">
+            <Input type="number" min="0" step="0.5" prefix="₹" value={crack.price} onChange={(e) => setCrack((c) => ({ ...c, price: e.target.value }))} />
+          </Field>
+          <Field label="One pack covers">
+            <Input type="number" min="0" step="0.5" suffix="sq ft" value={crack.coverage} onChange={(e) => setCrack((c) => ({ ...c, coverage: e.target.value }))} />
+            <span className="text-xs text-gray-500">{Number(crack.coverage) > 0 ? `Works out to ₹${Math.round((Number(crack.price) || 0) / Number(crack.coverage) * 100) / 100} per sq ft` : 'Enter the area one pack covers'}</span>
+          </Field>
+        </div>
+      </Section>
 
       {adding && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) { setAdding(false); setNewName(''); } }}>
-          <div className="bg-white rounded-2xl w-full max-w-sm p-6 space-y-4">
-            <div>
-              <h3 className="text-base font-bold text-gray-900">Add finish</h3>
-              <p className="text-xs text-gray-400 mt-0.5">Name it (for example Sealer or Texture). Then set its 1, 2 and 3 coat rates.</p>
-            </div>
-            <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={60} placeholder="Finish name"
-              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); confirmAdd(); } }}
-              className="w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-blue-500" />
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => { setAdding(false); setNewName(''); }} className="px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-bold text-gray-600 hover:bg-gray-50">Cancel</button>
-              <button type="button" onClick={confirmAdd} className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold">Add</button>
-            </div>
-          </div>
-        </div>
+        <Dialog title="Add finish" subtitle="For example Sealer or Texture. Set its rates after adding." onClose={closeAdd}
+          footer={<>
+            <Button variant="secondary" onClick={closeAdd}>Cancel</Button>
+            <Button onClick={confirmAdd}>Add</Button>
+          </>}>
+          <Input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={60} placeholder="Finish name"
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); confirmAdd(); } }} />
+        </Dialog>
       )}
-
-      <div className="flex justify-end">
-        <button onClick={save} disabled={saving} className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold disabled:opacity-60"><FiSave /> {saving ? 'Saving…' : 'Save rates'}</button>
-      </div>
     </div>
   );
 };

@@ -211,3 +211,19 @@ export const getPaintColors = async (params = {}) => (await api.get('/admin/pain
 export const createPaintColor = async (data) => (await api.post('/admin/painting/colors', data)).data;
 export const updatePaintColor = async (id, data) => (await api.put(`/admin/painting/colors/${id}`, data)).data;
 export const deletePaintColor = async (id) => (await api.delete(`/admin/painting/colors/${id}`)).data;
+
+// ==========================================
+// APPLICATION METHODS (Roller / Spray ...) — the main category of a painting quotation
+// ==========================================
+export const getApplicationMethods = async () => (await api.get('/admin/painting/application-methods')).data;
+export const createApplicationMethod = async (data) => (await api.post('/admin/painting/application-methods', data)).data;
+export const updateApplicationMethod = async (id, data) => (await api.put(`/admin/painting/application-methods/${id}`, data)).data;
+export const deleteApplicationMethod = async (id) => (await api.delete(`/admin/painting/application-methods/${id}`)).data;
+
+// ==========================================
+// EXTERIOR PAINTS (own paint ₹/sq ft and labour ₹/sq ft)
+// ==========================================
+export const getExteriorPaints = async () => (await api.get('/admin/painting/exterior-paints')).data;
+export const createExteriorPaint = async (data) => (await api.post('/admin/painting/exterior-paints', data)).data;
+export const updateExteriorPaint = async (id, data) => (await api.put(`/admin/painting/exterior-paints/${id}`, data)).data;
+export const deleteExteriorPaint = async (id) => (await api.delete(`/admin/painting/exterior-paints/${id}`)).data;

@@ -61,11 +61,13 @@ const emitToVendors = (vendorIds, event, payload) => {
 const openJobForAcceptedQuote = async ({ consultation, quotation, expectedStartDate, note, userName, userPhone }) => {
   const existing = await PaintingJob.findOne({ consultationId: consultation._id });
   const total = Number(quotation?.summary?.grandTotal || quotation?.calculation?.grandTotal || 0);
+  const labourAmount = Math.round((Number(quotation?.labourSummary?.total) || 0) * 100) / 100;
   if (existing) {
     // the customer accepted again after a revision: refresh what they agreed to, keep the job
     if (['AWAITING_APPROVAL', 'ADVANCE_PENDING', 'READY_TO_ASSIGN', 'CANCELLED'].includes(existing.status)) {
       existing.quotationId = quotation._id;
       existing.totalAmount = total;
+      existing.labourAmount = labourAmount;
       existing.expectedStartDate = expectedStartDate || existing.expectedStartDate;
       existing.customerNote = note ?? existing.customerNote;
       log(existing, 'USER', userName, 'Customer accepted the revised quotation');
@@ -94,6 +96,7 @@ const openJobForAcceptedQuote = async ({ consultation, quotation, expectedStartD
     customerName: userName || '',
     customerPhone: userPhone || consultation.userPhone || '',
     totalAmount: total,
+    labourAmount,
     expectedStartDate: expectedStartDate || null,
     customerNote: note || '',
     status: 'AWAITING_APPROVAL',
@@ -129,17 +132,22 @@ const applyDefaultAdvance = async (job) => {
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 /**
- * Who gets what on a painting job (Admin > Settings > Painting Settings, painting only):
+ * Who gets what on a painting job:
  *   job total (GST-inclusive)
- *     vendor share  = vendorProfitPercent % of the total
+ *     vendor share  = the LABOUR priced on the quotation (putty + primer + paint + exterior paint;
+ *                     area x coats x the rate the admin set on the brand / exterior paint)
  *        - vendor SGST + CGST   (by the vendor's registration type, Settings.vendorTaxRatesByType)
  *        = vendor net payout
- *     platform share = the rest of the total
+ *     platform share = the rest of the total (the paint and other material)
  *        - GST on it, taken out the inclusive way (net = x * 100 / (100 + GST))
  *        = platform net profit
  * plus the GST already inside the customer's bill, and who actually holds the money received
  * (online = platform, cash = the vendor) so the net cash movement between them is clear.
  * Computed from the job as it stands, so it is also a preview before the work is complete.
+ *
+ * `vendor.percent` is only what that labour works out to as a share of the bill (for display).
+ * A quote made before labour existed has no labour figure, so its vendor share is 0 and admin can
+ * see it on the job: nothing is silently guessed from a commission %.
  */
 const settlementOf = async (job, { quotation, vendor, fresh = false } = {}) => {
   const PaintingRateCard = require('../models/PaintingRateCard');
@@ -150,11 +158,11 @@ const settlementOf = async (job, { quotation, vendor, fresh = false } = {}) => {
   const total = r2(job.totalAmount);
   const billGst = r2(quotation?.summary?.gst ?? quotation?.gst?.totalGst ?? 0);
   const gstPct = Number(quotation?.gst?.gstPercentage ?? card.gstPercentage ?? 18) || 0;
-  const vendorPct = card.vendorProfitPercent !== null && card.vendorProfitPercent !== undefined
-    ? Number(card.vendorProfitPercent)
-    : 100 - (settings?.commissionPercentage !== undefined ? Number(settings.commissionPercentage) : 20);
 
-  const vendorShare = r2((total * vendorPct) / 100);
+  // the labour on the quotation is the vendor's share (never more than the bill itself)
+  const labour = r2(Number(quotation?.labourSummary?.total ?? job.labourAmount ?? 0) || 0);
+  const vendorShare = r2(Math.max(0, Math.min(total, labour)));
+  const vendorPct = total > 0 ? r2((vendorShare * 100) / total) : 0;
   const platformShare = r2(total - vendorShare);
   const { gst: platformGst, net: platformNet } = splitMarginGst(platformShare, gstPct, true);
   const { sgstPct, cgstPct, totalPct } = getVendorTaxPercents(vendor?.vendorType, settings);
@@ -184,6 +192,7 @@ const settlementOf = async (job, { quotation, vendor, fresh = false } = {}) => {
     platform: { percent: r2(100 - vendorPct), share: platformShare, gst: platformGst, netProfit: platformNet },
     vendor: {
       percent: vendorPct,
+      labour, // the labour priced on the quotation — this is what the share is
       share: vendorShare,
       sgstPercent: sgstPct, cgstPercent: cgstPct, taxPercent: totalPct,
       sgst: d.sgst, cgst: d.cgst, taxableShare: d.taxableBase,

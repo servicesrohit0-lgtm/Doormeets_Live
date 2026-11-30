@@ -96,6 +96,9 @@ const paintingJobSchema = new mongoose.Schema({
   customerPhone: { type: String, default: '' },
 
   totalAmount: { type: Number, default: 0 },
+  // The labour on the accepted quotation — the vendor's payout for this job (see settlementOf).
+  // Kept here too so a payout never depends on re-reading the quotation.
+  labourAmount: { type: Number, default: 0 },
   expectedStartDate: { type: Date, default: null }, // what the customer asked for
   customerNote: { type: String, default: '' },
 

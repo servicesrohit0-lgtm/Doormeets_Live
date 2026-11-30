@@ -7,7 +7,9 @@ import React from 'react';
  */
 const LABELS = {
   paint: 'Paint', putty: 'Putty', primer: 'Primer', finishes: 'Other finishes', colour: 'Colour', openings: 'Doors & windows',
-  waterproofing: 'Waterproofing', seepage: 'Seepage', crackSeal: 'Crack seal'
+  waterproofing: 'Waterproofing', seepage: 'Seepage', crackSeal: 'Crack seal',
+  // labour: area x coats x the admin's rate (this part is the vendor's earning)
+  labourPaint: 'Labour – paint', labourPutty: 'Labour – putty', labourPrimer: 'Labour – primer'
 };
 const inr = (n) => `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const unitText = (u, v) => (u === 'pack' ? (v === 1 ? 'pack' : 'packs') : u);

@@ -92,6 +92,32 @@ export const createEmptyRoom = (typeDef, scope) => ({
 });
 
 
+/** The faces an exterior block starts with; the vendor can add more (e.g. "Terrace wall"). */
+export const EXTERIOR_FACES = ['Front', 'Back', 'Left side', 'Right side'];
+
+/**
+ * The "Add exterior" block: the outside of the building as one block, measured face by face and
+ * priced with an exterior paint (admin's own list) instead of an interior brand + tier.
+ */
+export const createExteriorBlock = () => ({
+  _localId: nextLocalId(),
+  name: 'Exterior',
+  roomCode: 'EXTERIOR',
+  blockType: 'EXTERIOR',
+  scope: 'EXTERIOR',
+  exteriorPaintId: '',
+  furnishing: 'UNFURNISHED',
+  doorsCount: 0,
+  windowsCount: 0,
+  brandId: '',
+  tierId: '',
+  ceiling: { included: false, length: 0, width: 0, shade: 'LIGHT', repairType: 'NONE', paintingRequired: true },
+  walls: EXTERIOR_FACES.map((name) => createEmptyWall(name))
+});
+
+/** An exterior block (added from "Add exterior") vs an ordinary room. */
+export const isExteriorBlock = (room) => room?.blockType === 'EXTERIOR';
+
 /**
  * A room pre-filled from the admin's property template: `wallCount` empty walls ready to measure and
  * a ceiling line when the template says the room has one.

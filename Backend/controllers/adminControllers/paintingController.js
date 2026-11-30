@@ -135,9 +135,26 @@ const normalizeTiers = (input) => {
   return { tiers };
 };
 
+// Which application methods (Roller / Spray ...) this brand may be used with. [] = every method.
+const normalizeMethodIds = (input) => {
+  if (!Array.isArray(input)) return undefined;
+  return [...new Set(input.filter(Boolean).map(String))];
+};
+
+/**
+ * The labour the admin set for this brand: one rate per sq ft for one coat, used for putty, primer
+ * and the paint alike. Returns { labour } or { error }.
+ */
+const normalizeLabour = (input) => {
+  if (!input || typeof input !== 'object') return { labour: undefined };
+  const n = Number(input.ratePerSqft || 0);
+  if (!Number.isFinite(n) || n < 0) return { error: 'Labour per sq ft must be 0 or more.' };
+  return { labour: { ratePerSqft: Math.round(n * 100) / 100 } };
+};
+
 exports.createBrand = async (req, res) => {
   try {
-    let { name, code, logo, description, status, displayOrder, tiers } = req.body;
+    let { name, code, logo, description, status, displayOrder, tiers, applicationMethodIds, labour } = req.body;
 
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'Brand name is required' });
@@ -166,12 +183,18 @@ exports.createBrand = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Brand code must be unique' });
     }
 
+    const methodIds = normalizeMethodIds(applicationMethodIds);
+    const labourResult = normalizeLabour(labour);
+    if (labourResult.error) return res.status(400).json({ success: false, message: labourResult.error });
+
     const newBrandData = {
       name,
       code,
       logo: logo || { url: null, publicId: null },
       description: description || '',
       tiers: tierResult.tiers || [],
+      ...(methodIds !== undefined ? { applicationMethodIds: methodIds } : {}),
+      ...(labourResult.labour !== undefined ? { labour: labourResult.labour } : {}),
       status: status !== undefined ? status : true,
       displayOrder: displayOrder !== undefined ? displayOrder : 0,
       createdBy: req.user?._id || null,
@@ -212,7 +235,7 @@ exports.updateTierCoverage = async (req, res) => {
 
 exports.updateBrand = async (req, res) => {
   try {
-    let { name, code, logo, description, status, displayOrder, tiers } = req.body;
+    let { name, code, logo, description, status, displayOrder, tiers, applicationMethodIds, labour } = req.body;
 
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'Brand name is required' });
@@ -248,12 +271,18 @@ exports.updateBrand = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Brand code must be unique' });
     }
 
+    const methodIds = normalizeMethodIds(applicationMethodIds);
+    const labourResult = normalizeLabour(labour);
+    if (labourResult.error) return res.status(400).json({ success: false, message: labourResult.error });
+
     const updateData = {
       name,
       code,
       logo: logo || { url: null, publicId: null },
       description: description || '',
       ...(tierResult.tiers !== undefined ? { tiers: tierResult.tiers } : {}),
+      ...(methodIds !== undefined ? { applicationMethodIds: methodIds } : {}),
+      ...(labourResult.labour !== undefined ? { labour: labourResult.labour } : {}),
       status: status !== undefined ? status : true,
       displayOrder: displayOrder !== undefined ? displayOrder : 0,
       updatedBy: req.user?._id || null
@@ -1298,7 +1327,7 @@ exports.updateRateCard = async (req, res) => {
   try {
     const PaintingRateCard = require('../../models/PaintingRateCard');
     const card = await PaintingRateCard.getCard();
-    const { gstPercentage, deliveryCharge, waterproofing, addOns, openingPaints, advancePercent, vendorProfitPercent, puttySingleRate, puttyDoubleRate, puttyTripleRate, puttyPacks, primerPacks, primerRate, primerSingleRate, primerDoubleRate, primerTripleRate, extraFinishes, seepageRatePerSqft, crackSealPrice, crackSealCoverageSqft, vendorAddOns } = req.body || {};
+    const { gstPercentage, deliveryCharge, waterproofing, addOns, openingPaints, advancePercent, puttySingleRate, puttyDoubleRate, puttyTripleRate, puttyPacks, primerPacks, primerRate, primerSingleRate, primerDoubleRate, primerTripleRate, extraFinishes, seepageRatePerSqft, crackSealPrice, crackSealCoverageSqft, vendorAddOns } = req.body || {};
 
     const num = (v, label) => {
       const n = Number(v);
@@ -1345,14 +1374,8 @@ exports.updateRateCard = async (req, res) => {
           isActive: a.isActive !== false
         }));
     }
-    if (vendorProfitPercent !== undefined) {
-      if (vendorProfitPercent === null || vendorProfitPercent === '') card.vendorProfitPercent = null;
-      else {
-        const v = num(vendorProfitPercent, 'Vendor profit %');
-        if (v > 100) throw new Error('Vendor profit % must be 0 or more (and at most 100).');
-        card.vendorProfitPercent = v;
-      }
-    }
+    // The vendor's painting payout is no longer a % of the bill: it is the labour on the quotation
+    // (see settlementOf in services/paintingJobService), so there is nothing to set here.
     if (advancePercent !== undefined) {
       const pct = num(advancePercent, 'Advance %');
       if (pct > 100) throw new Error('Advance % must be 0 or more (and at most 100).');

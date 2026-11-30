@@ -176,6 +176,11 @@ const roomQuoteSchema = new mongoose.Schema({
   // Simple pricing: the brand + tier (₹/sqft) the vendor picked for this room, and what it priced to.
   brandId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaintBrand', default: null },
   tierId: { type: mongoose.Schema.Types.ObjectId, default: null },
+  // ROOM = an ordinary room measured wall by wall (brand + tier).
+  // EXTERIOR = the outside of the building the vendor added from "Add exterior": its `walls` are the
+  // faces (Front, Back, Left side ...) and it is priced with an ExteriorPaint, not a brand tier.
+  blockType: { type: String, enum: ['ROOM', 'EXTERIOR'], default: 'ROOM' },
+  exteriorPaintId: { type: mongoose.Schema.Types.ObjectId, ref: 'ExteriorPaint', default: null },
   pricing: {
     brandName: { type: String, default: '' },
     tierName: { type: String, default: '' },
@@ -363,6 +368,16 @@ const paintingQuotationSchema = new mongoose.Schema({
   addOns: [selectedAddOnSchema],
   // What the vendor added at the end of the quotation: seepage patches (width x height) and the admin add-ons.
   vendorExtras: { type: mongoose.Schema.Types.Mixed, default: null },
+  // How the paint is put on (PaintApplicationMethod: Roller / Spray ...) — one for the whole quote.
+  // The labour rate is the one the chosen brand carries for this method, snapshotted here.
+  applicationMethod: {
+    methodId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaintApplicationMethod', default: null },
+    name: { type: String, default: '' },
+    labourRatePerSqft: { type: Number, default: 0 }
+  },
+  // The painter's labour on this quotation: { total, paint, putty, primer, exterior, lines[] }.
+  // `total` is what the vendor earns from the job (see settlementOf in services/paintingJobService).
+  labourSummary: { type: mongoose.Schema.Types.Mixed, default: null },
   // Litres of paint, kg of putty / primer ... the job needs (see utils/paintingMaterials.js). Worked out when the vendor prices the quote.
   materialList: { type: mongoose.Schema.Types.Mixed, default: null },
   // Set when the customer confirms the final bill, which is what sends it on to admin.

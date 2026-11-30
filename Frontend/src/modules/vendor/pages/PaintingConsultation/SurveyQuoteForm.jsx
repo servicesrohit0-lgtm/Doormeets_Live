@@ -8,7 +8,7 @@ import {
   FiArrowLeft, FiArrowRight, FiCheck, FiPlus, FiTrash2, FiMapPin, FiPhone, FiHome, FiChevronDown, FiChevronUp,
   FiSend, FiX, FiLayers, FiDroplet, FiFileText, FiImage, FiSearch
 } from 'react-icons/fi';
-import { createRoomFromTemplate, createEmptyRoom, createEmptyWall, area } from './RoomScopingFlow/constants';
+import { createRoomFromTemplate, createEmptyRoom, createEmptyWall, createExteriorBlock, isExteriorBlock, area } from './RoomScopingFlow/constants';
 import {
   getQuotationByConsultationId,
   saveQuotationDraft,
@@ -25,11 +25,12 @@ import {
 /**
  * The vendor's site survey, in three steps:
  *   1  Measure      every room's walls (+ ceiling) and the doors / windows / cupboards to subtract
- *   2  Finish       for a whole room or wall by wall: putty / primer / other finishes by coats, paint coats, colour;
- *                   at the end: paint for the doors & windows measured in step 1
+ *   2  Finish       how the paint goes on (Roller / Spray), the brand + tier, then for a whole room or
+ *                   wall by wall: putty / primer / other finishes by coats, paint coats, colour;
+ *                   at the end: paint for the doors & windows, the add-ons, and "Add exterior"
  *   3  Review       the whole quotation, priced by the server — sent to the customer from here
- * The price is worked out by the server (area x the admin's rates) as the vendor goes; nothing the
- * app computes is trusted.
+ * The price is worked out by the server (area x the admin's rates, labour = area x coats x its rate)
+ * as the vendor goes; nothing the app computes is trusted.
  */
 
 const RED = '#B33A35';
@@ -401,7 +402,7 @@ const ColorPicker = ({ colors, value, onPick, onClose }) => {
   return createPortal(sheet, document.body);
 };
 
-const FinishRow = ({ title, areaSqft, item, onChange, colors, putty, primer, extraFinishes, readOnly, canToggle }) => {
+const FinishRow = ({ title, areaSqft, item, onChange, colors, putty, primer, extraFinishes, readOnly, canToggle, noColor }) => {
   const [picking, setPicking] = useState(false);
   const color = colors.find((c) => String(c._id) === String(item.colorId || ''));
   const painted = item.paintingRequired !== false;
@@ -443,20 +444,23 @@ const FinishRow = ({ title, areaSqft, item, onChange, colors, putty, primer, ext
             <Segmented disabled={readOnly} value={item.paintCoats || 2} onChange={(v) => onChange({ ...item, paintCoats: Number(v) })}
               options={[{ value: 1, label: '1 coat' }, { value: 2, label: '2 coats' }]} />
           </FinishLine>
-          <div className="pt-2.5">
-            <p className="text-[13px] font-bold text-gray-900 mb-1.5">Colour</p>
-            <button type="button" disabled={readOnly} onClick={() => setPicking(true)} className="w-full flex items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-left active:bg-gray-50 disabled:opacity-60">
-              {color ? <Swatch color={color} size="w-10 h-10" /> : <span className="w-10 h-10 rounded-lg border border-dashed border-gray-300 flex items-center justify-center text-gray-300 shrink-0"><FiDroplet /></span>}
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13px] font-bold text-gray-900 truncate">{color ? color.name : 'Choose a colour'}</span>
-                <span className="block text-[11px] text-gray-500 truncate">{color ? `${color.code}${Number(color.ratePerSqft) > 0 ? ` · +₹${color.ratePerSqft}/sq ft` : ''}` : 'Optional'}</span>
-              </span>
-              <FiChevronDown className="text-gray-400 shrink-0" />
-            </button>
-          </div>
+          {/* an exterior face has no shade list of its own, so it is not asked for one */}
+          {!noColor && (
+            <div className="pt-2.5">
+              <p className="text-[13px] font-bold text-gray-900 mb-1.5">Colour</p>
+              <button type="button" disabled={readOnly} onClick={() => setPicking(true)} className="w-full flex items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-left active:bg-gray-50 disabled:opacity-60">
+                {color ? <Swatch color={color} size="w-10 h-10" /> : <span className="w-10 h-10 rounded-lg border border-dashed border-gray-300 flex items-center justify-center text-gray-300 shrink-0"><FiDroplet /></span>}
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-bold text-gray-900 truncate">{color ? color.name : 'Choose a colour'}</span>
+                  <span className="block text-[11px] text-gray-500 truncate">{color ? `${color.code}${Number(color.ratePerSqft) > 0 ? ` · +₹${color.ratePerSqft}/sq ft` : ''}` : 'Optional'}</span>
+                </span>
+                <FiChevronDown className="text-gray-400 shrink-0" />
+              </button>
+            </div>
+          )}
         </div>
       )}
-      {picking && <ColorPicker colors={colors} value={item.colorId} onClose={() => setPicking(false)} onPick={(c) => { onChange({ ...item, colorId: c ? c._id : null }); setPicking(false); }} />}
+      {picking && !noColor && <ColorPicker colors={colors} value={item.colorId} onClose={() => setPicking(false)} onPick={(c) => { onChange({ ...item, colorId: c ? c._id : null }); setPicking(false); }} />}
     </div>
   );
 };
@@ -632,13 +636,150 @@ const OpeningsPaint = ({ rooms, paints, onChange, readOnly }) => {
   );
 };
 
+/**
+ * "Add exterior": the outside of the building on its own page. The vendor measures each face
+ * (Front / Back / sides, and any more they add), picks one of the admin's exterior paints and sets
+ * putty / primer / paint coats per face. The paint AND the labour come from that exterior paint;
+ * putty and primer cost the same as inside.
+ */
+const ExteriorSheet = ({ block, paints, putty, primer, extras, readOnly, onChange, onRemove, onClose }) => {
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+
+  const paint = paints.find((p) => String(p._id) === String(block.exteriorPaintId || ''));
+  const faces = block.walls || [];
+  const totalArea = Math.round(faces.reduce((s, w) => s + wallNet(w), 0) * 100) / 100;
+  const paintCost = paint ? Math.round(totalArea * (Number(paint.ratePerSqft) || 0) * 100) / 100 : 0;
+  const coatArea = Math.round(faces.reduce((s, w) => s + wallNet(w) * (Number(w.paintCoats) === 1 ? 1 : 2), 0) * 100) / 100;
+  const labourCost = paint ? Math.round(coatArea * (Number(paint.labourRatePerSqft) || 0) * 100) / 100 : 0;
+
+  const setFace = (id, next) => onChange({ ...block, walls: faces.map((w) => (w._localId === id ? next : w)) });
+  const removeFace = (id) => onChange({ ...block, walls: faces.filter((w) => w._localId !== id) });
+  const addFace = () => onChange({ ...block, walls: [...faces, createEmptyWall(`Side ${faces.length + 1}`)] });
+
+  const sheet = (
+    <div className="fixed inset-0 z-[2000] bg-gray-50 overflow-y-auto">
+      <header className="bg-white border-b border-gray-100 sticky top-0 z-10">
+        <div className="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
+          <button type="button" onClick={onClose} className="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center text-gray-600" aria-label="Back"><FiArrowLeft /></button>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base font-bold text-gray-900 leading-tight">Exterior</h2>
+            <p className="text-[11px] text-gray-400">{totalArea ? `${totalArea} sq ft measured` : 'Enter the size of each side'}</p>
+          </div>
+          {!readOnly && onRemove && (
+            <button type="button" onClick={onRemove} className="text-[11px] font-bold text-red-500 px-2 py-1 rounded-lg hover:bg-red-50">Remove</button>
+          )}
+        </div>
+      </header>
+
+      <main className="max-w-2xl mx-auto px-4 py-4 space-y-4 pb-36">
+        <section className="bg-white rounded-2xl border border-gray-200 p-4">
+          <h3 className="text-sm font-bold text-gray-900">Exterior paint</h3>
+          <p className="text-[11px] text-gray-400 mb-2.5">Admin's exterior paints. The rate and the labour are both this paint's own.</p>
+          {paints.length === 0 ? (
+            <p className="text-xs text-amber-600">Admin has not added any exterior paint yet.</p>
+          ) : (
+            <div className="space-y-2">
+              {paints.map((p) => {
+                const on = String(p._id) === String(block.exteriorPaintId || '');
+                return (
+                  <button key={p._id} type="button" disabled={readOnly} onClick={() => onChange({ ...block, exteriorPaintId: String(p._id) })}
+                    className={`w-full text-left rounded-xl border p-3 transition ${on ? 'bg-[#FBEEED]' : 'bg-white border-gray-200'}`} style={on ? { borderColor: RED } : undefined}>
+                    <p className="text-xs font-bold text-gray-900 flex items-center justify-between">{p.name} {on && <FiCheck style={{ color: RED }} />}</p>
+                    <p className="text-[11px] font-semibold text-gray-500">₹{p.ratePerSqft} <span className="font-medium text-gray-400">/ sq ft paint</span> · ₹{p.labourRatePerSqft} <span className="font-medium text-gray-400">/ sq ft labour (per coat)</span></p>
+                    {p.description ? <p className="text-[11px] text-gray-400 mt-0.5">{p.description}</p> : null}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <div>
+          <h3 className="text-[11px] font-bold text-gray-400 uppercase tracking-wider px-1 mb-2">Size of each side</h3>
+          <div className="space-y-2">
+            {faces.map((w) => (
+              <MeasureWall key={w._localId} wall={w} readOnly={readOnly} extras={extras}
+                onChange={(next) => setFace(w._localId, next)} onRemove={() => removeFace(w._localId)} canRemove={faces.length > 1} />
+            ))}
+          </div>
+          {!readOnly && (
+            <button type="button" onClick={addFace} className="mt-2 text-xs font-bold flex items-center gap-1 px-1" style={{ color: RED }}><FiPlus className="w-3.5 h-3.5" /> Add another side</button>
+          )}
+        </div>
+
+        <div>
+          <h3 className="text-[11px] font-bold text-gray-400 uppercase tracking-wider px-1 mb-2">Putty, primer &amp; paint coats</h3>
+          <p className="text-[11px] text-gray-400 px-1 mb-2">Putty and primer are charged at the same rates as inside.</p>
+          <div className="space-y-2">
+            {faces.filter(isMeasured).length === 0 ? (
+              <p className="text-xs text-gray-400 bg-white rounded-2xl border border-gray-200 px-4 py-6 text-center">Enter a size above first.</p>
+            ) : faces.filter(isMeasured).map((w) => (
+              <FinishRow key={w._localId} title={w.name} areaSqft={wallNet(w)} item={w} colors={[]} putty={putty} primer={primer} extraFinishes={[]}
+                readOnly={readOnly} canToggle noColor onChange={(next) => setFace(w._localId, next)} />
+            ))}
+          </div>
+        </div>
+      </main>
+
+      <div className="fixed left-0 right-0 bottom-0 bg-white border-t border-gray-200 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+        <div className="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
+          <div className="min-w-0 text-[11px] text-gray-500">
+            <p><b className="text-gray-900">{totalArea} sq ft</b>{paint ? <> · paint {money(paintCost)} · labour {money(labourCost)}</> : ' · choose a paint'}</p>
+            <p className="text-[10px] text-gray-400">Putty / primer and the final bill are added by the server.</p>
+          </div>
+          <button type="button" onClick={onClose} className="ml-auto px-6 py-3 rounded-xl text-white text-sm font-bold" style={{ background: RED }}>Done</button>
+        </div>
+      </div>
+    </div>
+  );
+  return createPortal(sheet, document.body);
+};
+
+/** What the vendor earns on this quotation: the admin's labour rate and what it adds up to. */
+const LabourCard = ({ brand, methodName, labourSummary }) => {
+  if (!brand) return null;
+  const rate = Number(brand.labour?.ratePerSqft) || 0;
+  const s = labourSummary || null;
+  return (
+    <section className="bg-white rounded-2xl border border-gray-200 p-4">
+      <h2 className="text-sm font-bold text-gray-900">Labour cost</h2>
+      <p className="text-[11px] text-gray-400 mb-2.5">Set by admin for {brand.name}{methodName ? ` · ${methodName}` : ''}. This is your earning on this job.</p>
+      <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-2.5 flex items-center justify-between gap-3">
+        <span className="min-w-0">
+          <span className="block text-[13px] font-bold text-gray-900">Putty, primer &amp; paint</span>
+          <span className="block text-[11px] text-gray-500">per sq ft, for each coat</span>
+        </span>
+        <span className="text-lg font-bold text-gray-900 shrink-0">₹{rate}</span>
+      </div>
+      {rate <= 0 && (
+        <p className="mt-2 text-[11px] text-amber-600">Admin has not set the labour rate for {brand.name} — no labour will be charged.</p>
+      )}
+      {s && (
+        <div className="mt-3 border-t border-gray-100 pt-2.5 space-y-1">
+          {[['Paint', s.paint], ['Putty', s.putty], ['Primer', s.primer], ['Exterior paint', s.exterior]].filter(([, v]) => Number(v) > 0).map(([k, v]) => (
+            <div key={k} className="flex justify-between text-xs text-gray-600"><span>{k}</span><span className="font-semibold text-gray-900">{money(v)}</span></div>
+          ))}
+          <div className="flex justify-between border-t border-gray-100 pt-1.5 text-sm font-bold text-gray-900"><span>Your labour total</span><span>{money(s.total)}</span></div>
+        </div>
+      )}
+    </section>
+  );
+};
+
 // ─── Main ─────────────────────────────────────────────────────────────────────
 const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
   const [step, setStep] = useState(1);
   const [rooms, setRooms] = useState([]);
   const [brands, setBrands] = useState([]);
+  const [methods, setMethods] = useState([]);      // how the paint goes on (Roller / Spray ...)
+  const [methodId, setMethodId] = useState('');
   const [brandId, setBrandId] = useState('');
   const [tierId, setTierId] = useState('');
+  const [extOpen, setExtOpen] = useState(false);   // the "Add exterior" page
   const [colors, setColors] = useState([]);
   const [putty, setPutty] = useState({ single: 0, double: 0, triple: 0 });
   const [primer, setPrimer] = useState({ single: 0, double: 0, triple: 0 });
@@ -676,6 +817,8 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
         setPaints(paintRes?.success ? (paintRes.data || []) : []);
         const list = brandRes?.success ? (brandRes.data || []).filter((b) => (b.tiers || []).length > 0) : [];
         setBrands(list);
+        const methodList = brandRes?.success ? (brandRes.methods || []) : [];
+        setMethods(methodList);
 
         const q = existing?.success ? existing.data : null;
         if (q && q.status) {
@@ -689,11 +832,14 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
           }));
           setRooms(loaded);
           setPickedAddOns((q.vendorExtras?.addOns || []).map((a) => ({ addOnId: String(a.addOnId), qty: a.qty || 1 })));
-          const first = loaded.find((r) => r.brandId && r.tierId);
+          const first = loaded.find((r) => !isExteriorBlock(r) && r.brandId && r.tierId);
           if (first) { setBrandId(String(first.brandId)); setTierId(String(first.tierId)); }
+          if (q.applicationMethod?.methodId) setMethodId(String(q.applicationMethod.methodId));
+          else if (methodList.length === 1) setMethodId(String(methodList[0]._id));
           setDetails({ painterDays: q.painterDays || 0, jobStartDate: q.jobStartDate ? new Date(q.jobStartDate).toISOString().split('T')[0] : '' });
           if (q.rooms?.length) setStep(q.status === 'DRAFT' ? 1 : 3);
         } else {
+          if (methodList.length === 1) setMethodId(String(methodList[0]._id));
           const t = await getTemplateForConsultation(consultation._id);
           if (!cancelled && t?.success && t.data?.rooms?.length) {
             setRooms(t.data.rooms.map(createRoomFromTemplate));
@@ -724,18 +870,35 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
 
   const readOnly = !!quoteStatus && !EDITABLE.includes(quoteStatus);
   const alreadySent = quoteStatus === 'SENT_TO_CUSTOMER' || (!!quote?.customerSharedAt && !readOnly);
-  const chosenBrand = brands.find((b) => String(b._id) === String(brandId));
+  // only the brands admin allows with the chosen method (no method chosen = all of them)
+  const methodBrands = useMemo(
+    () => brands.filter((b) => !methodId || !(b.applicationMethodIds || []).length || (b.applicationMethodIds || []).includes(String(methodId))),
+    [brands, methodId]
+  );
+  const chosenMethod = methods.find((m) => String(m._id) === String(methodId));
+  const chosenBrand = methodBrands.find((b) => String(b._id) === String(brandId));
   const chosenTier = chosenBrand?.tiers.find((t) => String(t._id) === String(tierId));
+  const exteriorPaints = extras.exteriorPaints || [];
 
-  const withPaint = useCallback((list) => list.map((r) => ({ ...r, brandId: brandId || '', tierId: tierId || '' })), [brandId, tierId]);
+  // an exterior block keeps its own paint — the room brand / tier never goes on it
+  const withPaint = useCallback(
+    (list) => list.map((r) => (isExteriorBlock(r) ? r : { ...r, brandId: brandId || '', tierId: tierId || '' })),
+    [brandId, tierId]
+  );
   const totalArea = useMemo(() => Math.round(rooms.reduce((s, r) => s + roomArea(r), 0) * 100) / 100, [rooms]);
-  const measuredRooms = useMemo(() => rooms.filter(roomMeasured), [rooms]);
+  const interiorRooms = useMemo(() => rooms.filter((r) => !isExteriorBlock(r)), [rooms]);
+  const measuredRooms = useMemo(() => interiorRooms.filter(roomMeasured), [interiorRooms]);
+  const extBlock = useMemo(() => rooms.find(isExteriorBlock) || null, [rooms]);
+  const extArea = extBlock ? roomArea(extBlock) : 0;
+  // the brand + tier are only needed when a room is being painted; an exterior-only quote does not need them
+  const needsBrand = measuredRooms.length > 0;
 
   const priceNow = useCallback(async () => {
     const payload = {
       consultationId: consultation._id,
       rooms: stripLocalIds(withPaint(rooms)),
       extraAddOns: pickedAddOns,
+      applicationMethodId: methodId || null,
       discount: { type: 'NONE', value: 0, reason: '' },
       painterCategory: 'POD',
       painterDays: Number(details.painterDays) || 0,
@@ -757,14 +920,14 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
     } finally {
       setPricing(false);
     }
-  }, [consultation._id, rooms, details, withPaint, pickedAddOns]);
+  }, [consultation._id, rooms, details, withPaint, pickedAddOns, methodId]);
 
   // live price: re-calculated shortly after any change, once there is something measured
   useEffect(() => {
     if (!ready.current || loading || totalArea <= 0 || readOnly) return undefined;
     const t = setTimeout(() => { priceNow(); }, 700);
     return () => clearTimeout(t);
-  }, [rooms, brandId, tierId, details, totalArea, loading, priceNow, readOnly, pickedAddOns]);
+  }, [rooms, brandId, tierId, methodId, details, totalArea, loading, priceNow, readOnly, pickedAddOns]);
 
   const updateRoom = (id, next) => setRooms((list) => list.map((r) => (r._localId === id ? next : r)));
   const removeRoom = (id) => setRooms((list) => list.filter((r) => r._localId !== id));
@@ -785,12 +948,35 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
     })));
   };
 
+  // Roller / Spray is chosen once for the whole quotation; a brand that is not for the new method
+  // (and its colours) cannot stay picked.
+  const pickMethod = (id) => {
+    const next = String(id);
+    setMethodId(next);
+    const stillOk = brands.some((b) => String(b._id) === String(brandId) && (!(b.applicationMethodIds || []).length || (b.applicationMethodIds || []).includes(next)));
+    if (brandId && !stillOk) pickBrand('');
+  };
+
+  // the exterior block: added once, edited on its own page
+  const addExterior = () => {
+    const block = createExteriorBlock();
+    setRooms((list) => [...list, block]);
+    setExtOpen(true);
+  };
+  const removeExterior = () => {
+    if (!extBlock) return;
+    if (!window.confirm('Remove the exterior from this quotation?')) return;
+    setRooms((list) => list.filter((r) => r._localId !== extBlock._localId));
+    setExtOpen(false);
+  };
+
   const goNext = () => {
     if (step === 1) {
       if (totalArea <= 0) return toast.error('Enter the length and height of at least one wall');
     }
     if (step === 2) {
-      if (!chosenTier) return toast.error('Choose the paint brand and tier');
+      if (methods.length > 0 && !methodId) return toast.error('Choose how the paint goes on (Roller / Spray)');
+      if (needsBrand && !chosenTier) return toast.error('Choose the paint brand and tier');
     }
     setStep((s) => Math.min(3, s + 1));
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -798,14 +984,16 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
   const goBack = () => { setStep((s) => Math.max(1, s - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const gotoStep = (n) => {
     if (n > 1 && totalArea <= 0) return toast.error('Measure the walls first');
-    if (n > 2 && !chosenTier) return toast.error('Choose the paint brand and tier first');
+    if (n > 2 && needsBrand && !chosenTier) return toast.error('Choose the paint brand and tier first');
     setStep(n);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const submit = async () => {
     if (totalArea <= 0) return toast.error('Enter the wall sizes first');
-    if (!chosenTier) return toast.error('Choose the paint brand and tier');
+    if (methods.length > 0 && !methodId) return toast.error('Choose how the paint goes on (Roller / Spray)');
+    if (needsBrand && !chosenTier) return toast.error('Choose the paint brand and tier');
+    if (extBlock && extArea > 0 && !extBlock.exteriorPaintId) return toast.error('Choose the exterior paint');
     setSubmitting(true);
     try {
       const priced = await priceNow();
@@ -902,8 +1090,8 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
             <div>
               <h2 className="text-[11px] font-bold text-gray-400 uppercase tracking-wider px-1 mb-2">Step 1 · Measure rooms &amp; walls</h2>
               <div className="space-y-3">
-                {rooms.map((r) => (
-                  <MeasureRoom key={r._localId} room={r} readOnly={readOnly} extras={extras} onChange={(next) => updateRoom(r._localId, next)} onRemove={rooms.length > 1 ? () => removeRoom(r._localId) : null} />
+                {interiorRooms.map((r) => (
+                  <MeasureRoom key={r._localId} room={r} readOnly={readOnly} extras={extras} onChange={(next) => updateRoom(r._localId, next)} onRemove={interiorRooms.length > 1 ? () => removeRoom(r._localId) : null} />
                 ))}
               </div>
               {!readOnly && (
@@ -920,13 +1108,34 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
         {/* ─── STEP 2 ─── */}
         {step === 2 && (
           <>
+            {/* how the paint goes on: one choice for the whole quotation */}
+            {methods.length > 0 && (
+              <section className="bg-white rounded-2xl border border-gray-200 p-4">
+                <h2 className="text-sm font-bold text-gray-900">How will you paint?</h2>
+                <p className="text-[11px] text-gray-400 mb-3">One for the whole quotation. Only the brands admin allows with it are shown below.</p>
+                <div className="flex flex-wrap gap-2">
+                  {methods.map((m) => {
+                    const on = String(m._id) === String(methodId);
+                    return (
+                      <button key={m._id} type="button" disabled={readOnly} onClick={() => pickMethod(m._id)}
+                        className={`px-4 py-2 rounded-full text-xs font-bold border transition ${on ? 'text-white border-transparent' : 'bg-white text-gray-600 border-gray-200'}`}
+                        style={on ? { background: RED } : undefined}>{m.name}</button>
+                    );
+                  })}
+                </div>
+                {!methodId && <p className="mt-2 text-[11px] text-amber-600">Choose one to see the brands and the labour cost.</p>}
+              </section>
+            )}
+
             <section className="bg-white rounded-2xl border border-gray-200 p-4">
               <h2 className="text-sm font-bold text-gray-900">Paint brand &amp; tier</h2>
-              <p className="text-[11px] text-gray-400 mb-3">Used for every room. Colours below are of the brand you pick.</p>
-              {brands.length === 0 ? <p className="text-xs text-amber-600">Admin has not added any brand rates yet.</p> : (
+              <p className="text-[11px] text-gray-400 mb-3">Used for every room. The rate is the paint; the labour is shown below. Colours are of the brand you pick.</p>
+              {brands.length === 0 ? <p className="text-xs text-amber-600">Admin has not added any brand rates yet.</p> : methodBrands.length === 0 ? (
+                <p className="text-xs text-amber-600">No brand is set up for {chosenMethod?.name || 'this method'} yet. Pick another method, or ask admin to allow a brand for it.</p>
+              ) : (
                 <div className="space-y-3">
                   <div className="flex flex-wrap gap-2">
-                    {brands.map((b) => {
+                    {methodBrands.map((b) => {
                       const on = String(b._id) === String(brandId);
                       return <button key={b._id} type="button" disabled={readOnly} onClick={() => pickBrand(b._id)} className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition ${on ? 'text-white border-transparent' : 'bg-white text-gray-600 border-gray-200'}`} style={on ? { background: RED } : undefined}>{b.name}</button>;
                     })}
@@ -938,7 +1147,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
                         return (
                           <button key={t._id} type="button" disabled={readOnly} onClick={() => setTierId(String(t._id))} className={`text-left rounded-xl border p-3 transition ${on ? 'bg-[#FBEEED]' : 'bg-white border-gray-200'}`} style={on ? { borderColor: RED } : undefined}>
                             <p className="text-xs font-bold text-gray-900 flex items-center justify-between">{t.name} {on && <FiCheck style={{ color: RED }} />}</p>
-                            <p className="text-[11px] font-semibold text-gray-500">₹{t.ratePerSqft} <span className="font-medium text-gray-400">/ sq ft</span></p>
+                            <p className="text-[11px] font-semibold text-gray-500">₹{t.ratePerSqft} <span className="font-medium text-gray-400">/ sq ft paint</span></p>
                           </button>
                         );
                       })}
@@ -948,15 +1157,46 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
               )}
             </section>
 
+            {/* what the vendor earns: the admin's labour rates and the running total */}
+            {chosenTier && <LabourCard brand={chosenBrand} methodName={chosenMethod?.name} labourSummary={quote?.labourSummary} />}
+
             <div>
               <h2 className="text-[11px] font-bold text-gray-400 uppercase tracking-wider px-1 mb-2">Step 2 · Putty, paint &amp; colour for each wall</h2>
-              {!chosenTier ? (
+              {!chosenTier && needsBrand ? (
                 <p className="text-xs text-gray-400 bg-white rounded-2xl border border-gray-200 px-4 py-6 text-center">Choose the brand and tier above to set each wall's finish.</p>
               ) : (
                 <div className="space-y-3">
                   {measuredRooms.map((r) => <FinishRoom key={r._localId} room={r} colors={colors} putty={putty} primer={primer} extraFinishes={extraFinishes} readOnly={readOnly} onChange={(next) => updateRoom(r._localId, next)} />)}
                   <OpeningsPaint rooms={measuredRooms} paints={paints} readOnly={readOnly} onChange={updateRoom} />
                   <ExtrasSection extras={extras} picked={pickedAddOns} setPicked={setPickedAddOns} readOnly={readOnly} />
+
+                  {/* Add exterior: the outside of the building, on its own page */}
+                  <section className="bg-white rounded-2xl border border-gray-200 p-4">
+                    <h3 className="text-sm font-bold text-gray-900">Exterior</h3>
+                    <p className="text-[11px] text-gray-400 mt-0.5">The outside of the building — front, back and sides — with its own exterior paint.</p>
+                    {!extBlock ? (
+                      <button type="button" disabled={readOnly} onClick={addExterior}
+                        className="mt-3 w-full rounded-xl border border-dashed py-3 text-xs font-bold disabled:opacity-40 flex items-center justify-center gap-1.5"
+                        style={{ borderColor: RED, color: RED }}>
+                        <FiPlus /> Add exterior
+                      </button>
+                    ) : (
+                      <button type="button" onClick={() => setExtOpen(true)}
+                        className="mt-3 w-full flex items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-left active:bg-gray-50">
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[13px] font-bold text-gray-900">{extArea ? `${extArea} sq ft` : 'No size yet'}</span>
+                          <span className="block text-[11px] text-gray-500 truncate">
+                            {exteriorPaints.find((p) => String(p._id) === String(extBlock.exteriorPaintId || ''))?.name || 'Choose the exterior paint'}
+                            {` · ${(extBlock.walls || []).length} side${(extBlock.walls || []).length === 1 ? '' : 's'}`}
+                          </span>
+                        </span>
+                        <FiArrowRight className="text-gray-400 shrink-0" />
+                      </button>
+                    )}
+                    {extBlock && extArea > 0 && !extBlock.exteriorPaintId && (
+                      <p className="mt-2 text-[11px] text-amber-600">Choose the exterior paint — the exterior is not priced without it.</p>
+                    )}
+                  </section>
                 </div>
               )}
             </div>
@@ -1011,6 +1251,40 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
                     </section>
                   );
                 })}
+
+                {/* the exterior block, priced with its own paint */}
+                {extBlock && extArea > 0 && (() => {
+                  const server = sentRooms.find((x) => x.blockType === 'EXTERIOR') || null;
+                  const paint = exteriorPaints.find((p) => String(p._id) === String(extBlock.exteriorPaintId || ''));
+                  return (
+                    <section className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
+                      <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-gray-900 truncate">Exterior</p>
+                          <p className="text-[11px] text-gray-400">{extArea} sq ft · {paint ? `${paint.name} @ ₹${paint.ratePerSqft}` : 'no paint chosen'}</p>
+                        </div>
+                        {server?.pricing?.cost > 0 && <span className="text-sm font-bold text-gray-900 shrink-0">{money(server.pricing.cost)}</span>}
+                      </div>
+                      <ul className="divide-y divide-gray-50">
+                        {(extBlock.walls || []).filter(isMeasured).map((w) => (
+                          <li key={w._localId} className={`px-4 py-2.5 ${w.paintingRequired === false ? 'opacity-50' : ''}`}>
+                            <p className="text-xs font-bold text-gray-800">{w.name} <span className="font-medium text-gray-400">· {w.width}×{w.height}{sumDeductions(w) ? ` − ${sumDeductions(w)}` : ''} = {wallNet(w)} sq ft</span></p>
+                            <p className="text-[11px] text-gray-500 truncate">
+                              {w.paintingRequired === false ? 'Not painted' : [
+                                w.puttyCoats ? `Putty ${coatLabel(w.puttyCoats)}` : 'No putty',
+                                w.primerCoats ? `Primer ${coatLabel(w.primerCoats)}` : '',
+                                `paint ${coatLabel(Number(w.paintCoats) === 1 ? 1 : 2)}`
+                              ].filter(Boolean).join(' · ')}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                      {server && (server.cost || server.materialList) && (
+                        <div className="border-t border-gray-100 bg-gray-50/60 p-3"><RoomSummary room={server} /></div>
+                      )}
+                    </section>
+                  );
+                })()}
               </div>
             </div>
 
@@ -1046,6 +1320,9 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
                   {Number(summary.discount) > 0 && <div className="flex justify-between text-emerald-600"><span>Discount</span><span>−{money(summary.discount)}</span></div>}
                   <div className="flex justify-between text-gray-500 pt-1 border-t border-gray-100"><span>GST ({quote?.gst?.gstPercentage || 18}%) included</span><span>{money(summary.gst)}</span></div>
                   <div className="flex justify-between pt-2 border-t border-gray-100 font-bold text-gray-900 text-base"><span>Total</span><span>{money(summary.grandTotal)}</span></div>
+                  {Number(quote?.labourSummary?.total) > 0 && (
+                    <div className="flex justify-between text-emerald-700 text-xs pt-1"><span>Of which your labour</span><span className="font-bold">{money(quote.labourSummary.total)}</span></div>
+                  )}
                   {unpriced.length > 0 && !pricing && <p className="text-[11px] text-amber-600 pt-1">Pick a brand and tier to price: {unpriced.join(', ')}</p>}
                   {breakdown && Number(breakdown.others) > 0 && null}
                 </div>
@@ -1069,7 +1346,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
                 {step === 1 ? 'Next: finish & colour' : 'Next: review'} <FiArrowRight />
               </button>
             ) : (
-              <button type="button" onClick={submit} disabled={readOnly || submitting || pricing || totalArea <= 0 || !chosenTier}
+              <button type="button" onClick={submit} disabled={readOnly || submitting || pricing || totalArea <= 0 || (needsBrand && !chosenTier)}
                 className="px-6 py-3 rounded-xl text-white text-sm font-bold disabled:opacity-40 flex items-center gap-2" style={{ background: RED }}>
                 <FiSend /> {readOnly ? 'Accepted' : submitting ? 'Sending…' : (alreadySent ? 'Update & resend' : 'Send to customer')}
               </button>
@@ -1077,6 +1354,21 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
           </div>
         </div>
       </div>
+
+      {/* "Add exterior": its own page over everything else */}
+      {extOpen && extBlock && (
+        <ExteriorSheet
+          block={extBlock}
+          paints={exteriorPaints}
+          putty={putty}
+          primer={primer}
+          extras={extras}
+          readOnly={readOnly}
+          onChange={(next) => updateRoom(extBlock._localId, next)}
+          onRemove={removeExterior}
+          onClose={() => setExtOpen(false)}
+        />
+      )}
     </div>
   );
 };

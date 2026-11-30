@@ -76,7 +76,7 @@ test('room-wise + wall-wise finish, seepage and crack seal: saved on the quotati
   const customerCopy = JSON.parse(JSON.stringify(mine.body.data[0].quotationId));
   assert.strictEqual(customerCopy.rooms.length, 2);
   assert.strictEqual(customerCopy.rooms[0].cost.paint, 500 * 20);
-  for (const key of ['materialList', 'materials', 'products', 'versions']) assert.ok(!(key in customerCopy), `${key} must not reach the customer`);
+  for (const key of ['materialList', 'materials', 'products', 'versions', 'labourSummary']) assert.ok(!(key in customerCopy), `${key} must not reach the customer`);
   assert.ok(customerCopy.rooms.every((r) => !('materialList' in r)), 'no per-room material list either');
   assert.ok((await PaintingQuotation.findById(q._id)).materialList.rows.length, 'the painter and admin still have it');
 

@@ -15,11 +15,14 @@ const canRevealConsultationPhone = (status, maskingEnabled) =>
 
 // The material a job needs (list, quantities, packs, product lines) is for the painter and admin only:
 // it is removed from the customer's copy of a quotation. `versions` goes too, as its snapshots repeat it.
+// So is `labourSummary`: that is what the vendor earns, which is nobody's business but ours and theirs
+// (the customer still sees every amount on their bill, labour included, through the price breakdown).
 const hideMaterials = (quotation) => {
   delete quotation.materialList;
   delete quotation.materials;
   delete quotation.products;
   delete quotation.versions;
+  delete quotation.labourSummary;
   (quotation.rooms || []).forEach((room) => { delete room.materialList; });
 };
 

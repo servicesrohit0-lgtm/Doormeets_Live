@@ -1,7 +1,8 @@
 const mongoose = require('mongoose');
 
 // A brand's price list in one line each: a tier (Economy / Premium / Luxury, or a finish) and what
-// 1 sq ft costs with it — paint AND labour together. This is all the admin sets per brand.
+// 1 sq ft of PAINT costs with it. The painter's labour is not in this rate — it is the `labour`
+// block below, which the admin fills in per brand.
 const tierSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   ratePerSqft: { type: Number, required: true, min: 0 },
@@ -20,6 +21,15 @@ const paintBrandSchema = new mongoose.Schema({
   },
   description: { type: String, default: '' },
   tiers: { type: [tierSchema], default: [] },
+  // How this paint may be put on the wall (PaintApplicationMethod: Roller, Spray ...). The vendor
+  // picks one method for the whole quotation and then only sees the brands that allow it.
+  // Empty = the brand works with every method (how every brand made before this field behaves).
+  applicationMethodIds: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'PaintApplicationMethod' }], default: [] },
+  // The painter's labour with this brand: ONE rate per sq ft, for ONE coat. It is charged on putty,
+  // primer and the paint alike — each on its own area x the coats the vendor set.
+  labour: {
+    ratePerSqft: { type: Number, default: 0, min: 0 }
+  },
   status: { type: Boolean, default: true },
   displayOrder: { type: Number, default: 0 },
   isDeleted: { type: Boolean, default: false },

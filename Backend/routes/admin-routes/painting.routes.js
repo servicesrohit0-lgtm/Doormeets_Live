@@ -62,6 +62,22 @@ router.route('/painting/rate-card')
   .get(getRateCard)
   .put(updateRateCard);
 
+// Application methods (Roller / Spray ...) and exterior paints
+const paintCatalog = require('../../controllers/adminControllers/paintingCatalogController');
+router.route('/painting/application-methods')
+  .get(paintCatalog.getApplicationMethods)
+  .post(paintCatalog.createApplicationMethod);
+router.route('/painting/application-methods/:id')
+  .put(paintCatalog.updateApplicationMethod)
+  .delete(paintCatalog.deleteApplicationMethod);
+
+router.route('/painting/exterior-paints')
+  .get(paintCatalog.getExteriorPaints)
+  .post(paintCatalog.createExteriorPaint);
+router.route('/painting/exterior-paints/:id')
+  .put(paintCatalog.updateExteriorPaint)
+  .delete(paintCatalog.deleteExteriorPaint);
+
 // Paint colours (per brand): name, code, swatch / image, extra ₹/sq ft
 const paintColors = require('../../controllers/adminControllers/paintingColorController');
 router.route('/painting/colors').get(paintColors.getColors).post(paintColors.createColor);

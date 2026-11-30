@@ -46,9 +46,9 @@ const PacksEditor = ({ value = [], onChange, onSave, defaultUnit = 'L', disabled
   };
 
   return (
-    <div className={`rounded-xl border border-dashed p-3 ${status === 'saved' ? 'border-emerald-300 bg-emerald-50/40' : status === 'dirty' ? 'border-amber-300 bg-amber-50/40' : 'border-gray-200 bg-gray-50/60'}`}>
+    <div className={`rounded-lg border p-3 ${status === 'saved' ? 'border-emerald-200 bg-emerald-50/40' : status === 'dirty' ? 'border-amber-200 bg-amber-50/40' : 'border-gray-200 bg-gray-50'}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[11px] font-bold text-gray-500">Coverage of each pack <span className="font-medium text-gray-400">(for the material list)</span></p>
+        <p className="text-xs font-medium text-gray-600">Coverage of each pack <span className="font-normal text-gray-400">(used for the material list)</span></p>
         {onSave && !disabled && (
           <div className="flex items-center gap-2">
             {status === 'saved' && <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600"><FiCheck /> Saved</span>}
@@ -65,13 +65,13 @@ const PacksEditor = ({ value = [], onChange, onSave, defaultUnit = 'L', disabled
         {rows.map((r, i) => (
           <div key={i} className="flex flex-wrap items-center gap-2">
             <input type="number" min="0" step="any" value={r.size} disabled={disabled} onChange={(e) => set(i, { size: e.target.value })} placeholder="Size"
-              className="w-20 border border-gray-200 rounded-lg px-2.5 py-2 text-sm outline-none focus:border-blue-500 bg-white" />
-            <select value={r.unit} disabled={disabled} onChange={(e) => set(i, { unit: e.target.value })} className="border border-gray-200 rounded-lg px-2 py-2 text-sm outline-none focus:border-blue-500 bg-white">
+              className="h-8 w-20 rounded-md border border-gray-300 bg-white px-2.5 text-[13px] outline-none focus:border-blue-600" />
+            <select value={r.unit} disabled={disabled} onChange={(e) => set(i, { unit: e.target.value })} className="h-8 rounded-md border border-gray-300 bg-white px-2 text-[13px] outline-none focus:border-blue-600">
               {units.map((u) => <option key={u} value={u}>{u}</option>)}
             </select>
             <span className="text-xs text-gray-400">covers</span>
             <input type="number" min="0" step="any" value={r.coverageSqft} disabled={disabled} onChange={(e) => set(i, { coverageSqft: e.target.value })} placeholder="Area"
-              className="w-24 border border-gray-200 rounded-lg px-2.5 py-2 text-sm outline-none focus:border-blue-500 bg-white" />
+              className="h-8 w-24 rounded-md border border-gray-300 bg-white px-2.5 text-[13px] outline-none focus:border-blue-600" />
             <span className="text-xs text-gray-400">sq ft</span>
             {!disabled && <button type="button" onClick={() => change(rows.filter((_, idx) => idx !== i))} className="p-1.5 rounded-lg text-red-400 hover:bg-red-50" title="Remove"><FiTrash2 className="w-3.5 h-3.5" /></button>}
           </div>

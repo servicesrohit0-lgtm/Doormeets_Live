@@ -1,5 +1,7 @@
 const PaintBrand = require('../models/PaintBrand');
 const PaintColor = require('../models/PaintColor');
+const PaintApplicationMethod = require('../models/PaintApplicationMethod');
+const ExteriorPaint = require('../models/ExteriorPaint');
 const { computeWallArea } = require('./paintingRoomCalculator');
 const { buildMaterialList } = require('./paintingMaterials');
 
@@ -8,9 +10,16 @@ const { buildMaterialList } = require('./paintingMaterials');
  *
  *     painted area (sq ft)  x  the rate of the brand + tier the vendor picked for that room
  *
- * Admin sets one number per brand tier (paint AND labour together, per sq ft), plus the few
- * extras on the rate card (waterproofing per sq ft, one delivery charge, GST). There is no litre /
- * coverage / pack-size / labour-rate maths any more.
+ * Admin sets one number per brand tier (the PAINT, per sq ft), plus the few extras on the rate card
+ * (waterproofing per sq ft, one delivery charge, GST). There is no litre / coverage / pack-size maths
+ * any more.
+ *
+ * LABOUR is its own set of lines, and it is what the vendor earns from the job:
+ *     putty / primer / paint   area x coats x the ONE labour rate admin set on that brand
+ *     exterior paint           area x coats x that exterior paint's own labour rate
+ * Putty and primer cost the same inside and outside, so an exterior face uses the quotation's brand
+ * labour rate for them. The application method (Roller / Spray, one for the whole quotation) decides
+ * which brands may be used, and is kept on the quote.
  *
  * Areas are always recomputed here from the raw wall dimensions — a net area sent by the client is
  * ignored — exactly as paintingRoomCalculator does. The result is handed to computeQuotationDetails
@@ -31,12 +40,54 @@ const waterproofingAreaOf = (item) => {
 /**
  * @param {Array}  roomsInput raw rooms from the vendor app
  * @param {Object} rateCard   PaintingRateCard doc (or plain object): { deliveryCharge, waterproofing:[{type,label,pricePerSqft}] }
- * @returns {Promise<Object>} { rooms, property, productsInput, additionalChargesInput, deliveryCharge, categoryBreakdown, totals, unpricedRooms }
+ * @param {Object} extrasInput { seepage, addOns, applicationMethodId }
+ * @returns {Promise<Object>} { rooms, property, productsInput, additionalChargesInput, deliveryCharge, categoryBreakdown, totals, unpricedRooms, applicationMethod, labourSummary }
  */
 const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInput = {}) => {
   const brandIds = [...new Set((roomsInput || []).map((r) => r.brandId).filter(Boolean).map(String))];
   const brands = brandIds.length ? await PaintBrand.find({ _id: { $in: brandIds }, isDeleted: false }).lean() : [];
   const brandMap = new Map(brands.map((b) => [String(b._id), b]));
+
+  // ── How the paint goes on (Roller / Spray ...): one method for the whole quotation ──
+  const methodId = extrasInput?.applicationMethodId ? String(extrasInput.applicationMethodId) : '';
+  const methodDoc = methodId ? await PaintApplicationMethod.findOne({ _id: methodId, isDeleted: false }).lean().catch(() => null) : null;
+  const applicationMethod = methodDoc
+    ? { methodId: methodDoc._id, name: methodDoc.name, labourRatePerSqft: 0 }
+    : { methodId: null, name: '', labourRatePerSqft: 0 };
+
+  // ── Exterior paints of the "Add exterior" blocks (their own paint AND labour rate per sq ft) ──
+  const extPaintIds = [...new Set((roomsInput || []).map((r) => r.exteriorPaintId).filter(Boolean).map(String))];
+  const extPaints = extPaintIds.length ? await ExteriorPaint.find({ _id: { $in: extPaintIds }, isDeleted: false }).lean() : [];
+  const extPaintMap = new Map(extPaints.map((p) => [String(p._id), p]));
+
+  /**
+   * The labour of one brand: ONE rate per sq ft per coat, charged on putty, primer and the paint
+   * alike (admin sets it on the brand).
+   */
+  const labourOf = (brandId) => {
+    const b = brandId ? brandMap.get(String(brandId)) : null;
+    const rate = Number(b?.labour?.ratePerSqft) || 0;
+    return { putty: rate, primer: rate, paint: rate };
+  };
+  // Putty / primer cost the same inside and outside, so an exterior face (which has no brand of its
+  // own) is charged the rate of the first brand the vendor picked in this quotation.
+  const defaultLabour = labourOf((roomsInput || []).find((r) => r.brandId && brandMap.has(String(r.brandId)))?.brandId);
+  applicationMethod.labourRatePerSqft = defaultLabour.paint;
+
+  // Labour lines of the whole quote: key -> { label, area (x coats), rate, cost }
+  const labourBuckets = new Map();
+  const labourTotals = { paint: 0, putty: 0, primer: 0, exterior: 0 };
+  /** Charge labour for one surface: `units` is area x coats. Returns the cost. */
+  const chargeLabour = (key, label, kind, units, rate) => {
+    const u = round2(units);
+    if (!(u > 0) || !(rate > 0)) return 0;
+    const cost = round2(u * rate);
+    const b = labourBuckets.get(key) || { label, kind, area: 0, cost: 0, rate };
+    b.area = round2(b.area + u); b.cost = round2(b.cost + cost);
+    labourBuckets.set(key, b);
+    labourTotals[kind] = round2((labourTotals[kind] || 0) + cost);
+    return cost;
+  };
 
   const wpRate = new Map((rateCard?.waterproofing || []).map((w) => [w.type, { rate: Number(w.pricePerSqft) || 0, label: w.label || w.type }]));
   // paints for doors / windows (admin's list); an inactive or deleted one is not charged
@@ -65,7 +116,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
   const materialBuckets = new Map();
   // `cur` is the room being worked on: what it costs and the material it needs (shown room by room)
   let cur = null;
-  const newRoomAcc = () => ({ materials: new Map(), cost: { paint: 0, putty: 0, primer: 0, finishes: 0, colour: 0, openings: 0, waterproofing: 0, seepage: 0, crackSeal: 0 } });
+  const newRoomAcc = () => ({ materials: new Map(), cost: { paint: 0, putty: 0, primer: 0, finishes: 0, colour: 0, openings: 0, waterproofing: 0, seepage: 0, crackSeal: 0, labourPaint: 0, labourPutty: 0, labourPrimer: 0 } });
   const addMaterial = (key, group, name, detail, area, packs, unitHint) => {
     if (!(area > 0)) return;
     [materialBuckets, cur && cur.materials].filter(Boolean).forEach((map) => {
@@ -87,18 +138,42 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
   const colorBuckets = new Map(); // colour id -> { name, code, area, cost, rate }
   let finishTotal = 0;
 
-  /** Price the finish of one painted surface of `area` sq ft in a room of `brandId`. */
-  const finishOf = (item, area, brandId, tierId) => {
+  /**
+   * Price the finish of one painted surface of `area` sq ft in a room of `brandId`.
+   * `ctx` carries the labour rates to use and, on an exterior face, the exterior paint.
+   */
+  const finishOf = (item, area, brandId, tierId, ctx = {}) => {
+    const labour = ctx.labour || defaultLabour;
+    const extPaint = ctx.extPaint || null;
     const coats = Math.min(10, Math.max(0, Math.floor(Number(item.puttyCoats) || 0)));
     const primerCoats = Math.min(10, Math.max(0, Math.floor(Number(item.primerCoats) || 0)));
     const paintCoats = Number(item.paintCoats) === 1 ? 1 : 2;
-    const out = { puttyCoats: coats, primerCoats, primerRate: 0, primerCost: 0, extraCoats: {}, extraCost: 0, paintCoats, puttyRate: 0, puttyCost: 0, colorId: null, colorName: '', colorCode: '', colorHex: '', colorImage: '', colorRate: 0, colorCost: 0 };
+    const out = { puttyCoats: coats, primerCoats, primerRate: 0, primerCost: 0, extraCoats: {}, extraCost: 0, paintCoats, puttyRate: 0, puttyCost: 0, colorId: null, colorName: '', colorCode: '', colorHex: '', colorImage: '', colorRate: 0, colorCost: 0, labourCost: 0 };
     if (!(area > 0)) return out;
+
+    // ── the painter's labour on this surface: area x coats x the admin's rate ──
+    if (extPaint) {
+      out.labourCost = round2(out.labourCost + chargeLabour(`labour:ext:${extPaint._id}`, `Labour – ${extPaint.name} (exterior)`, 'exterior', area * paintCoats, Number(extPaint.labourRatePerSqft) || 0));
+    } else {
+      out.labourCost = round2(out.labourCost + chargeLabour(`labour:paint:${brandId || 'none'}`, `Labour – paint${applicationMethod.name ? ` (${applicationMethod.name})` : ''}`, 'paint', area * paintCoats, labour.paint));
+    }
+    if (cur) cur.cost.labourPaint = round2(cur.cost.labourPaint + out.labourCost);
+    if (coats) {
+      const c = chargeLabour('labour:putty', 'Labour – putty', 'putty', area * coats, labour.putty);
+      out.labourCost = round2(out.labourCost + c);
+      if (cur) cur.cost.labourPutty = round2(cur.cost.labourPutty + c);
+    }
+    if (primerCoats) {
+      const c = chargeLabour('labour:primer', 'Labour – primer', 'primer', area * primerCoats, labour.primer);
+      out.labourCost = round2(out.labourCost + c);
+      if (cur) cur.cost.labourPrimer = round2(cur.cost.labourPrimer + c);
+    }
 
     // material: the paint (area x its hath) ...
     const brandDoc = brandId ? brandMap.get(String(brandId)) : null;
     const tierDoc = brandDoc && tierId ? (brandDoc.tiers || []).find((t) => String(t._id) === String(tierId)) : null;
-    if (tierDoc) addMaterial(`paint:${tierDoc._id}`, 'paint', `${brandDoc.name} ${tierDoc.name}`, 'Wall paint', area * paintCoats, tierDoc.packs, 'L');
+    if (extPaint) addMaterial(`paint:ext:${extPaint._id}`, 'paint', extPaint.name, 'Exterior paint', area * paintCoats, extPaint.packs, 'L');
+    else if (tierDoc) addMaterial(`paint:${tierDoc._id}`, 'paint', `${brandDoc.name} ${tierDoc.name}`, 'Wall paint', area * paintCoats, tierDoc.packs, 'L');
     // ... putty, primer and the admin's other finishes (area x their hath)
     if (coats) addMaterial('putty', 'putty', 'Putty', 'Wall putty', area * coats, rateCard?.puttyPacks, 'kg');
     if (primerCoats) addMaterial('primer', 'primer', 'Primer', 'Wall primer', area * primerCoats, rateCard?.primerPacks, 'L');
@@ -164,7 +239,12 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
   const pickFinish = (x) => Object.fromEntries(FINISH_FIELDS.map((k) => [k, x?.[k]]));
 
   const computedRooms = (roomsInput || []).map((room) => {
-    const scope = room.scope === 'EXTERIOR' ? 'EXTERIOR' : 'INTERIOR';
+    // An "Add exterior" block: its walls are the faces of the building and it is priced with an
+    // ExteriorPaint instead of a brand tier (its labour comes from that paint too).
+    const blockType = room.blockType === 'EXTERIOR' ? 'EXTERIOR' : 'ROOM';
+    const extPaint = blockType === 'EXTERIOR' && room.exteriorPaintId ? extPaintMap.get(String(room.exteriorPaintId)) || null : null;
+    const scope = blockType === 'EXTERIOR' || room.scope === 'EXTERIOR' ? 'EXTERIOR' : 'INTERIOR';
+    const ctx = { labour: blockType === 'EXTERIOR' ? defaultLabour : labourOf(room.brandId), extPaint };
     cur = newRoomAcc();
     // ROOM mode: one setting for the room, every wall (and the ceiling) follows it. WALL mode: each wall as the vendor set it.
     const roomWise = room.finishMode === 'ROOM' && room.finish && typeof room.finish === 'object';
@@ -229,7 +309,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
         seepage = { enabled: true, width: sw, height: sh, area: sArea, rate: seepageRate, cost: sCost, crackSealArea: cArea, crackSealRate: crackRate, crackSealCost: cCost };
       }
 
-      const finish = finishOf(wall, paintedArea, room.brandId, room.tierId);
+      const finish = finishOf(wall, paintedArea, room.brandId, room.tierId, ctx);
       return {
         ...wall,
         ...finish,
@@ -254,7 +334,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
       const required = ceiling.paintingRequired !== false;
       roomCeilingArea = required ? gross : 0;
       ceilingArea += roomCeilingArea;
-      const finish = finishOf(withRoomFinish(ceiling), roomCeilingArea, room.brandId, room.tierId);
+      const finish = finishOf(withRoomFinish(ceiling), roomCeilingArea, room.brandId, room.tierId, ctx);
       ceiling = {
         ...ceiling,
         ...finish,
@@ -267,11 +347,22 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     const wallsPainted = round2(walls.reduce((s, w) => s + (w.paintingRequired ? w.netArea : 0), 0));
     const roomPainted = round2(wallsPainted + roomCeilingArea);
 
-    // Price this room: its painted area (walls + ceiling) x the picked brand tier's rate.
+    // Price this room: its painted area (walls + ceiling) x the picked rate — the brand tier's rate
+    // for a room, or the chosen exterior paint's rate for an "Add exterior" block.
     const brand = room.brandId ? brandMap.get(String(room.brandId)) : null;
     const tier = brand && room.tierId ? (brand.tiers || []).find((t) => String(t._id) === String(room.tierId)) : null;
     let pricing = null;
-    if (tier && roomPainted > 0) {
+    if (extPaint && roomPainted > 0) {
+      const rate = Number(extPaint.ratePerSqft) || 0;
+      const cost = round2(roomPainted * rate);
+      pricing = { brandName: extPaint.name, tierName: 'Exterior', ratePerSqft: rate, area: roomPainted, cost };
+      cur.cost.paint += cost;
+      const key = `ext:${extPaint._id}`;
+      const b = lineBuckets.get(key) || { brand: extPaint.name, tier: 'Exterior', scope: 'EXTERIOR', rate, area: 0, cost: 0 };
+      b.area = round2(b.area + roomPainted);
+      b.cost = round2(b.cost + cost);
+      lineBuckets.set(key, b);
+    } else if (tier && roomPainted > 0) {
       const rate = Number(tier.ratePerSqft) || 0;
       const cost = round2(roomPainted * rate);
       pricing = { brandName: brand.name, tierName: tier.name, ratePerSqft: rate, area: roomPainted, cost };
@@ -282,7 +373,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
       b.cost = round2(b.cost + cost);
       lineBuckets.set(key, b);
     } else if (roomPainted > 0) {
-      unpricedRooms.push(room.name || 'Room');
+      unpricedRooms.push(room.name || (blockType === 'EXTERIOR' ? 'Exterior' : 'Room'));
     }
 
     // Empty-string ids (an unpicked room from the app) must become null, or the ObjectId cast fails.
@@ -293,6 +384,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     cur = null;
     return {
       ...room, brandId: room.brandId || null, tierId: room.tierId || null, scope, walls, ceiling, sqft: roomPainted, pricing: pricing || undefined,
+      blockType, exteriorPaintId: extPaint ? extPaint._id : null,
       finishMode: roomWise ? 'ROOM' : 'WALL', finish: roomWise ? pickFinish(room.finish) : undefined, cost: rc, materialList: roomMaterials
     };
   });
@@ -302,11 +394,18 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
   let exteriorCost = 0;
   for (const b of lineBuckets.values()) {
     additionalChargesInput.push({
-      title: `${b.brand} ${b.tier} – ${b.scope === 'EXTERIOR' ? 'Exterior' : 'Interior'}`,
+      title: b.tier === 'Exterior' ? `${b.brand} – Exterior paint` : `${b.brand} ${b.tier} – ${b.scope === 'EXTERIOR' ? 'Exterior' : 'Interior'}`,
       amount: b.cost,
       remarks: `${b.area} sqft @ ₹${b.rate}/sqft`
     });
     if (b.scope === 'EXTERIOR') exteriorCost += b.cost; else interiorCost += b.cost;
+  }
+
+  // ── The painter's labour (what the vendor earns): area x coats x the admin's rate ──
+  const labourLines = [...labourBuckets.values()];
+  const labourTotal = round2(labourLines.reduce((t, b) => t + b.cost, 0));
+  for (const b of labourLines) {
+    additionalChargesInput.push({ title: b.label, amount: b.cost, remarks: `${b.area} sqft (area × coats) @ ₹${b.rate}/sqft` });
   }
 
   for (const b of wpBuckets.values()) {
@@ -384,14 +483,26 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     additionalChargesInput,
     deliveryCharge,
     categoryBreakdown: {
-      interiors: round2(interiorCost),
-      exteriors: round2(exteriorCost),
-      others: round2(waterproofingTotal + openingTotal + finishTotal + seepageTotal + crackSealCost + addOnTotal),
+      // labour sits with the work it belongs to: paint labour with the paint, putty / primer labour
+      // with the other finishes (where their material is already counted)
+      interiors: round2(interiorCost + labourTotals.paint),
+      exteriors: round2(exteriorCost + labourTotals.exterior),
+      others: round2(waterproofingTotal + openingTotal + finishTotal + seepageTotal + crackSealCost + addOnTotal + labourTotals.putty + labourTotals.primer),
       delivery: deliveryCharge
     },
-    totals: { labourCost: 0, waterproofingCost: round2(waterproofingTotal), openingPaintCost: round2(openingTotal), finishCost: round2(finishTotal) },
+    totals: { labourCost: labourTotal, waterproofingCost: round2(waterproofingTotal), openingPaintCost: round2(openingTotal), finishCost: round2(finishTotal) },
     unpricedRooms,
     vendorExtras,
+    applicationMethod,
+    labourSummary: {
+      total: labourTotal,
+      paint: round2(labourTotals.paint),
+      putty: round2(labourTotals.putty),
+      primer: round2(labourTotals.primer),
+      exterior: round2(labourTotals.exterior),
+      methodName: applicationMethod.name,
+      lines: labourLines.map((b) => ({ label: b.label, kind: b.kind, area: b.area, rate: b.rate, cost: b.cost }))
+    },
     materialList: buildMaterialList(materialBuckets)
   };
 };

@@ -93,12 +93,12 @@ export const JobSettlement = ({ settlement: st, jobStatus, ledger = [] }) => {
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           <p className="font-bold">Vendor payout settled{st.settled.at ? ` · ${new Date(st.settled.at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}</p>
           <p className="mt-1">
-            Vendor earning <b>{inr(st.vendor.netPayout)}</b> ({st.vendor.percent}% of {inr(st.total)}, less vendor tax).{' '}
+            Vendor earning <b>{inr(st.vendor.netPayout)}</b> (the labour on the quotation, less vendor tax).{' '}
             {st.settled.creditedToWallet > 0 && <>Added to the vendor wallet: <b>{inr(st.settled.creditedToWallet)}</b>. </>}
             {st.settled.cashKept > 0 && <>Kept in cash by the vendor: <b>{inr(st.settled.cashKept)}</b>. </>}
             {st.settled.adminDue > 0 && <>Due from the vendor to admin: <b>{inr(st.settled.adminDue)}</b> (added to the vendor's dues).</>}
           </p>
-          <p className="mt-1 text-[11px] opacity-70">These figures are locked: changing the vendor % in Painting Settings later does not change this job.</p>
+          <p className="mt-1 text-[11px] opacity-70">These figures are locked: changing a labour rate later does not change this job.</p>
         </div>
       ) : jobStatus === 'COMPLETED' ? (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">The work is complete. The vendor is paid as soon as the customer has paid everything (advance and balance).</div>
@@ -116,12 +116,12 @@ export const JobSettlement = ({ settlement: st, jobStatus, ledger = [] }) => {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <SBlock title="Platform (admin)" accent="border-blue-200">
-          <SRow label={`Platform share (${st.platform.percent}%)`} hint="the rest of the job total" value={inr(st.platform.share)} />
+          <SRow label={`Platform share (${st.platform.percent}%)`} hint="paint and material — the rest of the job total" value={inr(st.platform.share)} />
           <SRow label="GST" hint={`${st.billGst.percentage}% taken out of the platform share`} value={`− ${inr(st.platform.gst)}`} />
           <SRow label="Platform net profit" value={inr(st.platform.netProfit)} strong tone="green" />
         </SBlock>
         <SBlock title="Vendor" accent="border-emerald-200">
-          <SRow label={`Vendor share (${st.vendor.percent}%)`} hint="of the job total" value={inr(st.vendor.share)} />
+          <SRow label={`Vendor share (${st.vendor.percent}% of the bill)`} hint="the labour priced on the quotation" value={inr(st.vendor.share)} />
           <SRow label={`SGST (${st.vendor.sgstPercent}%)`} value={`− ${inr(st.vendor.sgst)}`} />
           <SRow label={`CGST (${st.vendor.cgstPercent}%)`} value={`− ${inr(st.vendor.cgst)}`} />
           <SRow label="Vendor net payout" value={inr(st.vendor.netPayout)} strong tone="green" />

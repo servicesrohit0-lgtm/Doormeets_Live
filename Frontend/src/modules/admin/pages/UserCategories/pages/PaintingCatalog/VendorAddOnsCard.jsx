@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
-import { FiPlus, FiTrash2, FiSave } from 'react-icons/fi';
+import { FiPlus, FiTrash2 } from 'react-icons/fi';
 import * as paintingService from '../../../../services/paintingService';
+import { Section, Button, SaveButton, IconButton, Input, Switch, Empty } from './ratesUi';
 
 /**
- * Add-ons the vendor can put on a quotation at the end (Roller, Masking, Scaffolding ...). Admin sets each price:
+ * Add-ons the vendor can put on a quotation at the end (Masking, Scaffolding ...). Admin sets each price:
  * "Fixed" = price x the quantity the vendor enters; "Per sq ft" = price x the quotation painted area.
  */
+const GRID = 'grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_8rem_12rem_4.5rem_2rem] md:items-center';
+
 const VendorAddOnsCard = () => {
   const [rows, setRows] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -40,47 +43,36 @@ const VendorAddOnsCard = () => {
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-      <div className="flex items-start justify-between gap-3 mb-1">
-        <div>
-          <h3 className="text-base font-bold text-gray-900">Vendor add-ons</h3>
-          <p className="text-xs text-gray-400 mt-0.5">Shown to the vendor at the end of the quotation (Roller, Masking, Scaffolding …). What the vendor ticks is added to the quotation at the price you set here.</p>
-        </div>
-        <button onClick={() => setRows((l) => [...l, { name: '', description: '', price: '', unit: 'FIXED', isActive: true }])} className="shrink-0 flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold"><FiPlus /> Add add-on</button>
-      </div>
-
+    <Section title="Vendor add-ons"
+      description="Extras the vendor can tick at the end of a quotation, charged at the price set here."
+      action={<Button onClick={() => setRows((l) => [...l, { name: '', description: '', price: '', unit: 'FIXED', isActive: true }])}><FiPlus /> Add add-on</Button>}
+      footer={<SaveButton saving={saving} onClick={save} />}
+      flush>
       {rows.length === 0 ? (
-        <p className="py-8 text-center text-xs text-gray-400">No add-ons yet. Click "Add add-on" (for example Roller ₹150, fixed).</p>
+        <Empty title="No add-ons yet">For example Masking at a fixed ₹150.</Empty>
       ) : (
-        <div className="mt-4 space-y-2">
-          {rows.map((a, i) => (
-            <div key={a._id || i} className={`flex flex-wrap items-center gap-2 rounded-xl border p-3 ${a.isActive !== false ? 'border-gray-100' : 'border-gray-100 bg-gray-50 opacity-70'}`}>
-              <input value={a.name} onChange={(e) => setRow(i, { name: e.target.value })} placeholder="Add-on, e.g. Roller"
-                className="flex-1 min-w-[140px] border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-blue-500" />
-              <input value={a.description || ''} onChange={(e) => setRow(i, { description: e.target.value })} placeholder="Short note (optional)"
-                className="flex-1 min-w-[140px] border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-blue-500" />
-              <div className="relative w-32">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">₹</span>
-                <input type="number" min="0" step="0.5" value={a.price} onChange={(e) => setRow(i, { price: e.target.value })} placeholder="price"
-                  className="w-full border border-gray-200 rounded-xl pl-7 pr-3 py-2.5 text-sm outline-none focus:border-blue-500" />
+        <>
+          <div className={`${GRID} hidden border-b border-gray-200 bg-gray-50 px-5 py-2 text-[11px] font-medium text-gray-500 md:grid`}>
+            <span>Add-on</span><span>Short note</span><span>Price</span><span>Charged</span><span>Show</span><span />
+          </div>
+          <div className="divide-y divide-gray-100">
+            {rows.map((a, i) => (
+              <div key={a._id || i} className={`${GRID} px-5 py-3`}>
+                <Input aria-label="Add-on name" value={a.name} onChange={(e) => setRow(i, { name: e.target.value })} placeholder="e.g. Masking" />
+                <Input aria-label="Short note" value={a.description || ''} onChange={(e) => setRow(i, { description: e.target.value })} placeholder="Optional" />
+                <Input aria-label="Price" type="number" min="0" step="0.5" prefix="₹" value={a.price} onChange={(e) => setRow(i, { price: e.target.value })} placeholder="0" />
+                <select aria-label="How it is charged" value={a.unit || 'FIXED'} onChange={(e) => setRow(i, { unit: e.target.value })} className="h-9 min-w-0 rounded-lg border border-gray-300 bg-white px-2.5 text-[13px] text-gray-900 outline-none focus:border-blue-600">
+                  <option value="FIXED">Fixed × quantity</option>
+                  <option value="PER_SQFT">Per sq ft of area</option>
+                </select>
+                <Switch checked={a.isActive !== false} onChange={(e) => setRow(i, { isActive: e.target.checked })} />
+                <IconButton danger label="Remove add-on" onClick={() => setRows((l) => l.filter((_, idx) => idx !== i))}><FiTrash2 className="h-4 w-4" /></IconButton>
               </div>
-              <select value={a.unit || 'FIXED'} onChange={(e) => setRow(i, { unit: e.target.value })} className="border border-gray-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-blue-500 bg-white">
-                <option value="FIXED">Fixed (× quantity)</option>
-                <option value="PER_SQFT">Per sq ft (painted area)</option>
-              </select>
-              <label className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-500 cursor-pointer select-none">
-                <input type="checkbox" checked={a.isActive !== false} onChange={(e) => setRow(i, { isActive: e.target.checked })} className="accent-blue-600" /> Show
-              </label>
-              <button onClick={() => setRows((l) => l.filter((_, idx) => idx !== i))} className="p-2 rounded-lg text-red-400 hover:bg-red-50" title="Remove"><FiTrash2 className="w-4 h-4" /></button>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        </>
       )}
-
-      <div className="flex justify-end mt-4">
-        <button onClick={save} disabled={saving} className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold disabled:opacity-60"><FiSave /> {saving ? 'Saving…' : 'Save add-ons'}</button>
-      </div>
-    </div>
+    </Section>
   );
 };
 

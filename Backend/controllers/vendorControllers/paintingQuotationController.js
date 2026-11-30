@@ -33,13 +33,20 @@ const deriveInputs = async (body, settingsSnapshot, propertyType = '') => {
       gstPercentage: null,
       unpricedRooms: [],
       vendorExtras: undefined,
-      materialList: undefined
+      materialList: undefined,
+      applicationMethod: undefined,
+      labourSummary: undefined
     };
   }
-  // Simple pricing: area x the brand tier's ₹/sqft the vendor picked for each room, plus the rate
-  // card's waterproofing / delivery / GST. See utils/paintingSimpleCalculator.js.
+  // Simple pricing: area x the brand tier's ₹/sqft the vendor picked for each room, plus the labour
+  // (area x coats x the brand's rate) and the rate card's waterproofing / delivery / GST.
+  // See utils/paintingSimpleCalculator.js.
   const rateCard = await PaintingRateCard.getCard();
-  const derived = await buildSimpleQuoteInputs(body.rooms, rateCard, { seepage: body.seepage, addOns: body.extraAddOns });
+  const derived = await buildSimpleQuoteInputs(body.rooms, rateCard, {
+    seepage: body.seepage,
+    addOns: body.extraAddOns,
+    applicationMethodId: body.applicationMethodId || null
+  });
   return {
     rooms: derived.rooms,
     property: { ...derived.property, propertyType: propertyType || '' },
@@ -51,7 +58,9 @@ const deriveInputs = async (body, settingsSnapshot, propertyType = '') => {
     gstPercentage: Number(rateCard.gstPercentage),
     unpricedRooms: derived.unpricedRooms,
     vendorExtras: derived.vendorExtras,
-    materialList: derived.materialList
+    materialList: derived.materialList,
+    applicationMethod: derived.applicationMethod,
+    labourSummary: derived.labourSummary
   };
 };
 
@@ -84,16 +93,25 @@ exports.getColors = async (req, res) => {
   }
 };
 
-// GET /api/vendor/painting/extras - seepage rate and the add-ons the vendor can put on the quotation
+// GET /api/vendor/painting/extras - seepage rate, the add-ons the vendor can put on the quotation,
+// and the exterior paints the "Add exterior" page offers (each with its own paint + labour rate)
 exports.getExtras = async (req, res) => {
   try {
-    const card = await PaintingRateCard.getCard();
+    const ExteriorPaint = require('../../models/ExteriorPaint');
+    const [card, exteriorPaints] = await Promise.all([
+      PaintingRateCard.getCard(),
+      ExteriorPaint.find({ isDeleted: false, status: true }).sort({ displayOrder: 1, name: 1 }).lean()
+    ]);
     res.json({
       success: true,
       data: {
         seepageRatePerSqft: card.seepageRatePerSqft || 0,
         crackSeal: { price: card.crackSealPrice || 0, coverageSqft: card.crackSealCoverageSqft || 0 },
-        addOns: (card.vendorAddOns || []).filter((a) => a.isActive !== false).map((a) => ({ _id: a._id, name: a.name, description: a.description || '', price: a.price || 0, unit: a.unit || 'FIXED' }))
+        addOns: (card.vendorAddOns || []).filter((a) => a.isActive !== false).map((a) => ({ _id: a._id, name: a.name, description: a.description || '', price: a.price || 0, unit: a.unit || 'FIXED' })),
+        exteriorPaints: exteriorPaints.map((p) => ({
+          _id: p._id, name: p.name, description: p.description || '',
+          ratePerSqft: Number(p.ratePerSqft) || 0, labourRatePerSqft: Number(p.labourRatePerSqft) || 0
+        }))
       }
     });
   } catch (error) {
@@ -188,7 +206,7 @@ exports.createQuotation = async (req, res) => {
     const activeSettings = await PaintingSettings.findOne({ isDefault: true }).populate('activeVersionId');
     const settingsSnapshot = activeSettings?.activeVersionId?.snapshot || null;
 
-    const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms, vendorExtras, materialList } =
+    const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms, vendorExtras, materialList, applicationMethod, labourSummary } =
       await deriveInputs(req.body, settingsSnapshot, consultation.propertyType);
     const effectiveGst = derivedGst !== null && derivedGst !== undefined && Number.isFinite(derivedGst) ? derivedGst : gstPercentage;
 
@@ -248,6 +266,8 @@ exports.createQuotation = async (req, res) => {
       categoryBreakdown: categoryBreakdown || undefined,
       vendorExtras: vendorExtras || null,
       materialList: materialList || null,
+      applicationMethod: applicationMethod || undefined,
+      labourSummary: labourSummary || null,
 
       // Settings & Engine Audit Metadata
       settingsProfileId: activeSettings ? activeSettings._id : null,
@@ -335,7 +355,7 @@ exports.updateQuotation = async (req, res) => {
       }
     }
 
-    const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms, vendorExtras, materialList } =
+    const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms, vendorExtras, materialList, applicationMethod, labourSummary } =
       await deriveInputs(req.body, settingsSnapshot, (await PaintingConsultation.findById(quotation.consultationId).select('propertyType').lean())?.propertyType);
     const effectiveGst = derivedGst !== null && derivedGst !== undefined && Number.isFinite(derivedGst) ? derivedGst : gstPercentage;
 
@@ -380,6 +400,8 @@ exports.updateQuotation = async (req, res) => {
     quotation.jobStartDate = jobStartDate !== undefined ? (jobStartDate || null) : quotation.jobStartDate;
     if (vendorExtras !== undefined) quotation.vendorExtras = vendorExtras;
     if (materialList !== undefined) quotation.materialList = materialList;
+    if (applicationMethod !== undefined) quotation.applicationMethod = applicationMethod;
+    if (labourSummary !== undefined) quotation.labourSummary = labourSummary;
     if (categoryBreakdown) {
       quotation.categoryBreakdown = categoryBreakdown;
       quotation.deliveryCharge = categoryBreakdown.delivery;
@@ -567,11 +589,14 @@ exports.getSettingsForVendor = async (req, res) => {
 
 
 // GET /api/vendor/painting/brands — what the vendor picks from per room: active brands with their
-// active tiers (₹/sqft), plus the GST the quote will use.
+// active tiers (the PAINT ₹/sqft) and their labour rates, the application methods (Roller / Spray)
+// to choose from, plus the GST the quote will use.
 exports.getBrandsForVendor = async (req, res) => {
   try {
-    const [brands, globalSettings] = await Promise.all([
+    const PaintApplicationMethod = require('../../models/PaintApplicationMethod');
+    const [brands, methods, globalSettings] = await Promise.all([
       PaintBrand.find({ isDeleted: false, status: true }).sort({ displayOrder: 1, name: 1 }).lean(),
+      PaintApplicationMethod.find({ isDeleted: false, status: true }).sort({ displayOrder: 1, name: 1 }).lean(),
       require('../../models/Settings').findOne({ type: 'global' }).select('serviceGstPercentage').lean()
     ]);
     const data = brands
@@ -580,12 +605,21 @@ exports.getBrandsForVendor = async (req, res) => {
         name: b.name,
         logo: b.logo?.url || null,
         description: b.description || '',
+        // which methods this brand may be used with ([] = any of them)
+        applicationMethodIds: (b.applicationMethodIds || []).map(String),
+        // one labour rate per sq ft per coat, charged on putty, primer and the paint alike
+        labour: { ratePerSqft: Number(b.labour?.ratePerSqft) || 0 },
         tiers: (b.tiers || [])
           .filter((t) => t.status !== false)
           .map((t) => ({ _id: t._id, name: t.name, ratePerSqft: t.ratePerSqft, description: t.description || '' }))
       }))
       .filter((b) => b.tiers.length > 0);
-    res.status(200).json({ success: true, data, gstPercentage: Number.isFinite(Number(globalSettings?.serviceGstPercentage)) ? Number(globalSettings.serviceGstPercentage) : 18 });
+    res.status(200).json({
+      success: true,
+      data,
+      methods: methods.map((m) => ({ _id: m._id, name: m.name, description: m.description || '' })),
+      gstPercentage: Number.isFinite(Number(globalSettings?.serviceGstPercentage)) ? Number(globalSettings.serviceGstPercentage) : 18
+    });
   } catch (error) {
     console.error('Error fetching painting brands for vendor:', error);
     res.status(500).json({ success: false, message: 'Failed to fetch brands', error: error.message });

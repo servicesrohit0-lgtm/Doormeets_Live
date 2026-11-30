@@ -1,6 +1,7 @@
 const Vendor = require('../models/Vendor');
 const Category = require('../models/Category');
 const { VENDOR_STATUS } = require('../utils/constants');
+const { dispatchAvailability } = require('./slotAvailabilityService');
 
 /**
  * Mongo condition for "this vendor is authorised to serve `zoneId`".
@@ -177,7 +178,7 @@ const buildEligibilityConditions = async ({
  */
 const describeZoneFunnel = async (params) => {
   if (!params) return null;
-  const { zone, isConsultation = false } = params;
+  const { zone, isConsultation = false, isScheduledSlot = false } = params;
   if (!zone) return null;
 
   try {
@@ -204,7 +205,7 @@ const describeZoneFunnel = async (params) => {
       ['approved', { approvalStatus: VENDOR_STATUS.APPROVED }],
       ['active', { isActive: true }],
       ['online', { isOnline: true }],
-      ['available', { availability: 'AVAILABLE' }]
+      ['available', { availability: dispatchAvailability(isScheduledSlot) }]
     ];
     let readinessFilter = { ...eligibilityFilter };
     for (const [label, gate] of readiness) {

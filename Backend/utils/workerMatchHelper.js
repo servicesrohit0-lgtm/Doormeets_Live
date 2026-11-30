@@ -24,13 +24,14 @@ const hasEligibleWorkerForBooking = async (vendorId, booking) => {
   return (await Worker.countDocuments(query)) > 0;
 };
 
+/** `first` is the booking being assigned, `second` a job already held. Same rule as dispatch. */
 const bookingWindowsConflict = (first, second, busyBufferMs = 0) => {
-  const { resolveWindow } = require('../services/slotAvailabilityService');
-  const firstWindow = resolveWindow(first.scheduledDate, first.timeSlot, first.scheduledTime);
-  const secondWindow = resolveWindow(second.scheduledDate, second.timeSlot, second.scheduledTime);
-  const bufferedSecondStart = new Date(secondWindow.start.getTime() - busyBufferMs);
-  const bufferedSecondEnd = new Date(secondWindow.end.getTime() + busyBufferMs);
-  return firstWindow.start <= bufferedSecondEnd && bufferedSecondStart <= firstWindow.end;
+  const { resolveWindow, windowsConflict } = require('../services/slotAvailabilityService');
+  return windowsConflict(
+    resolveWindow(first.scheduledDate, first.timeSlot, first.scheduledTime),
+    resolveWindow(second.scheduledDate, second.timeSlot, second.scheduledTime),
+    busyBufferMs
+  );
 };
 
 /** Only a genuinely overlapping self-job should block assigning this booking to the owner. */

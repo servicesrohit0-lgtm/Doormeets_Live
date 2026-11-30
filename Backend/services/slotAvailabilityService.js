@@ -15,7 +15,7 @@ const mongoose = require('mongoose');
  */
 
 const ACTIVE_STATUSES = [
-  'accepted', 'assigned', 'visited', 'in_progress',
+  'accepted', 'assigned', 'journey_started', 'visited', 'in_progress',
   'work_done', 'final_settlement', 'confirmed'
 ];
 
@@ -96,12 +96,35 @@ const resolveWindow = (scheduledDate, timeSlot, scheduledTime) => {
     fallbackStart();
 
   const parsedEnd = parseSlotTime(scheduledDate, timeSlot?.end);
-  // An end before the start means it never parsed as a real clock time for this window.
-  if (parsedEnd && parsedEnd >= start) return { start, end: parsedEnd };
+  // An end that is not after the start never parsed as a real clock time for this window. (A
+  // zero-length window would overlap nothing, letting the same time be booked twice.)
+  if (parsedEnd && parsedEnd > start) return { start, end: parsedEnd };
 
   const durationMinutes = parseDurationMinutes(timeSlot?.end) || DEFAULT_JOB_MINUTES;
   return { start, end: new Date(start.getTime() + durationMinutes * 60 * 1000) };
 };
+
+/**
+ * Does an existing job block the requested window? Back-to-back is allowed: a 4-5 booking does
+ * not clash with a 3-4 job. `bufferMs` (the admin's Booking Lock Window) extends the job
+ * backwards only, so the time just before an existing job stays locked.
+ */
+const windowsConflict = (requested, job, bufferMs = 0) =>
+  requested.start.getTime() < job.end.getTime() &&
+  job.start.getTime() - bufferMs < requested.end.getTime();
+
+/** True for a booking tied to a real clock slot; false for instant / ASAP bookings. */
+const isScheduledSlotBooking = ({ bookingType, scheduledDate, timeSlot, scheduledTime } = {}) =>
+  bookingType !== 'instant' && !!scheduledDate &&
+  !!(parseSlotTime(scheduledDate, timeSlot?.start) || parseSlotTime(scheduledDate, scheduledTime));
+
+/**
+ * Which `Vendor.availability` values may be offered a booking. ON_JOB describes this moment, so
+ * it rules a vendor out of an instant booking only. For a scheduled slot, the slot check
+ * (isVendorFreeForWindow) decides whether their other jobs leave them free at that time.
+ */
+const dispatchAvailability = (isScheduledSlot) =>
+  isScheduledSlot ? { $in: ['AVAILABLE', 'ON_JOB'] } : 'AVAILABLE';
 
 const getBusyBufferMs = async () => {
   const Settings = mongoose.model('Settings');
@@ -310,13 +333,12 @@ const isVendorFreeForWindow = (vendorId, ctx, requestedStart, requestedEnd) => {
   // Identity pool: the owner, plus every online worker.
   const pool = new Set(['OWNER', ...workerIds]);
 
-  const conflicting = dayBookings.filter((job) => {
-    const { start: jobStart, end: jobEnd } = resolveWindow(
-      job.scheduledDate, job.timeSlot, job.scheduledTime
-    );
-    const bufferedJobStart = new Date(jobStart.getTime() - ctx.busyBufferMs);
-    return requestedStart <= jobEnd && bufferedJobStart <= requestedEnd;
-  });
+  const requested = { start: requestedStart, end: requestedEnd };
+  const conflicting = dayBookings.filter((job) => windowsConflict(
+    requested,
+    resolveWindow(job.scheduledDate, job.timeSlot, job.scheduledTime),
+    ctx.busyBufferMs
+  ));
 
   // Bookings pinned to a specific worker consume exactly that identity — they never block
   // the owner or a different worker.
@@ -381,6 +403,9 @@ module.exports = {
   parseSlotTime,
   parseDurationMinutes,
   resolveWindow,
+  windowsConflict,
+  isScheduledSlotBooking,
+  dispatchAvailability,
   loadDayContext,
   isVendorFreeForWindow,
   getFreeVendorsForSlot,

@@ -85,16 +85,18 @@ const _buildVendorQuery = (filters = {}) => {
   delete queryFilters.scheduledDate;
   delete queryFilters.timeSlot;
   delete queryFilters.scheduledTime;
+  delete queryFilters.bookingType;
   delete queryFilters.minWalletBalance;
+
+  const { isScheduledSlotBooking, dispatchAvailability } = require('./slotAvailabilityService');
 
   const baseQuery = {
     approvalStatus: VENDOR_STATUS.APPROVED,
     isActive: true,
     isOnline: true, // Only fetch online vendors for bookings
-    // Only 'AVAILABLE'/'ON_JOB'/'OFFLINE' are ever actually written to this field (see
-    // Vendor.updateWorkStatus) — 'BUSY' is never assigned here, so the old `$in:['AVAILABLE',
-    // 'BUSY']` was dead code; this is equivalent, just clearer about what's really being matched.
-    availability: 'AVAILABLE',
+    // Instant bookings need an AVAILABLE vendor; a scheduled slot also reaches one who is
+    // ON_JOB right now, and filterConflictVendors then checks the slot itself.
+    availability: dispatchAvailability(isScheduledSlotBooking(filters)),
     // A vendor must have BOTH an active subscription AND completed training before any new
     // booking is dispatched to them — training itself stays watchable without a subscription
     // (see server.js), this is the one place that actually gates receiving work.
@@ -145,11 +147,14 @@ const findNearbyVendors = async (centerLocation, radiusKm = 10, filters = {}) =>
   const Settings = require('../models/Settings');
   const { getNearbyVendorsFromCache, isRedisConnected } = require('./redisService');
 
+  // The reservedFrom hold applies to instant bookings only. It is a single "busy from here on"
+  // timestamp, so on a scheduled slot it also rejected later slots and later days; the slot
+  // check (filterConflictVendors) covers those against each job's real window.
   let newBookingEndTime = null;
-  if (filters.scheduledDate && filters.timeSlot?.end) {
+  const { resolveWindow, isScheduledSlotBooking } = require('./slotAvailabilityService');
+  if (filters.scheduledDate && filters.timeSlot?.end && !isScheduledSlotBooking(filters)) {
     // Shared resolver: an instant booking's timeSlot ("Now" / "45 mins") is not a clock time,
     // and the old local parser turned it into a ~45-hour block.
-    const { resolveWindow } = require('./slotAvailabilityService');
     newBookingEndTime = resolveWindow(filters.scheduledDate, filters.timeSlot, filters.scheduledTime).end;
   }
 
@@ -212,7 +217,7 @@ const findNearbyVendors = async (centerLocation, radiusKm = 10, filters = {}) =>
           Vendor.countDocuments({ ...candidateFilter, ...inZone, approvalStatus: VENDOR_STATUS.APPROVED }),
           Vendor.countDocuments({ ...candidateFilter, ...inZone, approvalStatus: VENDOR_STATUS.APPROVED, isActive: true }),
           Vendor.countDocuments({ ...candidateFilter, ...inZone, approvalStatus: VENDOR_STATUS.APPROVED, isActive: true, isOnline: true }),
-          Vendor.countDocuments({ ...candidateFilter, ...inZone, approvalStatus: VENDOR_STATUS.APPROVED, isActive: true, isOnline: true, availability: 'AVAILABLE' })
+          Vendor.countDocuments({ ...candidateFilter, ...inZone, approvalStatus: VENDOR_STATUS.APPROVED, isActive: true, isOnline: true, availability: baseQuery.availability })
         ]);
 
         console.warn(

@@ -611,6 +611,7 @@ class BookingScheduler {
         const vendorFilters = {
           _id: { $in: qualifiedVendorIds },
           checkCashLimit: booking.paymentMethod === 'cash',
+          bookingType: booking.bookingType,
           scheduledDate: booking.scheduledDate,
           timeSlot: booking.timeSlot,
           scheduledTime: booking.scheduledTime

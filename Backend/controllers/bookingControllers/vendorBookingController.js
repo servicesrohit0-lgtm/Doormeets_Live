@@ -550,7 +550,7 @@ const acceptBooking = async (req, res) => {
     const activeSelfJob = await Booking.findOne({
       vendorId: vendorId,
       isSelfJob: true,
-      status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] },
+      status: { $in: ['accepted', 'assigned', 'journey_started', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] },
       'consultantRecommendation.submittedAt': null,
       ...(bookingCheck.bookingGroupId ? { bookingGroupId: { $ne: bookingCheck.bookingGroupId } } : {})
     });
@@ -1072,8 +1072,9 @@ const acceptBooking = async (req, res) => {
         `[AcceptBooking] Vendor ${vendorId} accepted instant booking ${booking._id}; ` +
         `updateWorkStatus resolved workStatus=${resolvedStatus} (free workers keep the vendor dispatchable).`
       );
-    } else {
-      // Scheduled booking availability logic
+    } else if (vendorDoc.availability !== 'ON_JOB') {
+      // Scheduled booking availability logic. A vendor who accepts a later slot while on a job
+      // stays ON_JOB, so accepting it does not open them up to instant bookings mid-job.
       const slotStart = parseScheduledStartTime(booking.scheduledDate, booking.timeSlot?.start || booking.scheduledTime);
       const reservedFrom = new Date(slotStart.getTime() - 60 * 60 * 1000); // 1 hour before slot starts
 

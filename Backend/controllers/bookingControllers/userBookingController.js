@@ -547,7 +547,9 @@ const createBooking = async (req, res) => {
         zone: resolvedBookingZone,
         brandName: targetBrandName,
         requiredSubCategoryIds,
-        isConsultation
+        isConsultation,
+        isScheduledSlot: require('../../services/slotAvailabilityService')
+          .isScheduledSlotBooking({ bookingType, scheduledDate, timeSlot, scheduledTime })
       };
 
       const qualifiedVendorIds = await findQualifiedVendorIds(vendorMatchParams);
@@ -568,6 +570,7 @@ const createBooking = async (req, res) => {
         const vendorFilters = {
           _id: { $in: qualifiedVendorIds },
           checkCashLimit: paymentMethod === 'cash',
+          bookingType,
           scheduledDate: scheduledDate,
           timeSlot: timeSlot,
           scheduledTime: scheduledTime

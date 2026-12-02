@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-hot-toast';
-import { FiArrowLeft, FiUser, FiHome, FiCamera, FiPackage, FiActivity, FiPlus, FiTrash2, FiEdit2, FiCheckSquare, FiAlertCircle, FiClock, FiCheck, FiX, FiLayers } from 'react-icons/fi';
+import { FiArrowLeft, FiUser, FiHome, FiCamera, FiPackage, FiActivity, FiPlus, FiTrash2, FiEdit2, FiCheckSquare, FiAlertCircle, FiClock, FiCheck, FiX, FiLayers, FiChevronDown, FiSun, FiMapPin, FiPhone } from 'react-icons/fi';
 import * as paintingService from '../../../../services/paintingService';
 import MaterialList from '../../../../../../components/painting/MaterialList';
 import RoomSummary from '../../../../../../components/painting/RoomSummary';
 import { FaRupeeSign } from 'react-icons/fa';
 
 const STATUS_LABELS = {
+  DRAFT: 'Draft with the vendor',
   SUBMITTED_TO_ADMIN: 'Waiting for your review',
   SENT_TO_CUSTOMER: 'With the customer',
   CUSTOMER_REJECTED: 'Declined by customer',
@@ -17,6 +18,7 @@ const STATUS_LABELS = {
   REVISION_REQUESTED: 'Sent back to vendor'
 };
 const STATUS_STYLE = {
+  DRAFT: 'bg-gray-100 text-gray-600 border-gray-200',
   SUBMITTED_TO_ADMIN: 'bg-amber-50 text-amber-700 border-amber-200',
   UNDER_REVIEW: 'bg-blue-50 text-blue-700 border-blue-200',
   ADMIN_APPROVED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -33,123 +35,194 @@ const WATERPROOFING_LABELS = {
   TERRACE_WATERPROOFING: 'Terrace Waterproofing'
 };
 
+const inr = (n) => `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+const TONES = {
+  blue: 'bg-blue-50 text-blue-600', orange: 'bg-orange-50 text-orange-600', green: 'bg-emerald-50 text-emerald-600',
+  pink: 'bg-pink-50 text-pink-600', purple: 'bg-purple-50 text-purple-600', gray: 'bg-gray-100 text-gray-600'
+};
+const CHIP_TONES = {
+  gray: 'bg-gray-100 text-gray-600', blue: 'bg-blue-50 text-blue-700', amber: 'bg-amber-50 text-amber-700',
+  red: 'bg-red-50 text-red-600', green: 'bg-emerald-50 text-emerald-700', violet: 'bg-violet-50 text-violet-700'
+};
+
+const Chip = ({ tone = 'gray', children }) => (
+  <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold leading-4 ${CHIP_TONES[tone]}`}>{children}</span>
+);
+
+/** One card of the page: an icon and title (with a hint) on a divided header, the content below. */
+const Section = ({ icon: Icon, tone = 'blue', title, hint, right, flush = false, children }) => (
+  <section className="overflow-hidden rounded-xl border border-gray-200 bg-white">
+    <header className="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-3.5">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${TONES[tone]}`}><Icon className="h-4 w-4" /></span>
+        <div className="min-w-0">
+          <h3 className="truncate text-[15px] font-bold leading-tight text-gray-900">{title}</h3>
+          {hint && <p className="truncate text-[11px] text-gray-400">{hint}</p>}
+        </div>
+      </div>
+      {right}
+    </header>
+    <div className={flush ? '' : 'p-5'}>{children}</div>
+  </section>
+);
+
+const isExteriorRoom = (r) => r.blockType === 'EXTERIOR' || r.scope === 'EXTERIOR';
+const measuredWall = (w) => (w.netArea || 0) > 0 || (Number(w.width) || 0) * (Number(w.height) || 0) > 0;
+
+/** What was done to one wall, as small tags. */
+const WallTags = ({ wall }) => {
+  if (wall.paintingRequired === false) return <Chip tone="red">Not painted</Chip>;
+  return (
+    <>
+      {wall.puttyCoats > 0 && <Chip tone="amber">Putty × {wall.puttyCoats}</Chip>}
+      {wall.primerCoats > 0 && <Chip tone="amber">Primer × {wall.primerCoats}</Chip>}
+      {wall.paintCoats > 0 && <Chip tone="blue">Paint × {wall.paintCoats}</Chip>}
+      {wall.colorName && (
+        <span className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold leading-4 text-gray-600">
+          <span className="h-2.5 w-2.5 rounded-sm border border-black/10" style={wall.colorImage ? { backgroundImage: `url(${wall.colorImage})`, backgroundSize: 'cover' } : { background: wall.colorHex || '#e5e7eb' }} />
+          {wall.colorName}{wall.colorCode ? ` (${wall.colorCode})` : ''}
+        </span>
+      )}
+      {(wall.waterproofing || []).map((wp, i) => <Chip key={i} tone="blue">{WATERPROOFING_LABELS[wp.type] || wp.type}</Chip>)}
+      {!wall.puttyCoats && !wall.primerCoats && !wall.paintCoats && wall.repairType && wall.repairType !== 'NONE' && <Chip>{REPAIR_LABELS[wall.repairType]}</Chip>}
+    </>
+  );
+};
+
+const WALL_GRID = 'grid sm:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)_88px] gap-x-4 gap-y-1.5';
+
+/** One room (or the exterior block): a header that opens to its paint, walls, extras, cost and material. */
+const RoomCard = ({ room, defaultOpen }) => {
+  const [open, setOpen] = useState(defaultOpen);
+  const exterior = isExteriorRoom(room);
+  const walls = (room.walls || []).filter(measuredWall);
+  const ceilingArea = room.ceiling?.included ? room.ceiling.area || 0 : 0;
+  const openings = (room.walls || []).flatMap((w) => ['doors', 'windows'].flatMap((k) => (w.deductions?.[k] || [])
+    .filter((d) => d.paintName)
+    .map((d, i) => ({ key: `${w.name}-${k}-${i}`, wall: w.name, kind: k === 'doors' ? 'Door' : 'Window', ...d }))));
+  const unpriced = !room.pricing?.brandName && room.sqft > 0;
+  const total = room.cost?.total ?? room.pricing?.cost ?? 0;
+  const Icon = exterior ? FiSun : FiHome;
+  const facts = [
+    plural(walls.length, exterior ? 'side' : 'wall') + (ceilingArea > 0 ? ' + ceiling' : ''),
+    `${room.sqft || 0} sq ft`,
+    ...(room.doorsCount || room.windowsCount ? [`${plural(room.doorsCount || 0, 'door')}, ${plural(room.windowsCount || 0, 'window')}`] : [])
+  ];
+
+  return (
+    <div className={`overflow-hidden rounded-xl border bg-white ${open ? 'border-gray-300 shadow-sm' : 'border-gray-200'}`}>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-gray-50/70">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-500"><Icon className="h-4 w-4" /></span>
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-1.5">
+            <span className="truncate text-sm font-bold text-gray-900">{room.name}</span>
+            {room.furnishing && <Chip tone="blue">{room.furnishing}</Chip>}
+            {unpriced && <Chip tone="red">Not priced</Chip>}
+          </span>
+          <span className="block truncate text-[11px] text-gray-500">{facts.join(' · ')}</span>
+        </span>
+        <span className="shrink-0 text-sm font-extrabold tabular-nums text-gray-900">{inr(total)}</span>
+        <FiChevronDown className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      {open && (
+        <div className="space-y-3 border-t border-gray-100 px-4 py-3.5">
+          {room.pricing?.brandName ? (
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-100 bg-emerald-50/60 px-3 py-2">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-bold text-emerald-900">{room.pricing.brandName}{room.pricing.tierName ? ` · ${room.pricing.tierName}` : ''}</p>
+                <p className="text-[11px] text-emerald-700">₹{room.pricing.ratePerSqft}/sq ft × {room.pricing.area} sq ft</p>
+              </div>
+              <span className="text-sm font-bold tabular-nums text-emerald-900">{inr(room.pricing.cost)}</span>
+            </div>
+          ) : unpriced && (
+            <p className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-xs font-semibold text-red-600">
+              {exterior ? 'No exterior paint picked for this block, so it is not priced.' : 'No brand / tier picked for this room, so it is not priced.'}
+            </p>
+          )}
+
+          {(walls.length > 0 || ceilingArea > 0) && (
+            <div className="overflow-hidden rounded-lg border border-gray-100">
+              <div className={`${WALL_GRID} hidden bg-gray-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-gray-400 sm:grid`}>
+                <span>{exterior ? 'Side' : 'Wall'}</span><span>Work</span><span className="text-right">Area</span>
+              </div>
+              <ul className="divide-y divide-gray-100">
+                {walls.map((wall, wi) => (
+                  <li key={wi} className={`${WALL_GRID} px-3 py-2.5 text-xs`}>
+                    <div className="min-w-0">
+                      <p className="truncate font-bold text-gray-800">{wall.name}</p>
+                      <p className="text-gray-400">{wall.width} × {wall.height} ft</p>
+                    </div>
+                    <div className="flex flex-wrap content-start gap-1"><WallTags wall={wall} /></div>
+                    <p className="whitespace-nowrap font-bold tabular-nums text-gray-800 sm:text-right">
+                      {wall.netArea || 0} sq ft
+                      {(wall.deductionArea || 0) > 0 && <span className="block text-[10px] font-medium text-gray-400">{wall.grossArea || 0} − {wall.deductionArea} openings</span>}
+                    </p>
+                  </li>
+                ))}
+                {ceilingArea > 0 && (
+                  <li className={`${WALL_GRID} px-3 py-2.5 text-xs`}>
+                    <p className="font-bold text-gray-800">Ceiling</p>
+                    <div />
+                    <p className="font-bold tabular-nums text-gray-800 sm:text-right">{ceilingArea} sq ft</p>
+                  </li>
+                )}
+              </ul>
+            </div>
+          )}
+
+          {openings.length > 0 && (
+            <ul className="space-y-1.5">
+              {openings.map((d) => (
+                <li key={d.key} className="flex items-center justify-between gap-3 rounded-lg border border-violet-100 bg-violet-50/60 px-3 py-2 text-xs">
+                  <span className="min-w-0 font-semibold text-violet-900">{d.kind} on {d.wall} · {d.width} × {d.height} = {d.area} sq ft<span className="block font-medium text-violet-700">{d.paintName} @ ₹{d.paintRate}/sq ft</span></span>
+                  <span className="shrink-0 font-bold tabular-nums text-violet-900">{inr(d.paintCost)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {/* what this room costs and the material it needs */}
+          <RoomSummary room={room} />
+        </div>
+      )}
+    </div>
+  );
+};
+
 /**
- * Read-only room-by-room breakdown of what the vendor actually scoped — the raw wall dimensions,
- * deductions, shade/repair choices, and any waterproofing, exactly as paintingRoomCalculator
- * computed them server-side. This is what an admin needs to sanity-check a quotation against
- * (does this area genuinely match a 2BHK?) beyond just the priced product/labour lines below it.
+ * Read-only room-by-room breakdown of what the vendor actually scoped: Interior and Exterior, each room
+ * opening to its walls, paint, extras, cost and material, exactly as the server priced it. This is what an
+ * admin checks a quotation against (does this area match the property?).
  */
 const RoomBreakdown = ({ rooms: allRooms }) => {
   // the survey template lists every room of the property; only the rooms the vendor measured are part of the quotation
   const rooms = (allRooms || []).filter((r) => (r.sqft || 0) > 0 || (r.walls || []).some((w) => (w.netArea || 0) > 0) || (r.ceiling?.included && (r.ceiling.area || 0) > 0));
   if (rooms.length === 0) return null;
+  const round = (n) => Math.round(n * 100) / 100;
+  const groups = [['Interior', rooms.filter((r) => !isExteriorRoom(r))], ['Exterior', rooms.filter(isExteriorRoom)]].filter(([, list]) => list.length);
+  const area = (list) => round(list.reduce((t, r) => t + (r.sqft || 0), 0));
+  const worth = (list) => list.reduce((t, r) => t + (Number(r.cost?.total ?? r.pricing?.cost) || 0), 0);
+
   return (
-    <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
-      <h3 className="text-[15px] font-bold text-gray-900 flex items-center gap-2">
-        <span className="w-7 h-7 rounded-lg bg-orange-50 text-orange-600 flex items-center justify-center"><FiHome className="w-4 h-4" /></span> Room-by-room scope
-      </h3>
-      <div className="space-y-3">
-        {rooms.map((room, ri) => {
-          const ceilingArea = room.ceiling?.included ? room.ceiling.area || 0 : 0;
-          return (
-            <div key={ri} className="border border-gray-200 rounded-lg p-4">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-gray-800 text-sm">{room.name}</span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600 uppercase">
-                    {room.scope || 'INTERIOR'}
-                  </span>
-                  {room.furnishing && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-600">
-                      {room.furnishing}
-                    </span>
-                  )}
-                </div>
-                <span className="text-xs text-gray-400">
-                  {(room.doorsCount || 0)} door{room.doorsCount === 1 ? '' : 's'} · {(room.windowsCount || 0)} window{room.windowsCount === 1 ? '' : 's'}
-                </span>
-              </div>
-
-              {room.pricing?.brandName ? (
-                <div className="mt-2.5 flex items-center justify-between text-xs bg-emerald-50 border border-emerald-100 rounded-lg px-3 py-2">
-                  <span className="font-semibold text-emerald-800">
-                    {room.pricing.brandName} · {room.pricing.tierName} · ₹{room.pricing.ratePerSqft}/sqft × {room.pricing.area} sqft
-                  </span>
-                  <span className="font-bold text-emerald-800">₹{(room.pricing.cost || 0).toLocaleString('en-IN')}</span>
-                </div>
-              ) : (room.sqft > 0 && (
-                <div className="mt-2.5 text-xs bg-red-50 border border-red-100 text-red-600 font-semibold rounded-lg px-3 py-2">
-                  {room.blockType === 'EXTERIOR'
-                    ? 'No exterior paint picked for this block — it is not priced.'
-                    : 'No brand / tier picked for this room — it is not priced.'}
-                </div>
-              ))}
-
-              <div className="mt-3 space-y-1.5">
-                {(room.walls || []).map((wall, wi) => (
-                  <div key={wi} className="flex items-center justify-between text-xs bg-gray-50 rounded-lg px-3 py-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-bold text-gray-700 truncate">{wall.name}</span>
-                      <span className="text-gray-400">{wall.width}ft × {wall.height}ft</span>
-                      <span className="px-1.5 py-0.5 rounded bg-white border border-gray-200 text-gray-500 font-semibold">
-                        {wall.shade === 'DARK' ? 'Dark' : 'Light'}
-                      </span>
-                      <span className="px-1.5 py-0.5 rounded bg-white border border-gray-200 text-gray-500 font-semibold">
-                        {REPAIR_LABELS[wall.repairType] || 'Repaint only'}
-                      </span>
-                      {wall.paintingRequired === false && (
-                        <span className="px-1.5 py-0.5 rounded bg-red-50 border border-red-200 text-red-500 font-semibold">
-                          Not painted
-                        </span>
-                      )}
-                      {wall.paintingRequired !== false && wall.puttyCoats > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 font-semibold">
-                          Putty {wall.puttyCoats} coat{wall.puttyCoats === 1 ? '' : 's'}{wall.puttyCost > 0 ? ` · ₹${Number(wall.puttyCost).toLocaleString('en-IN')}` : ''}
-                        </span>
-                      )}
-                      {wall.paintingRequired !== false && wall.colorName && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white border border-gray-200 text-gray-600 font-semibold">
-                          <span className="w-3 h-3 rounded-sm border border-black/10" style={wall.colorImage ? { backgroundImage: `url(${wall.colorImage})`, backgroundSize: 'cover' } : { background: wall.colorHex || '#e5e7eb' }} />
-                          {wall.colorName} ({wall.colorCode}){wall.colorCost > 0 ? ` · ₹${Number(wall.colorCost).toLocaleString('en-IN')}` : ''}
-                        </span>
-                      )}
-                      {(wall.waterproofing || []).length > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-600 font-semibold">
-                          💧 {wall.waterproofing.map((wp) => WATERPROOFING_LABELS[wp.type] || wp.type).join(', ')}
-                        </span>
-                      )}
-                    </div>
-                    <span className="font-bold text-gray-800 shrink-0 ml-2">
-                      {wall.grossArea || 0} − {wall.deductionArea || 0} = {wall.netArea || 0} sqft
-                    </span>
-                  </div>
-                ))}
-
-                {/* paint put on the deducted doors / windows (priced from the rate card) */}
-                {(room.walls || []).flatMap((w) => ['doors', 'windows'].flatMap((k) => (w.deductions?.[k] || [])
-                  .filter((d) => d.paintName)
-                  .map((d, di) => ({ key: `${w.name}-${k}-${di}`, wall: w.name, kind: k === 'doors' ? 'Door' : 'Window', ...d })))).map((d) => (
-                  <div key={d.key} className="flex items-center justify-between text-xs bg-violet-50 border border-violet-100 rounded-lg px-3 py-2">
-                    <span className="font-semibold text-violet-800">{d.kind} on {d.wall} · {d.width}×{d.height} = {d.area} sqft · {d.paintName} @ ₹{d.paintRate}/sqft</span>
-                    <span className="font-bold text-violet-800">₹{Number(d.paintCost || 0).toLocaleString('en-IN')}</span>
-                  </div>
-                ))}
-
-                {ceilingArea > 0 && (
-                  <div className="flex items-center justify-between text-xs bg-orange-50 rounded-lg px-3 py-2">
-                    <span className="font-bold text-orange-700">Ceiling</span>
-                    <span className="font-bold text-orange-700">{ceilingArea} sqft</span>
-                  </div>
-                )}
-
-                {/* what this room costs and the material it needs */}
-                <RoomSummary room={room} />
-              </div>
+    <Section icon={FiHome} tone="orange" title="Room-by-room scope" hint="What the vendor measured and what each room costs"
+      right={<span className="shrink-0 text-xs font-semibold text-gray-400">{plural(rooms.length, 'room')} · {area(rooms)} sq ft</span>}>
+      <div className="space-y-5">
+        {groups.map(([label, list]) => (
+          <div key={label}>
+            <div className="mb-2 flex items-center justify-between gap-3 px-0.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">{label}</p>
+              <p className="text-[11px] font-semibold text-gray-400">{plural(list.length, 'room')} · {area(list)} sq ft · <span className="text-gray-700">{inr(worth(list))}</span></p>
             </div>
-          );
-        })}
+            <div className="space-y-2.5">
+              {list.map((room, i) => <RoomCard key={room._id || `${room.name}-${i}`} room={room} defaultOpen={rooms.length <= 2 || i === 0} />)}
+            </div>
+          </div>
+        ))}
       </div>
-    </div>
+    </Section>
   );
 };
 
@@ -201,6 +274,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [compareV1, setCompareV1] = useState(1);
   const [compareV2, setCompareV2] = useState(1);
+  const [showAllVersions, setShowAllVersions] = useState(false);
 
   useEffect(() => {
     loadQuotationDetails();
@@ -671,89 +745,104 @@ const QuotationReview = ({ quotationId, onBack }) => {
         <div className="min-w-0 space-y-5 xl:space-y-6">
           
           {/* 1. Customer & property */}
-          <div className="bg-white border border-gray-200 rounded-xl p-5">
-            <h3 className="text-[15px] font-bold text-gray-900 flex items-center gap-2 mb-4">
-              <span className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center"><FiUser className="w-4 h-4" /></span> Customer & property
-            </h3>
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
-              {[
-                ['Customer', quotation.customerName || quotation.customerId?.name || '—'],
-                ['Phone', quotation.customerPhone || quotation.customerId?.phone || '—'],
-                ['Property', quotation.property?.propertyType || quotation.consultationId?.propertyType || '—'],
-                ['Address', quotation.consultationId?.address?.fullAddress
-                  || (quotation.consultationId?.address ? [quotation.consultationId.address.addressLine || quotation.consultationId.address.street, quotation.consultationId.address.city].filter(Boolean).join(', ') : '—')]
-              ].map(([k, v]) => (
-                <div key={k} className="min-w-0">
-                  <dt className="text-[11px] font-semibold text-gray-400">{k}</dt>
-                  <dd className="font-semibold text-gray-900 mt-0.5 break-words">{v}</dd>
+          {(() => {
+            const name = quotation.customerName || quotation.customerId?.name || 'Customer';
+            const phone = quotation.customerPhone || quotation.customerId?.phone || '';
+            const property = quotation.property?.propertyType || quotation.consultationId?.propertyType || '';
+            const addr = quotation.consultationId?.address?.fullAddress
+              || (quotation.consultationId?.address ? [quotation.consultationId.address.addressLine || quotation.consultationId.address.street, quotation.consultationId.address.city].filter(Boolean).join(', ') : '');
+            return (
+              <Section icon={FiUser} tone="blue" title="Customer & property">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-50 text-base font-extrabold text-blue-700">{name.charAt(0).toUpperCase()}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold text-gray-900">{name}</p>
+                    <p className="truncate text-xs text-gray-500">{[phone, property].filter(Boolean).join(' · ') || '—'}</p>
+                  </div>
+                  {phone && <a href={`tel:${phone}`} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50"><FiPhone className="h-3.5 w-3.5" /> Call</a>}
                 </div>
-              ))}
-            </dl>
+                {addr && <p className="mt-3 flex items-start gap-2 border-t border-gray-100 pt-3 text-xs leading-relaxed text-gray-600"><FiMapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-400" /> {addr}</p>}
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-5">
-              {[
-                ['Interior', `${Math.round(((quotation.property?.interiorArea || 0) + (quotation.property?.ceilingArea || 0)) * 100) / 100} sq ft`],
-                ['Exterior', `${quotation.property?.exteriorArea || 0} sq ft`],
-                ['Rooms measured', (quotation.rooms || []).filter((r) => (r.sqft || 0) > 0 || (r.walls || []).some((w) => (w.netArea || 0) > 0)).length || '—'],
-                ['Total area', quotation.areaSummary ? `${Math.round((quotation.areaSummary.netArea || 0) * 100) / 100} sq ft` : '—']
-              ].map(([k, v]) => (
-                <div key={k} className="rounded-lg bg-gray-50 border border-gray-100 px-3 py-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400">{k}</p>
-                  <p className="text-sm font-bold text-gray-900 mt-0.5">{v}</p>
-                </div>
-              ))}
-            </div>
-
-            {quotation.vendorNotes && (
-              <p className="mt-4 text-sm text-gray-700 bg-amber-50/60 border border-amber-100 rounded-lg px-3 py-2"><b className="text-gray-900">Vendor's note:</b> {quotation.vendorNotes}</p>
-            )}
-
-            {quotation.attachments?.inspectionPhotos?.length > 0 && (
-              <div className="mt-4">
-                <p className="text-[11px] font-semibold text-gray-400 mb-2">Inspection photos</p>
-                <div className="flex flex-wrap gap-2">
-                  {quotation.attachments.inspectionPhotos.map((url, i) => (
-                    <a href={url} target="_blank" rel="noreferrer" key={i} className="group relative w-16 h-16 rounded-lg overflow-hidden border border-gray-200">
-                      <img src={url} alt={`Inspection ${i + 1}`} className="w-full h-full object-cover transition-transform group-hover:scale-110" />
-                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity"><FiCamera className="text-white w-4 h-4" /></div>
-                    </a>
+                <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {[
+                    ['Interior', `${Math.round(((quotation.property?.interiorArea || 0) + (quotation.property?.ceilingArea || 0)) * 100) / 100} sq ft`],
+                    ['Exterior', `${quotation.property?.exteriorArea || 0} sq ft`],
+                    ['Rooms measured', (quotation.rooms || []).filter((r) => (r.sqft || 0) > 0 || (r.walls || []).some((w) => (w.netArea || 0) > 0)).length || '—'],
+                    ['Total area', quotation.areaSummary ? `${Math.round((quotation.areaSummary.netArea || 0) * 100) / 100} sq ft` : '—']
+                  ].map(([k, v]) => (
+                    <div key={k} className="rounded-lg border border-gray-100 bg-gray-50 px-3 py-2.5">
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400">{k}</p>
+                      <p className="mt-0.5 text-sm font-bold tabular-nums text-gray-900">{v}</p>
+                    </div>
                   ))}
                 </div>
-              </div>
-            )}
-          </div>
+
+                {quotation.vendorNotes && (
+                  <p className="mt-4 rounded-lg border border-amber-100 bg-amber-50/60 px-3 py-2 text-sm text-gray-700"><b className="text-gray-900">Vendor&apos;s note:</b> {quotation.vendorNotes}</p>
+                )}
+
+                {quotation.attachments?.inspectionPhotos?.length > 0 && (
+                  <div className="mt-4">
+                    <p className="mb-2 text-[11px] font-semibold text-gray-400">Inspection photos</p>
+                    <div className="flex flex-wrap gap-2">
+                      {quotation.attachments.inspectionPhotos.map((url, i) => (
+                        <a href={url} target="_blank" rel="noreferrer" key={i} className="group relative h-16 w-16 overflow-hidden rounded-lg border border-gray-200">
+                          <img src={url} alt={`Inspection ${i + 1}`} className="h-full w-full object-cover transition-transform group-hover:scale-110" />
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity group-hover:opacity-100"><FiCamera className="h-4 w-4 text-white" /></div>
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </Section>
+            );
+          })()}
 
           {/* 2b. Room-by-room scope, as the vendor actually measured it */}
           <RoomBreakdown rooms={quotation.rooms} />
 
           {/* The labour on this quote: the vendor gets a % of it (Painting Settings) */}
-          {Number(quotation.labourSummary?.total) > 0 && (
-            <div className="bg-white border border-gray-200 rounded-xl p-5">
-              <h3 className="text-[15px] font-bold text-gray-900">
-                Labour cost
-                {quotation.applicationMethod?.name ? <span className="ml-2 px-2 py-0.5 rounded-full bg-blue-50 text-[11px] font-bold text-blue-700 align-middle">{quotation.applicationMethod.name}</span> : null}
-              </h3>
-              <p className="text-xs text-gray-400 mt-0.5">Area × coats × the rate set on the brand / exterior paint. The vendor gets the % set in Settings › Painting Settings; the rest of the labour is the admin's. Material money goes to the vendor, to pay the shop.</p>
-              <div className="mt-3 space-y-1.5">
-                {(quotation.labourSummary.lines || []).map((l, i) => (
-                  <div key={i} className="flex items-center justify-between text-xs bg-gray-50 rounded-lg px-3 py-2">
-                    <span className="font-semibold text-gray-700">{l.label} <span className="font-medium text-gray-400">· {l.area} sqft × ₹{l.rate}/sqft{l.includedInPrice ? ' · inside the price' : ''}</span></span>
-                    <span className="font-bold text-gray-800">₹{Number(l.cost || 0).toLocaleString('en-IN')}</span>
-                  </div>
-                ))}
-                <div className="flex items-center justify-between border-t border-gray-100 pt-2 text-sm font-bold text-emerald-700">
-                  <span>Total labour</span>
-                  <span>₹{Number(quotation.labourSummary.total).toLocaleString('en-IN')}</span>
-                </div>
-                {vendorLabourPercent !== null && (
-                  <div className="flex items-center justify-between text-xs font-semibold text-gray-600">
-                    <span>Vendor share ({vendorLabourPercent}%, before tax and deductions)</span>
-                    <span>₹{(Math.round(Number(quotation.labourSummary.total) * vendorLabourPercent) / 100).toLocaleString('en-IN')}</span>
+          {Number(quotation.labourSummary?.total) > 0 && (() => {
+            const total = Number(quotation.labourSummary.total);
+            const pct = vendorLabourPercent === null ? null : Math.max(0, Math.min(100, vendorLabourPercent));
+            const vendorPart = pct === null ? 0 : Math.round(total * pct) / 100;
+            return (
+              <Section icon={FaRupeeSign} tone="green" title="Labour cost" hint="Area × coats × the labour rate of the brand / exterior paint"
+                right={quotation.applicationMethod?.name ? <Chip tone="blue">{quotation.applicationMethod.name}</Chip> : null}>
+                <ul className="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-100">
+                  {(quotation.labourSummary.lines || []).map((l, i) => (
+                    <li key={i} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+                      <span className="min-w-0">
+                        <span className="font-semibold text-gray-800">{l.label}</span>
+                        <span className="block text-gray-400">{l.area} sq ft × ₹{l.rate}/sq ft{l.includedInPrice ? ' · inside the price' : ''}</span>
+                      </span>
+                      <span className="shrink-0 font-bold tabular-nums text-gray-900">{inr(l.cost)}</span>
+                    </li>
+                  ))}
+                  <li className="flex items-center justify-between bg-gray-50 px-3 py-2.5 text-sm font-bold text-gray-900">
+                    <span>Total labour</span><span className="tabular-nums">{inr(total)}</span>
+                  </li>
+                </ul>
+
+                {pct !== null && (
+                  <div className="mt-4">
+                    <div className="flex h-2 overflow-hidden rounded-full bg-blue-100"><div className="bg-emerald-500" style={{ width: `${pct}%` }} /></div>
+                    <div className="mt-2.5 grid grid-cols-2 gap-3">
+                      <div>
+                        <p className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-500"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Vendor · {pct}%</p>
+                        <p className="text-sm font-bold tabular-nums text-gray-900">{inr(vendorPart)}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="flex items-center justify-end gap-1.5 text-[11px] font-semibold text-gray-500"><span className="h-2 w-2 rounded-full bg-blue-400" /> Admin · {Math.round((100 - pct) * 100) / 100}%</p>
+                        <p className="text-sm font-bold tabular-nums text-gray-900">{inr(total - vendorPart)}</p>
+                      </div>
+                    </div>
+                    <p className="mt-2.5 text-[11px] leading-relaxed text-gray-400">The vendor&apos;s share is before tax and commission (Commission and Financial Info pages). The percentage is set in Settings › Painting Settings. Material money goes to the vendor to pay the shop and is not part of the labour.</p>
                   </div>
                 )}
-              </div>
-            </div>
-          )}
+              </Section>
+            );
+          })()}
 
           {/* Material list: litres of paint, kg of putty / primer ... (PDF) */}
           <MaterialList materialList={quotation.materialList} fileName={`material-list-${quotation._id}`} meta={{ customer: quotation.customerId?.name, vendor: quotation.vendorId?.name }} />
@@ -1025,48 +1114,40 @@ const QuotationReview = ({ quotationId, onBack }) => {
 
           {/* 5. Price breakdown / additional charges */}
           {isReadOnly ? (
-            <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between">
-                <h3 className="text-[15px] font-bold text-gray-900 flex items-center gap-2">
-                  <span className="w-7 h-7 rounded-lg bg-pink-50 text-pink-600 flex items-center justify-center"><FaRupeeSign className="w-3.5 h-3.5" /></span> Price breakdown
-                </h3>
-                <span className="text-xs font-semibold text-gray-400">{editState.additionalCharges.length} line{editState.additionalCharges.length === 1 ? '' : 's'}</span>
-              </div>
+            <Section icon={FaRupeeSign} tone="pink" title="Price breakdown" flush
+              right={<span className="shrink-0 text-xs font-semibold text-gray-400">{plural(editState.additionalCharges.length, 'line')}</span>}>
               {editState.additionalCharges.length === 0 ? (
-                <p className="px-5 py-6 text-sm text-gray-400 text-center">No price lines.</p>
+                <p className="px-5 py-6 text-center text-sm text-gray-400">No price lines.</p>
               ) : (
                 <table className="w-full text-sm">
                   <thead className="bg-gray-50 text-[11px] uppercase tracking-wide text-gray-400">
-                    <tr><th className="px-5 py-2 text-left font-bold">Item</th><th className="px-3 py-2 text-left font-bold hidden sm:table-cell">Details</th><th className="px-5 py-2 text-right font-bold">Amount</th></tr>
+                    <tr><th className="px-5 py-2 text-left font-bold">Item</th><th className="hidden px-3 py-2 text-left font-bold sm:table-cell">Details</th><th className="px-5 py-2 text-right font-bold">Amount</th></tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
                     {editState.additionalCharges.map((item, index) => (
                       <tr key={index}>
                         <td className="px-5 py-2.5 font-semibold text-gray-900">{item.title}</td>
-                        <td className="px-3 py-2.5 text-xs text-gray-500 hidden sm:table-cell">{item.remarks || '—'}</td>
-                        <td className="px-5 py-2.5 text-right font-bold tabular-nums text-gray-900 whitespace-nowrap">₹{Number(item.amount || 0).toLocaleString('en-IN')}</td>
+                        <td className="hidden px-3 py-2.5 text-xs text-gray-500 sm:table-cell">{item.remarks || '—'}</td>
+                        <td className="whitespace-nowrap px-5 py-2.5 text-right font-bold tabular-nums text-gray-900">{inr(item.amount)}</td>
                       </tr>
                     ))}
                   </tbody>
+                  <tfoot>
+                    <tr className="border-t border-gray-200 bg-gray-50">
+                      <td className="px-5 py-2.5 text-sm font-bold text-gray-900" colSpan={2}>Total of the lines</td>
+                      <td className="whitespace-nowrap px-5 py-2.5 text-right text-sm font-extrabold tabular-nums text-gray-900">{inr(editState.additionalCharges.reduce((t, c) => t + (Number(c.amount) || 0), 0))}</td>
+                    </tr>
+                  </tfoot>
                 </table>
               )}
-            </div>
+            </Section>
           ) : (
-          <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
-            <div className="flex justify-between items-center">
-              <h3 className="text-[15px] font-bold text-gray-900 flex items-center gap-2">
-                <FaRupeeSign className="text-pink-500" /> Additional Charges
-              </h3>
-              {!isReadOnly && (
-                <button
-                  onClick={addAdditionalChargeRow}
-                  className="flex items-center gap-1 text-xs font-bold text-blue-600 hover:bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-xl cursor-pointer"
-                >
-                  <FiPlus /> Add Charge
-                </button>
-              )}
-            </div>
-
+          <Section icon={FaRupeeSign} tone="pink" title="Additional charges" hint="Change a line and the totals update"
+            right={(
+              <button type="button" onClick={addAdditionalChargeRow} className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-blue-200 px-3 py-1.5 text-xs font-bold text-blue-600 hover:bg-blue-50">
+                <FiPlus className="h-3.5 w-3.5" /> Add charge
+              </button>
+            )}>
             <div className="space-y-3">
               {editState.additionalCharges.map((item, index) => (
                 <div key={index} className="flex flex-col sm:flex-row items-start sm:items-center gap-3 border-b border-gray-50 pb-3 sm:pb-0 sm:border-none">
@@ -1130,83 +1211,74 @@ const QuotationReview = ({ quotationId, onBack }) => {
                 <div className="text-center py-4 text-gray-400 italic text-sm">No additional charges.</div>
               )}
             </div>
-          </div>
+          </Section>
           )}
 
           {/* 9 & 10. Remarks and Notes */}
-          <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
-            <h3 className="text-[15px] font-bold text-gray-900">Remarks & notes</h3>
-            
+          <Section icon={FiEdit2} tone="gray" title="Remarks & notes">
             <div className="space-y-4">
               <div>
-                <label className="block text-[11px] font-semibold text-gray-500 mb-1.5">Admin remarks <span className="text-gray-400 font-medium">(visible to the vendor)</span></label>
+                <label className="mb-1.5 block text-[11px] font-semibold text-gray-500">Admin remarks <span className="font-medium text-gray-400">(visible to the vendor)</span></label>
                 <textarea
                   disabled={isReadOnly}
                   value={adminRemarks}
                   onChange={(e) => setAdminRemarks(e.target.value)}
                   placeholder={isReadOnly ? 'No remarks.' : 'Notes, corrections required, or feedback for the vendor...'}
-                  className="w-full min-h-[72px] border border-gray-200 rounded-lg p-3 text-sm text-gray-700 bg-white disabled:bg-gray-50 outline-none focus:border-blue-500"
+                  className="min-h-[72px] w-full rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-700 outline-none focus:border-blue-500 disabled:bg-gray-50"
                 />
               </div>
-
               <div>
-                <label className="block text-[11px] font-semibold text-gray-500 mb-1.5">Internal notes <span className="text-gray-400 font-medium">(admins only)</span></label>
+                <label className="mb-1.5 block text-[11px] font-semibold text-gray-500">Internal notes <span className="font-medium text-gray-400">(admins only)</span></label>
                 <textarea
                   disabled={isReadOnly}
                   value={internalNotes}
                   onChange={(e) => setInternalNotes(e.target.value)}
                   placeholder={isReadOnly ? 'No internal notes.' : 'Private comments, audit findings, or admin-only discussion...'}
-                  className="w-full min-h-[72px] border border-gray-200 rounded-lg p-3 text-sm text-gray-700 bg-white disabled:bg-gray-50 outline-none focus:border-blue-500"
+                  className="min-h-[72px] w-full rounded-lg border border-gray-200 bg-white p-3 text-sm text-gray-700 outline-none focus:border-blue-500 disabled:bg-gray-50"
                 />
               </div>
             </div>
-          </div>
+          </Section>
 
-          {/* 8. Version History timeline */}
-          <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-5">
-            <div className="flex justify-between items-center">
-              <h3 className="text-[15px] font-bold text-gray-900 flex items-center gap-2">
-                <FiClock className="text-blue-500" /> Version History & Timeline
-              </h3>
-              {historyVersions.length > 1 && (
-                <button
-                  onClick={() => {
-                    setCompareV1(historyVersions[historyVersions.length - 2]?.version || 1);
-                    setCompareV2(historyVersions[historyVersions.length - 1]?.version || 2);
-                    setShowCompareModal(true);
-                  }}
-                  className="text-xs font-semibold text-blue-600 bg-blue-50 border border-blue-100 px-3.5 py-1.5 rounded-xl hover:bg-blue-100 transition-colors cursor-pointer"
-                >
-                  Compare Versions
-                </button>
-              )}
-            </div>
-
-            <div className="relative border-l border-gray-200 ml-4 pl-6 space-y-6">
-              {historyVersions.map((v, idx) => (
-                <div key={idx} className="relative">
-                  {/* Dot */}
-                  <span className="absolute -left-[31px] top-1.5 w-4 h-4 rounded-full border-2 border-white bg-blue-500 shadow-sm flex items-center justify-center">
-                    <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                  </span>
-
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-bold text-gray-900">Version {v.version}</span>
-                      <span className="h-5 px-2 inline-flex items-center bg-slate-100 text-[11px] text-slate-600 font-semibold rounded-md">{v.changeSummary}</span>
-                      {v.snapshot?.summary?.grandTotal !== undefined && <span className="h-5 px-2 inline-flex items-center bg-blue-50 text-[11px] text-blue-700 font-bold rounded-md tabular-nums">₹{Number(v.snapshot.summary.grandTotal).toLocaleString('en-IN')}</span>}
-                    </div>
-                    <p className="text-xs text-gray-500 mt-1">
-                      {v.changedByName || 'System'} <span className="text-gray-400">({String(v.changedByType || '').toLowerCase()})</span> · {new Date(v.createdAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
-                    </p>
-                  </div>
-                </div>
-              ))}
-              {historyVersions.length === 0 && (
-                <div className="text-gray-400 text-sm italic py-2">No historical snapshots saved yet. Timeline begins upon vendor submission.</div>
-              )}
-            </div>
-          </div>
+          {/* 8. Version history: newest first, the latest few */}
+          <Section icon={FiClock} tone="blue" title="Version history" hint="Every save and resend of this quotation"
+            right={historyVersions.length > 1 ? (
+              <button type="button"
+                onClick={() => {
+                  setCompareV1(historyVersions[historyVersions.length - 2]?.version || 1);
+                  setCompareV2(historyVersions[historyVersions.length - 1]?.version || 2);
+                  setShowCompareModal(true);
+                }}
+                className="shrink-0 cursor-pointer rounded-lg border border-blue-100 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-600 transition-colors hover:bg-blue-100"
+              >Compare versions</button>
+            ) : null}>
+            {historyVersions.length === 0 ? (
+              <p className="py-2 text-sm text-gray-400">No saved versions yet. The history starts when the vendor sends the quotation.</p>
+            ) : (
+              <>
+                <ol className="relative ml-1.5 space-y-5 border-l border-gray-200 pl-5">
+                  {[...historyVersions].reverse().slice(0, showAllVersions ? undefined : 3).map((v, idx) => (
+                    <li key={`${v.version}-${idx}`} className="relative">
+                      <span className={`absolute -left-[27px] top-1 h-3 w-3 rounded-full border-2 border-white shadow-sm ${idx === 0 ? 'bg-blue-500' : 'bg-gray-300'}`} />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-gray-900">Version {v.version}</span>
+                        {v.changeSummary && <Chip>{v.changeSummary}</Chip>}
+                        {v.snapshot?.summary?.grandTotal !== undefined && <Chip tone="blue">{inr(v.snapshot.summary.grandTotal)}</Chip>}
+                      </div>
+                      <p className="mt-0.5 text-xs text-gray-500">
+                        {v.changedByName || 'System'} <span className="text-gray-400">({String(v.changedByType || '').toLowerCase()})</span> · {new Date(v.createdAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+                {historyVersions.length > 3 && (
+                  <button type="button" onClick={() => setShowAllVersions((s) => !s)} className="mt-4 text-xs font-bold text-blue-600 hover:underline">
+                    {showAllVersions ? 'Show fewer' : `Show all ${historyVersions.length} versions`}
+                  </button>
+                )}
+              </>
+            )}
+          </Section>
 
         </div>
 
@@ -1266,13 +1338,15 @@ const QuotationReview = ({ quotationId, onBack }) => {
                   <span className="text-sm font-bold text-gray-800">Grand Total <span className="text-[11px] font-semibold text-gray-500">(incl. GST)</span></span>
                   <span className="text-xl font-black tabular-nums text-[#B33A35]">₹{Number(editState.summary?.grandTotal || 0).toLocaleString('en-IN')}</span>
                 </div>
-                <div className="flex items-center justify-between gap-4">
-                  <span className="text-gray-500">Pre-tax amount</span>
-                  <span className="font-semibold tabular-nums text-gray-900">₹{Number(editState.summary?.preTax || ((editState.summary?.grandTotal || 0) - (editState.summary?.gst || 0))).toLocaleString('en-IN')}</span>
-                </div>
-                <div className="flex items-center justify-between gap-4">
-                  <span className="text-gray-500">GST ({editState.gst?.gstPercentage || 18}%) included</span>
-                  <span className="font-semibold tabular-nums text-gray-900">₹{Number(editState.summary?.gst || 0).toLocaleString('en-IN')}</span>
+                <div className="space-y-1.5 rounded-lg bg-gray-50 px-3 py-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-gray-500">Pre-tax amount</span>
+                    <span className="font-semibold tabular-nums text-gray-700">₹{Number(editState.summary?.preTax || ((editState.summary?.grandTotal || 0) - (editState.summary?.gst || 0))).toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-gray-500">GST ({editState.gst?.gstPercentage || 18}%) included in the total</span>
+                    <span className="font-semibold tabular-nums text-gray-700">₹{Number(editState.summary?.gst || 0).toLocaleString('en-IN')}</span>
+                  </div>
                 </div>
                 {advancePercent > 0 && (
                   <div className="rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2.5 space-y-1">
@@ -1389,47 +1463,25 @@ const QuotationReview = ({ quotationId, onBack }) => {
             </div>
 
             {/* Audit Log Card */}
-            <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
-              <h3 className="text-[15px] font-bold text-gray-900 border-b border-gray-100 pb-2.5">Audit log</h3>
-              <div className="space-y-3.5 text-xs">
-                {quotation.reviewedAt && (
-                  <div className="flex justify-between items-start">
-                    <span className="font-semibold text-gray-400">Reviewed At:</span>
-                    <span className="text-right text-gray-700 font-bold">
-                      {new Date(quotation.reviewedAt).toLocaleDateString()}
-                    </span>
+            <Section icon={FiActivity} tone="gray" title="Audit log">
+              <dl className="space-y-2.5 text-xs">
+                {[
+                  ['Reviewed', quotation.reviewedAt],
+                  ['Approved', quotation.approvedAt],
+                  ['Rejected', quotation.rejectedAt],
+                  ['Revision requested', quotation.revisionRequestedAt]
+                ].filter(([, at]) => at).map(([label, at]) => (
+                  <div key={label} className="flex items-center justify-between gap-3">
+                    <dt className="font-semibold text-gray-400">{label}</dt>
+                    <dd className="font-bold text-gray-700">{new Date(at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</dd>
                   </div>
-                )}
-                {quotation.approvedAt && (
-                  <div className="flex justify-between items-start">
-                    <span className="font-semibold text-gray-400">Approved At:</span>
-                    <span className="text-right text-gray-700 font-bold">
-                      {new Date(quotation.approvedAt).toLocaleDateString()}
-                    </span>
-                  </div>
-                )}
-                {quotation.rejectedAt && (
-                  <div className="flex justify-between items-start">
-                    <span className="font-semibold text-gray-400">Rejected At:</span>
-                    <span className="text-right text-gray-700 font-bold">
-                      {new Date(quotation.rejectedAt).toLocaleDateString()}
-                    </span>
-                  </div>
-                )}
-                {quotation.revisionRequestedAt && (
-                  <div className="flex justify-between items-start">
-                    <span className="font-semibold text-gray-400">Revision Req:</span>
-                    <span className="text-right text-gray-700 font-bold">
-                      {new Date(quotation.revisionRequestedAt).toLocaleDateString()}
-                    </span>
-                  </div>
-                )}
-                <div className="flex justify-between items-start">
-                  <span className="font-semibold text-gray-400">Current Status:</span>
-                  <span className="text-right font-bold text-blue-600">{STATUS_LABELS[quotation.status] || quotation.status}</span>
+                ))}
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="font-semibold text-gray-400">Status</dt>
+                  <dd><span className={`inline-flex h-6 items-center rounded-md border px-2 text-[11px] font-semibold ${STATUS_STYLE[quotation.status] || 'border-gray-200 bg-gray-50 text-gray-700'}`}>{STATUS_LABELS[quotation.status] || quotation.status}</span></dd>
                 </div>
-              </div>
-            </div>
+              </dl>
+            </Section>
 
           </div>
         </aside>

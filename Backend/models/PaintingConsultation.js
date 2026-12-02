@@ -257,6 +257,19 @@ const paintingConsultationSchema = new mongoose.Schema({
     ref: 'Vendor'
   }],
 
+  // Where the painting site really is: confirmed once by the survey vendor standing there (GPS), after
+  // that only admin changes it. Daily work reports are compared with it (utils/paintingSiteCheck.js).
+  siteLocation: {
+    lat: { type: Number, default: null },
+    lng: { type: Number, default: null },
+    accuracy: { type: Number, default: null },
+    confirmedAt: { type: Date, default: null },
+    confirmedBy: { type: String, enum: ['', 'vendor', 'admin'], default: '' },
+    vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', default: null },
+    byName: { type: String, default: '' },
+    pinDistanceM: { type: Number, default: null } // from the pin the customer booked with
+  },
+
   // ─── Tracking Sub-Document ───────────────────────────
   tracking: { type: trackingSchema, default: () => ({}) }
 

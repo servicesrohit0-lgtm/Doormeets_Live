@@ -141,45 +141,124 @@ const PaintingQuotationsPage = () => {
     );
   }
 
+  const hasActiveFilters =
+    Boolean(quoteSearch.trim()) ||
+    quoteStatus !== 'all' ||
+    quoteVendor !== 'all' ||
+    quoteCustomer !== 'all' ||
+    quotePropType !== 'all' ||
+    quoteSort !== 'newest' ||
+    Boolean(quoteStartDate) ||
+    Boolean(quoteEndDate);
+
+  const resetFilters = () => {
+    setQuoteSearch('');
+    setQuoteStatus('all');
+    setQuoteVendor('all');
+    setQuoteCustomer('all');
+    setQuotePropType('all');
+    setQuoteSort('newest');
+    setQuoteStartDate('');
+    setQuoteEndDate('');
+  };
+
+  const getStatusBadge = (status = '') => {
+    switch (status) {
+      case 'ADMIN_APPROVED':
+      case 'CUSTOMER_ACCEPTED':
+      case 'CONVERTED_TO_ORDER':
+        return {
+          wrap: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
+          dot: 'bg-emerald-500'
+        };
+      case 'SUBMITTED_TO_ADMIN':
+      case 'UNDER_REVIEW':
+      case 'SENT_TO_CUSTOMER':
+        return {
+          wrap: 'bg-sky-50 text-sky-700 border-sky-200/80',
+          dot: 'bg-sky-500'
+        };
+      case 'REVISION_REQUESTED':
+        return {
+          wrap: 'bg-amber-50 text-amber-700 border-amber-200/80',
+          dot: 'bg-amber-500'
+        };
+      case 'ADMIN_REJECTED':
+      case 'CUSTOMER_REJECTED':
+        return {
+          wrap: 'bg-rose-50 text-rose-700 border-rose-200/80',
+          dot: 'bg-rose-500'
+        };
+      default:
+        return {
+          wrap: 'bg-slate-100 text-slate-600 border-slate-200/80',
+          dot: 'bg-slate-400'
+        };
+    }
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Title & Add button */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-gray-900 font-sans">Painting Quotations</h2>
-          <p className="text-xs text-gray-400 mt-0.5">Manage custom vendor estimates and review billing breakdown.</p>
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight">Painting Quotations</h2>
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200/80 tabular-nums">
+              {quotations.length}
+            </span>
+          </div>
+          <p className="text-[13px] text-slate-500 mt-0.5">
+            Manage custom vendor estimates and review billing breakdown.
+          </p>
         </div>
         <button
           onClick={openAddModal}
-          className="flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition-all duration-205 shadow-sm hover:shadow-md cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-[13px] font-semibold rounded-xl transition-all shadow-xs hover:shadow-sm cursor-pointer shrink-0"
         >
-          <FiPlus className="w-5 h-5" />
+          <FiPlus className="w-4 h-4" />
           Add Custom Quote
         </button>
       </div>
 
       {/* Filters Bar */}
-      <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           {/* Search */}
           <div>
-            <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Search</label>
-            <input
-              type="text"
-              placeholder="ID, Customer, Phone..."
-              value={quoteSearch}
-              onChange={e => setQuoteSearch(e.target.value)}
-              className="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-blue-500 font-semibold"
-            />
+            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
+              Search
+            </label>
+            <div className="relative">
+              <FiSearch className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="ID, Customer, Phone..."
+                value={quoteSearch}
+                onChange={e => setQuoteSearch(e.target.value)}
+                className="w-full pl-9 pr-8 py-2 bg-slate-50/70 focus:bg-white border border-slate-200 rounded-xl text-[13px] font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-slate-400 transition-colors"
+              />
+              {quoteSearch && (
+                <button
+                  type="button"
+                  onClick={() => setQuoteSearch('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <FiX className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
-          
+
           {/* Status */}
           <div>
-            <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Status</label>
+            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
+              Status
+            </label>
             <select
               value={quoteStatus}
               onChange={e => setQuoteStatus(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm outline-none focus:border-blue-500 font-semibold text-gray-700"
+              className="w-full px-3 py-2 bg-slate-50/70 focus:bg-white border border-slate-200 rounded-xl text-[13px] font-medium text-slate-700 outline-none focus:border-slate-400 transition-colors"
             >
               <option value="all">All Statuses</option>
               <option value="SUBMITTED_TO_ADMIN">Submitted to Admin</option>
@@ -196,11 +275,13 @@ const PaintingQuotationsPage = () => {
 
           {/* Vendor */}
           <div>
-            <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Vendor</label>
+            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
+              Vendor
+            </label>
             <select
               value={quoteVendor}
               onChange={e => setQuoteVendor(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm outline-none focus:border-blue-500 font-semibold text-gray-700"
+              className="w-full px-3 py-2 bg-slate-50/70 focus:bg-white border border-slate-200 rounded-xl text-[13px] font-medium text-slate-700 outline-none focus:border-slate-400 transition-colors"
             >
               <option value="all">All Vendors</option>
               {Array.from(new Map(
@@ -215,11 +296,13 @@ const PaintingQuotationsPage = () => {
 
           {/* Customer */}
           <div>
-            <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Customer</label>
+            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
+              Customer
+            </label>
             <select
               value={quoteCustomer}
               onChange={e => setQuoteCustomer(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm outline-none focus:border-blue-500 font-semibold text-gray-700"
+              className="w-full px-3 py-2 bg-slate-50/70 focus:bg-white border border-slate-200 rounded-xl text-[13px] font-medium text-slate-700 outline-none focus:border-slate-400 transition-colors"
             >
               <option value="all">All Customers</option>
               {Array.from(new Map(
@@ -233,36 +316,42 @@ const PaintingQuotationsPage = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
           {/* Date Range Start */}
           <div>
-            <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">From Date</label>
+            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
+              From Date
+            </label>
             <input
               type="date"
               value={quoteStartDate}
               onChange={e => setQuoteStartDate(e.target.value)}
-              className="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-blue-500 font-semibold text-gray-700"
+              className="w-full px-3.5 py-2 bg-slate-50/70 focus:bg-white border border-slate-200 rounded-xl text-[13px] font-medium text-slate-700 focus:outline-none focus:border-slate-400 transition-colors"
             />
           </div>
 
           {/* Date Range End */}
           <div>
-            <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">To Date</label>
+            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
+              To Date
+            </label>
             <input
               type="date"
               value={quoteEndDate}
               onChange={e => setQuoteEndDate(e.target.value)}
-              className="w-full px-3.5 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-blue-500 font-semibold text-gray-700"
+              className="w-full px-3.5 py-2 bg-slate-50/70 focus:bg-white border border-slate-200 rounded-xl text-[13px] font-medium text-slate-700 focus:outline-none focus:border-slate-400 transition-colors"
             />
           </div>
 
           {/* Property Type */}
           <div>
-            <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Property Type</label>
+            <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
+              Property Type
+            </label>
             <select
               value={quotePropType}
               onChange={e => setQuotePropType(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm outline-none focus:border-blue-500 font-semibold text-gray-700"
+              className="w-full px-3 py-2 bg-slate-50/70 focus:bg-white border border-slate-200 rounded-xl text-[13px] font-medium text-slate-700 outline-none focus:border-slate-400 transition-colors"
             >
               <option value="all">All Types</option>
               <option value="1BHK">1 BHK</option>
@@ -272,105 +361,145 @@ const PaintingQuotationsPage = () => {
             </select>
           </div>
 
-          {/* Sorting */}
-          <div>
-            <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Sort By</label>
-            <select
-              value={quoteSort}
-              onChange={e => setQuoteSort(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm outline-none focus:border-blue-500 font-semibold text-gray-700"
-            >
-              <option value="newest">Newest First</option>
-              <option value="oldest">Oldest First</option>
-              <option value="highest">Highest Amount</option>
-              <option value="lowest">Lowest Amount</option>
-            </select>
+          {/* Sorting + Reset */}
+          <div className="flex items-end gap-2">
+            <div className="flex-1 min-w-0">
+              <label className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
+                Sort By
+              </label>
+              <select
+                value={quoteSort}
+                onChange={e => setQuoteSort(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50/70 focus:bg-white border border-slate-200 rounded-xl text-[13px] font-medium text-slate-700 outline-none focus:border-slate-400 transition-colors"
+              >
+                <option value="newest">Newest First</option>
+                <option value="oldest">Oldest First</option>
+                <option value="highest">Highest Amount</option>
+                <option value="lowest">Lowest Amount</option>
+              </select>
+            </div>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                title="Reset all filters"
+                className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-600 transition-colors cursor-pointer shrink-0"
+              >
+                Reset
+              </button>
+            )}
           </div>
         </div>
       </div>
 
       {/* Table Container */}
-      <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
+      <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center py-20">
-            <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+            <div className="w-9 h-9 border-[3px] border-slate-300 border-t-slate-800 rounded-full animate-spin" />
           </div>
         ) : quotations.length === 0 ? (
-          <div className="text-center py-20 text-gray-400 font-semibold">No quotations matching filters.</div>
+          <div className="text-center py-16 px-4">
+            <div className="w-11 h-11 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+              <FiFileText className="w-5 h-5" />
+            </div>
+            <p className="text-sm font-semibold text-slate-700">No quotations found</p>
+            <p className="text-xs text-slate-400 mt-1">
+              {hasActiveFilters ? 'Try adjusting or resetting your active filters.' : 'Create a custom quote to get started.'}
+            </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="mt-4 px-3.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-gray-100">
-                  <th className="px-6 py-4 text-xs font-black text-gray-400 uppercase tracking-widest">Quote Details</th>
-                  <th className="px-6 py-4 text-xs font-black text-gray-400 uppercase tracking-widest">Customer</th>
-                  <th className="px-6 py-4 text-xs font-black text-gray-400 uppercase tracking-widest">Vendor</th>
-                  <th className="px-6 py-4 text-xs font-black text-gray-400 uppercase tracking-widest">Amounts</th>
-                  <th className="px-6 py-4 text-xs font-black text-gray-400 uppercase tracking-widest">Status</th>
-                  <th className="px-6 py-4 text-xs font-black text-gray-400 uppercase tracking-widest">Actions</th>
+                <tr className="bg-slate-50/80 border-b border-slate-200/80">
+                  <th className="px-5 py-3.5 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Quote Details</th>
+                  <th className="px-5 py-3.5 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Customer</th>
+                  <th className="px-5 py-3.5 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Vendor</th>
+                  <th className="px-5 py-3.5 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Amount & Area</th>
+                  <th className="px-5 py-3.5 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Status</th>
+                  <th className="px-5 py-3.5 text-[11px] font-semibold text-slate-500 uppercase tracking-wider text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 text-sm font-semibold text-gray-700">
-                {quotations.map(quote => (
-                  <tr key={quote._id} className="hover:bg-slate-50/50 transition-colors">
-                    <td className="px-6 py-4">
-                      <p className="font-extrabold text-gray-900">#{quote._id.slice(-8).toUpperCase()}</p>
-                      <p className="text-[10px] text-gray-400 font-bold uppercase mt-0.5">
-                        {quote.property?.propertyType || quote.consultationId?.propertyType || 'Custom Layout'}
-                      </p>
-                    </td>
-                    <td className="px-6 py-4">
-                      <p className="text-gray-900">{quote.customerId?.name || quote.customerName || 'N/A'}</p>
-                      <p className="text-xs text-gray-400 mt-0.5">{quote.customerId?.phone || quote.customerPhone || 'N/A'}</p>
-                    </td>
-                    <td className="px-6 py-4 text-gray-600">
-                      {quote.vendorId?.name || 'N/A'}
-                    </td>
-                    <td className="px-6 py-4">
-                      <p className="text-gray-900 font-bold">₹{(quote.summary?.grandTotal || quote.calculation?.grandTotal || 0).toLocaleString()}</p>
-                      <p className="text-[10px] text-gray-400 font-bold uppercase mt-0.5">
-                        {quote.categoryBreakdown
-                          ? `${Math.round(((quote.property?.interiorArea || 0) + (quote.property?.ceilingArea || 0) + (quote.property?.exteriorArea || 0)) * 100) / 100} sq ft`
-                          : `Mat: ₹${(quote.summary?.materialCost || quote.calculation?.paintCost || 0).toFixed(0)} | Lab: ₹${(quote.summary?.labourCost || quote.calculation?.labourCost || 0).toFixed(0)}`}
-                      </p>
-                    </td>
-                    <td className="px-6 py-4">
-                      <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-bold ${
-                        quote.status === 'ADMIN_APPROVED' || quote.status === 'CUSTOMER_ACCEPTED'
-                          ? 'bg-green-50 text-green-700 border border-green-100'
-                          : quote.status === 'REVISION_REQUESTED' || quote.status === 'CUSTOMER_REJECTED'
-                          ? 'bg-amber-50 text-amber-700 border border-amber-100'
-                          : quote.status === 'SUBMITTED_TO_ADMIN' || quote.status === 'UNDER_REVIEW'
-                          ? 'bg-blue-50 text-blue-700 border border-blue-100'
-                          : 'bg-gray-50 text-gray-600 border border-gray-100'
-                      }`}>
-                        {quote.status?.replace(/_/g, ' ')}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-3">
-                        <button
-                          onClick={() => setSelectedQuotationId(quote._id)}
-                          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-bold transition-colors cursor-pointer"
-                        >
-                          <FiFileText /> Review
-                        </button>
-                        <button
-                          onClick={() => handleEditQuotation(quote)}
-                          className="text-gray-400 hover:text-gray-600 transition-colors cursor-pointer"
-                        >
-                          <FiEdit className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteQuotation(quote._id)}
-                          className="text-red-400 hover:text-red-600 transition-colors cursor-pointer"
-                        >
-                          <FiTrash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+              <tbody className="divide-y divide-slate-100 text-[13px]">
+                {quotations.map(quote => {
+                  const badge = getStatusBadge(quote.status);
+                  const totalArea = Math.round(((quote.property?.interiorArea || 0) + (quote.property?.ceilingArea || 0) + (quote.property?.exteriorArea || 0)) * 100) / 100;
+                  const vendorName = quote.vendorId?.name || 'N/A';
+                  return (
+                    <tr key={quote._id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="px-5 py-3.5">
+                        <span className="font-mono font-semibold text-slate-900 text-[13px]">
+                          #{quote._id.slice(-8).toUpperCase()}
+                        </span>
+                        <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+                          {quote.property?.propertyType || quote.consultationId?.propertyType || 'Custom Layout'}
+                        </p>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <p className="font-semibold text-slate-900">{quote.customerId?.name || quote.customerName || 'N/A'}</p>
+                        <p className="text-xs text-slate-500 tabular-nums mt-0.5">{quote.customerId?.phone || quote.customerPhone || 'N/A'}</p>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-2">
+                          <span className="w-6 h-6 rounded-full bg-slate-100 border border-slate-200/80 text-[11px] font-semibold text-slate-600 flex items-center justify-center shrink-0">
+                            {vendorName.charAt(0).toUpperCase()}
+                          </span>
+                          <span className="font-medium text-slate-700">{vendorName}</span>
+                        </div>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <p className="text-slate-900 font-semibold tabular-nums">
+                          ₹{(quote.summary?.grandTotal || quote.calculation?.grandTotal || 0).toLocaleString('en-IN')}
+                        </p>
+                        <p className="text-[11px] text-slate-500 font-medium mt-0.5 tabular-nums">
+                          {quote.categoryBreakdown
+                            ? `${totalArea.toLocaleString('en-IN')} sq ft`
+                            : `Mat: ₹${(quote.summary?.materialCost || quote.calculation?.paintCost || 0).toFixed(0)} · Lab: ₹${(quote.summary?.labourCost || quote.calculation?.labourCost || 0).toFixed(0)}`}
+                        </p>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${badge.wrap}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${badge.dot}`} />
+                          {quote.status?.replace(/_/g, ' ')}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => setSelectedQuotationId(quote._id)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-900 text-slate-700 hover:text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                          >
+                            <FiFileText className="w-3.5 h-3.5" /> Review
+                          </button>
+                          <button
+                            onClick={() => handleEditQuotation(quote)}
+                            title="Edit quotation"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                          >
+                            <FiEdit className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteQuotation(quote._id)}
+                            title="Delete quotation"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                          >
+                            <FiTrash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

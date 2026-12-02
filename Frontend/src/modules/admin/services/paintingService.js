@@ -57,6 +57,17 @@ export const updateRateCard = async (data) => {
   return response.data;
 };
 
+// Admin > Settings > Painting Settings: advance % and the vendor's % of the labour
+export const getPayoutRules = async () => {
+  const response = await api.get('/admin/painting/payout-rules');
+  return response.data;
+};
+
+export const savePayoutRules = async (data) => {
+  const response = await api.put('/admin/painting/payout-rules', data);
+  return response.data;
+};
+
 export const getProducts = async (params = {}) => {
   const response = await api.get('/admin/painting/products', { params });
   return response.data;
@@ -202,6 +213,10 @@ export const markPaintingJobPaid = async (id, kind, payload) => (await api.post(
 export const dispatchPaintingJob = async (id, payload) => (await api.post(`/admin/painting/jobs/${id}/dispatch`, payload)).data;
 export const withdrawPaintingJob = async (id) => (await api.post(`/admin/painting/jobs/${id}/withdraw`)).data;
 export const reschedulePaintingJob = async (id, payload) => (await api.put(`/admin/painting/jobs/${id}/schedule`, payload)).data;
+// GPS check: the site location of a survey, and accepting work reports sent from elsewhere
+export const getPaintingSite = async (consultationId) => (await api.get(`/admin/painting/site/${consultationId}`)).data;
+export const savePaintingSite = async (consultationId, body) => (await api.put(`/admin/painting/site/${consultationId}`, body)).data;
+export const acceptPaintingLocations = async (jobId) => (await api.post(`/admin/painting/jobs/${jobId}/location-ok`)).data;
 export const getPaintingJobForBooking = async (bookingId) => (await api.get(`/admin/painting/jobs/for-booking/${bookingId}`)).data;
 
 // ==========================================

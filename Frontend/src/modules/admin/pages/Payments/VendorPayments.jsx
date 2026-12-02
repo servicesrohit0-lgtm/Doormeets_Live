@@ -126,6 +126,7 @@ const VendorPayments = () => {
     switch (type) {
       case 'credit': return 'text-green-600 bg-green-50 border-green-100';
       case 'earnings_credit': return 'text-green-600 bg-green-50 border-green-100';
+      case 'material_money': return 'text-sky-600 bg-sky-50 border-sky-100';
       case 'debit': return 'text-orange-600 bg-orange-50 border-orange-100';
       case 'withdrawal': return 'text-red-600 bg-red-50 border-red-100';
       case 'cash_collected': return 'text-amber-600 bg-amber-50 border-amber-100';
@@ -327,8 +328,8 @@ const VendorPayments = () => {
                       </span>
                     </td>
                     <td className="py-3 px-4">
-                      <span className={`text-sm font-semibold ${['earnings_credit', 'settlement'].includes(tx.type) ? 'text-green-600' : 'text-gray-800'}`}>
-                        {['earnings_credit', 'settlement'].includes(tx.type) ? '+' : '-'}{formatCurrency(tx.amount)}
+                      <span className={`text-sm font-semibold ${['earnings_credit', 'material_money', 'settlement'].includes(tx.type) ? 'text-green-600' : 'text-gray-800'}`}>
+                        {['earnings_credit', 'material_money', 'settlement'].includes(tx.type) ? '+' : '-'}{formatCurrency(tx.amount)}
                       </span>
                     </td>
                     <td className="py-3 px-4">

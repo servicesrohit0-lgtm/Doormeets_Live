@@ -19,6 +19,15 @@ const exteriorPaintSchema = new mongoose.Schema({
   labourRatePerSqft: { type: Number, default: 0, min: 0 },
   // what one pack covers (e.g. 1 L = 150 sq ft): used for the material list
   packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] },
+  // the shades of this paint the vendor can pick for a side; `ratePerSqft` is the extra a shade costs
+  colors: [{
+    name: { type: String, required: true, trim: true, maxlength: 80 },
+    code: { type: String, required: true, trim: true, maxlength: 40 },
+    hex: { type: String, default: '', trim: true, maxlength: 9 },
+    image: { type: String, default: '' },
+    ratePerSqft: { type: Number, default: 0, min: 0 },
+    status: { type: Boolean, default: true }
+  }],
   status: { type: Boolean, default: true },
   displayOrder: { type: Number, default: 0 },
   isDeleted: { type: Boolean, default: false },

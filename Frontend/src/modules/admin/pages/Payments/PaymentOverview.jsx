@@ -29,6 +29,11 @@ const TX_META = {
     dir: 'out', entity: 'vendor', icon: FaRupeeSign,
     iconWrap: 'bg-emerald-100 text-emerald-600', soft: 'bg-emerald-50/50', bar: 'bg-emerald-500'
   },
+  material_money: {
+    label: 'Painting Material Money', desc: 'Material cost of painting jobs passed to the vendor to pay the shop (not an earning).',
+    dir: 'out', entity: 'vendor', icon: FiLayers,
+    iconWrap: 'bg-sky-100 text-sky-600', soft: 'bg-sky-50/50', bar: 'bg-sky-500'
+  },
   cash_collection: {
     label: 'Cash Job – Admin Due', desc: 'Platform share a vendor owes after collecting cash from the customer.',
     dir: 'in', entity: 'vendor', icon: FiLayers,
@@ -78,7 +83,7 @@ const FALLBACK_META = {
 
 const getMeta = (type) => TX_META[type] || { ...FALLBACK_META, label: type || 'Other' };
 
-const SECTION_ORDER = ['payment', 'earnings_credit', 'online_collection', 'cash_collection', 'cash_collected', 'booking_acceptance', 'lead_freeze', 'lead_unfreeze', 'credit', 'debit', 'refund'];
+const SECTION_ORDER = ['payment', 'earnings_credit', 'material_money', 'online_collection', 'cash_collection', 'cash_collected', 'booking_acceptance', 'lead_freeze', 'lead_unfreeze', 'credit', 'debit', 'refund'];
 
 const initials = (name = '') =>
   String(name).split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';

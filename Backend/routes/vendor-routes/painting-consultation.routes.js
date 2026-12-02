@@ -36,6 +36,11 @@ router.put('/:id/accept', acceptConsultation);
 router.post('/:id/generate-quote', generateQuote);
 router.put('/:id/decline', declineConsultation);
 
+// Site location: confirmed once from the spot (GPS check of painting work)
+const site = require('../../controllers/vendorControllers/paintingSiteController');
+router.get('/:id/site', site.getSite);
+router.put('/:id/site', site.confirmSite);
+
 // ─── Tracking Flow ────────────────────────────────────────────────
 router.put('/:id/en-route', markEnRoute);
 

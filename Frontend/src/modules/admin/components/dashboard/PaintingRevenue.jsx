@@ -65,7 +65,7 @@ const PaintingRevenue = () => {
             <Stat label="Collected from customers" value={inr(p.collected)} hint={`online ${inr(p.collectedOnline)} · cash ${inr(p.collectedCash)}`} tone="text-emerald-700" />
             <Stat label="Still to collect" value={inr(p.toCollect)} hint="advance / balance not paid yet" tone="text-amber-700" />
             <Stat label="Platform profit" value={inr(p.platformProfit)} hint="from settled jobs, after GST" tone="text-blue-700" />
-            <Stat label="Vendor payouts" value={inr(p.vendorPayouts)} hint={`wallet ${inr(p.paidToWallet)} · cash kept ${inr(p.cashKept)}${p.adminDue ? ` · due to admin ${inr(p.adminDue)}` : ''}`} />
+            <Stat label="Vendor payouts" value={inr(p.vendorPayouts)} hint={`${p.materialPaid ? `+ material ${inr(p.materialPaid)} · ` : ''}wallet ${inr(p.paidToWallet)} · cash kept ${inr(p.cashKept)}${p.adminDue ? ` · due to admin ${inr(p.adminDue)}` : ''}`} />
           </div>
 
           <div className="rounded-xl border border-gray-100 bg-white shadow-sm overflow-hidden">

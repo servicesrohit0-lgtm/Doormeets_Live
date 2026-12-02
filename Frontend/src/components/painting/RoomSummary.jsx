@@ -9,12 +9,13 @@ const LABELS = {
   paint: 'Paint', putty: 'Putty', primer: 'Primer', finishes: 'Other finishes', colour: 'Colour', openings: 'Doors & windows',
   waterproofing: 'Waterproofing', seepage: 'Seepage', crackSeal: 'Crack seal',
   // labour: area x coats x the admin's rate (this part is the vendor's earning)
-  labourPaint: 'Labour – paint', labourPutty: 'Labour – putty', labourPrimer: 'Labour – primer'
+  labourPaint: 'Labour – paint', labourPutty: 'Labour – putty', labourPrimer: 'Labour – primer',
+  labourSeepage: 'Labour – seepage', labourCrackSeal: 'Labour – crack seal'
 };
 const inr = (n) => `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const unitText = (u, v) => (u === 'pack' ? (v === 1 ? 'pack' : 'packs') : u);
 
-const LABOUR_KEYS = ['labourPaint', 'labourPutty', 'labourPrimer'];
+const LABOUR_KEYS = ['labourPaint', 'labourPutty', 'labourPrimer', 'labourSeepage', 'labourCrackSeal'];
 
 /** `combineLabour` shows putty, primer and paint labour as one "Labour charge" line (the vendor's view). */
 const RoomSummary = ({ room, className = '', combineLabour = false }) => {

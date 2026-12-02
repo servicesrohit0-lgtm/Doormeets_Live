@@ -54,7 +54,7 @@ const isTxnDebit = (txn) => DEBIT_TYPES.includes(txn.type) || (typeof txn.amount
 
 // Cash earnings collected directly in hand were kept by the vendor and not added to wallet.credits
 const isCashUncreditedEarning = (txn) => {
-  if (!txn || txn.type !== 'earnings_credit') return false;
+  if (!txn || !['earnings_credit', 'material_money'].includes(txn.type)) return false;
   if (txn.metadata?.addedToWallet === false) return true;
   if (txn.metadata?.isCash === true && txn.metadata?.creditedTo !== 'worker') return true;
   const desc = (txn.description || '').toLowerCase();
@@ -70,6 +70,7 @@ const getTransactionIcon = (txn) => {
     case 'cash_collection':
       return <FiArrowDown className="w-5 h-5 text-red-500" />;
     case 'earnings_credit':
+    case 'material_money':
     case 'refund':
     case 'credit_refund':
     case 'settlement':
@@ -98,6 +99,9 @@ const getTransactionIcon = (txn) => {
 
 export const getTransactionLabel = (txn) => {
   if (txn.type === 'credit') return 'Incentive / Bonus';
+  if (txn.metadata?.type === 'painting_advance_recovery') return 'Advance to Return (Due)';
+  if (txn.metadata?.type === 'painting_vendor_advance') return 'Advance on Earning';
+  if (txn.type === 'material_money') return isCashUncreditedEarning(txn) ? 'Material Money (In Hand)' : 'Material Money (pay the shop)';
   if (isCashUncreditedEarning(txn)) return 'Cash Earnings (In Hand)';
   switch (txn.type) {
     case 'cash_collected':
@@ -250,7 +254,7 @@ const VendorTransactionHistory = ({
                       backgroundColor:
                         cashInHand ? '#FEF3C7' :
                           ['cash_collected', 'cash_collection', 'debit', 'penalty'].includes(txn.type) ? '#FEE2E2' :
-                            isIncentive || ['settlement', 'earnings_credit', 'refund', 'credit_refund', 'credit_unfreeze'].includes(txn.type) ? '#D1FAE5' :
+                            isIncentive || ['settlement', 'earnings_credit', 'material_money', 'refund', 'credit_refund', 'credit_unfreeze'].includes(txn.type) ? '#D1FAE5' :
                               txn.type === 'withdrawal' ? '#EDE9FE' :
                                 txn.type === 'tds_deduction' ? '#FEF3C7' :
                                   txn.type === 'platform_fee' || txn.type === 'commission' ? '#FFF1F2' :

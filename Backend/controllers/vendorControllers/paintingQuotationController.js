@@ -97,20 +97,20 @@ exports.getColors = async (req, res) => {
 // and the exterior paints the "Add exterior" page offers (each with its own paint + labour rate)
 exports.getExtras = async (req, res) => {
   try {
-    const ExteriorPaint = require('../../models/ExteriorPaint');
-    const [card, exteriorPaints] = await Promise.all([
-      PaintingRateCard.getCard(),
-      ExteriorPaint.find({ isDeleted: false, status: true }).sort({ displayOrder: 1, name: 1 }).lean()
-    ]);
+    const { exteriorPaintOptions } = require('../../utils/paintingExterior');
+    const [card, exteriorPaints] = await Promise.all([PaintingRateCard.getCard(), exteriorPaintOptions()]);
     res.json({
       success: true,
       data: {
         seepageRatePerSqft: card.seepageRatePerSqft || 0,
+        // the part of the quotation's labour a painting vendor earns (Painting Settings), before taxes and deductions
+        vendorLabourPercent: Number(card.payoutRules?.vendorLabourPercent ?? 100),
         crackSeal: { price: card.crackSealPrice || 0, coverageSqft: card.crackSealCoverageSqft || 0 },
         addOns: (card.vendorAddOns || []).filter((a) => a.isActive !== false).map((a) => ({ _id: a._id, name: a.name, description: a.description || '', price: a.price || 0, unit: a.unit || 'FIXED' })),
         exteriorPaints: exteriorPaints.map((p) => ({
           _id: p._id, name: p.name, description: p.description || '',
-          ratePerSqft: Number(p.ratePerSqft) || 0, labourRatePerSqft: Number(p.labourRatePerSqft) || 0
+          ratePerSqft: Number(p.ratePerSqft) || 0, labourRatePerSqft: Number(p.labourRatePerSqft) || 0,
+          colors: (p.colors || []).map((c) => ({ _id: c._id, name: c.name, code: c.code, hex: c.hex || '', image: c.image || '', ratePerSqft: Number(c.ratePerSqft) || 0 }))
         }))
       }
     });
@@ -463,6 +463,17 @@ exports.submitQuotation = async (req, res) => {
           ? 'The customer has already accepted this quotation, so it can no longer be changed.'
           : `Quotation cannot be submitted as it is currently in ${quotation.status} status.`
       });
+    }
+
+    // the first send needs the site location confirmed from the spot (admin can switch this off or set it)
+    if (!quotation.customerSharedAt) {
+      const { rulesOf, hasPoint } = require('../../utils/paintingSiteCheck');
+      if (rulesOf(await require('../../models/PaintingRateCard').getCard()).enabled) {
+        const survey = await PaintingConsultation.findById(quotation.consultationId).select('siteLocation').lean();
+        if (survey && !hasPoint(survey.siteLocation)) {
+          return res.status(400).json({ success: false, code: 'SITE_NOT_CONFIRMED', message: 'Confirm the site location first (step 1 of the quotation).' });
+        }
+      }
     }
 
      // a quote that was sent before and is being sent again (after an edit / admin rejection) is a new version

@@ -50,7 +50,7 @@ const MaterialList = ({ materialList, meta = {}, fileName = 'material-list', cla
                 <React.Fragment key={r.key}>
                   {head && <tr><td colSpan={4} className="pt-2.5 pb-1 text-[10px] font-bold uppercase tracking-wide text-gray-400">{r.groupLabel}</td></tr>}
                   <tr className="border-t border-gray-100 align-top">
-                    <td className="py-2 pr-3"><span className="block font-semibold text-gray-900">{r.name}</span><span className="block text-[10px] text-gray-400">{r.coverageNote || r.detail}</span></td>
+                    <td className="py-2 pr-3"><span className="flex items-center gap-1.5 font-semibold text-gray-900">{r.colorHex && <span className="h-3 w-3 shrink-0 rounded-sm border border-black/15" style={{ background: r.colorHex }} />}{r.name}</span><span className="block text-[10px] text-gray-400">{[r.detail, r.coverageNote].filter(Boolean).join(' · ')}</span></td>
                     <td className="py-2 pr-3 text-right whitespace-nowrap text-gray-600">{r.areaSqft} sq ft</td>
                     <td className="py-2 pr-3 text-right whitespace-nowrap font-bold text-gray-900">{r.quantity == null ? '—' : `${r.quantity} ${r.unit}`}</td>
                     <td className="py-2 text-gray-600">{r.coverageMissing ? <span className="text-amber-600">Coverage not set</span> : (r.packs || []).map((p) => `${p.count} × ${p.label}`).join(' + ') || '—'}</td>

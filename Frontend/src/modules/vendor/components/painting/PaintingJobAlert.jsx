@@ -269,7 +269,7 @@ export default function PaintingJobAlert() {
     <AnimatePresence>
       {offers.length > 0 && (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-          className="pj-ui fixed inset-0 z-[200] flex flex-col items-center justify-center bg-black/80 backdrop-blur-md">
+          className="fixed inset-0 z-[200] flex flex-col items-center justify-center bg-black/80 backdrop-blur-md">
           <button onClick={minimise} className="absolute top-6 right-6 z-50 p-2.5 bg-white/10 hover:bg-white/20 backdrop-blur-xl rounded-full text-white transition-all active:scale-95 border border-white/20" title="Minimise">
             <FiMinimize2 className="w-5 h-5" />
           </button>

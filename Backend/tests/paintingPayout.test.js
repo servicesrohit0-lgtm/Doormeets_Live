@@ -9,6 +9,7 @@ const PaintingJob = require('../models/PaintingJob');
 const PaintingRateCard = require('../models/PaintingRateCard');
 const Transaction = require('../models/Transaction');
 const Vendor = require('../models/Vendor');
+const Settings = require('../models/Settings');
 const User = require('../models/User');
 
 /**
@@ -26,6 +27,8 @@ test.after(async () => { await mongoose.disconnect(); if (mongod) await mongod.s
 const setup = async () => {
   const card = await PaintingRateCard.getCard();
   card.gstPercentage = 18; await card.save();
+  // these tests are about where the money goes, so no commission here (see paintingPayoutRules.test.js for that)
+  await Settings.updateOne({ type: 'global' }, { $set: { commissionPercentage: 0, commissionRates: { level1: 0, level2: 0, level3: 0 } } }, { upsert: true });
   const vendor = await Vendor.create({ name: `V${Math.random()}`, phone: ph(), approvalStatus: 'approved', isActive: true, wallet: { credits: 0, dues: 0, earnings: 0, totalCashCollected: 0 } });
   const user = await User.create({ name: 'Cust', phone: ph(), isActive: true });
   return { vendor, user };

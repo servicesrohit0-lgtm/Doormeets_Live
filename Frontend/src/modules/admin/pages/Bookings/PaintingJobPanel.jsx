@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { FiFileText, FiSend, FiArrowRight, FiClock } from 'react-icons/fi';
 import { getPaintingJobForBooking, getPaintingJob } from '../../services/paintingService';
+import SiteLocationCard from '../../components/painting/SiteLocationCard';
 import { JobDrawer, AssignWorkCard, JobSettlement } from '../UserCategories/pages/PaintingCatalog/PaintingJobsPage';
 
 /**
@@ -91,6 +92,8 @@ const PaintingJobPanel = ({ bookingId }) => {
       ) : (
         <p className="text-xs text-gray-500 bg-gray-50 border border-gray-100 rounded-lg px-3 py-2">The vendor can be assigned once the customer accepts the quotation.</p>
       )}
+
+      <SiteLocationCard consultationId={c._id} refresh={full?.updatedAt} onChanged={load} />
 
       {/* assign to a vendor / broadcast, right here on the booking */}
       {full && ASSIGNABLE.includes(full.status) && <AssignWorkCard key={`${full._id}-${full.status}`} job={full} onDone={load} />}

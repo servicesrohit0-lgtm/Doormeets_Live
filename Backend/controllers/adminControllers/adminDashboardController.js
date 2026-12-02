@@ -276,7 +276,7 @@ const getPaintingRevenue = async (req, res) => {
 
     // money side, all time (every non-cancelled job)
     const paid = (p) => (p?.status === 'paid' ? Number(p.amount) || 0 : 0);
-    const sum = { jobs: all.length, completedJobs: 0, completedValue: 0, inProgressValue: 0, collectedOnline: 0, collectedCash: 0, toCollect: 0, platformProfit: 0, vendorPayouts: 0, paidToWallet: 0, cashKept: 0, adminDue: 0, unsettledJobs: 0 };
+    const sum = { jobs: all.length, completedJobs: 0, completedValue: 0, inProgressValue: 0, collectedOnline: 0, collectedCash: 0, toCollect: 0, platformProfit: 0, vendorPayouts: 0, materialPaid: 0, paidToWallet: 0, cashKept: 0, adminDue: 0, unsettledJobs: 0 };
     all.forEach((j) => {
       const total = Number(j.totalAmount) || 0;
       if (j.status === 'COMPLETED') { sum.completedJobs += 1; sum.completedValue += total; } else sum.inProgressValue += total;
@@ -285,6 +285,7 @@ const getPaintingRevenue = async (req, res) => {
       if (j.payout?.settled) {
         sum.platformProfit += Number(j.payout.platformNet) || 0;
         sum.vendorPayouts += Number(j.payout.vendorNet) || 0;
+        sum.materialPaid += Number(j.payout.materialAmount) || 0;
         sum.paidToWallet += Number(j.payout.creditedToWallet) || 0;
         sum.cashKept += Number(j.payout.cashKept) || 0;
         sum.adminDue += Number(j.payout.adminDue) || 0;

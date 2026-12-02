@@ -44,6 +44,10 @@ const rateCardSchema = new mongoose.Schema({
   // (e.g. 50 sq ft = ₹200). The vendor enters the area to seal; it is charged pro rata (price / coverage per sq ft).
   crackSealPrice: { type: Number, default: 0, min: 0 },
   crackSealCoverageSqft: { type: Number, default: 0, min: 0 },
+  // The labour INSIDE the two prices above, per sq ft: it does not raise the customer's bill, it is the
+  // part of it that counts as labour (the painter gets his % of it).
+  seepageLabourRatePerSqft: { type: Number, default: 0, min: 0 },
+  crackSealLabourRatePerSqft: { type: Number, default: 0, min: 0 },
   // Extras the vendor adds at the end of the quotation (Roller, Masking, Scaffolding ...). FIXED = price
   // x quantity; PER_SQFT = price x the quotation painted area.
   vendorAddOns: [{
@@ -55,9 +59,22 @@ const rateCardSchema = new mongoose.Schema({
   }],
   // Advance the customer pays as soon as they confirm a quotation (% of its total). 0 = admin sets it per job.
   advancePercent: { type: Number, default: 0, min: 0, max: 100 },
-  // NOTE: a painting vendor's payout is NOT a % of the bill any more — it is the labour priced on the
-  // quotation (PaintingQuotation.labourSummary.total, set per brand / exterior paint by the admin).
-  // See settlementOf in services/paintingJobService.js.
+  // The vendor gets this % of the LABOUR on the quotation (Admin > Settings > Painting Settings). Taxes
+  // and commissions are not painting settings: see utils/paintingPayoutSplit.js.
+  // GPS check of painting work: the survey vendor confirms the site, daily reports must come from near it
+  siteCheck: {
+    enabled: { type: Boolean, default: true },
+    radiusM: { type: Number, default: 300, min: 50, max: 5000 }
+  },
+  payoutRules: {
+    vendorLabourPercent: { type: Number, default: 100, min: 0, max: 100 },
+    // when the vendor gets the material money: with the final payout, or as soon as the customer's
+    // online advance is in (up to the advance; the rest comes with the payout)
+    materialRelease: { type: String, enum: ['completion', 'advance'], default: 'completion' },
+    // % of the vendor's earning given after the first day's work report, from the customer's online
+    // advance; the rest comes with the final payout. 0 = off.
+    vendorAdvancePercent: { type: Number, default: 0, min: 0, max: 100 }
+  },
   // Optional extras the customer ticks on the page shown before the final bill (Putty, Primer ...).
   // Admin owns the list and the price: each is charged per sq ft of the quotation's painted area.
   addOns: [{

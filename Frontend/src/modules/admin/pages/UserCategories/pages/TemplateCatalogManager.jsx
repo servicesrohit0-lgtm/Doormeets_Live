@@ -186,47 +186,70 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
   const TemplateIcon = templateMeta.Icon;
 
   return (
-    <div className="space-y-6">
-      {/* Template Catalog Header Banner */}
-      <div className="bg-gradient-to-r from-slate-900 to-indigo-950 p-6 rounded-3xl text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-black uppercase tracking-widest bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 px-3 py-1 rounded-full">
-              Category Template
-            </span>
-            <span className="text-xs font-mono text-slate-400">({template.code})</span>
+    <div className="space-y-5">
+      {/* Template Catalog Header */}
+      <div className="bg-white border border-slate-200/80 rounded-2xl px-6 py-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5 min-w-0">
+          <div className={`hidden sm:flex w-11 h-11 shrink-0 rounded-xl border items-center justify-center ${templateMeta.bg} ${templateMeta.color}`}>
+            <TemplateIcon className="w-5 h-5" />
           </div>
-          <h1 className="text-2xl font-black mt-2 tracking-tight">{template.name} Catalog</h1>
-          <p className="text-xs text-slate-400 mt-1 max-w-xl">
-            {template.description || `Manage all categories, services, and pricing specific to ${template.name}.`}
-          </p>
+
+          <div className="min-w-0">
+            <div className="flex items-center flex-wrap gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Category Template
+              </span>
+              <span className="text-slate-300">•</span>
+              <span className="text-[11px] font-mono font-medium text-slate-600 bg-slate-100 border border-slate-200/70 px-2 py-0.5 rounded-md">
+                {template.code}
+              </span>
+            </div>
+            <h1 className="text-xl md:text-2xl font-bold mt-1 tracking-tight text-slate-900">
+              {template.name} Catalog
+            </h1>
+            <p className="text-[13px] text-slate-500 mt-0.5 max-w-2xl leading-relaxed">
+              {template.description || `Manage all categories, services, and pricing specific to ${template.name}.`}
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-3 bg-white/10 p-3 rounded-2xl border border-white/10 backdrop-blur-md">
-          <FiSliders className="w-5 h-5 text-indigo-400" />
-          <div className="text-xs">
-            <p className="font-bold text-slate-200">Scoped Template Mode</p>
-            <p className="text-[10px] text-slate-400">Filtering only items bound to this template</p>
+        <div className="flex items-center gap-3 bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-200/80 shrink-0 self-start md:self-center">
+          <div className="w-8 h-8 rounded-lg bg-white border border-slate-200/80 flex items-center justify-center text-slate-600 shrink-0 shadow-2xs">
+            <FiSliders className="w-4 h-4" />
+          </div>
+          <div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              <p className="text-xs font-semibold text-slate-800 leading-none">Scoped Template Mode</p>
+            </div>
+            <p className="text-[11px] text-slate-500 mt-1 leading-none">
+              Filtering only items bound to this template
+            </p>
           </div>
         </div>
       </div>
 
-      {/* Sub-tab Navigation (other templates) */}
-      <div className="flex gap-2 border-b border-slate-200 pb-3 flex-wrap">
+      {/* Sub-tab Navigation */}
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-1.5 shadow-sm flex items-center gap-1 flex-wrap">
         {tabItems.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
           return (
             <button
               key={tab.id}
+              type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 cursor-pointer ${
+              className={`group px-3.5 py-2 rounded-xl text-[13px] transition-all duration-150 flex items-center gap-2 cursor-pointer ${
                 isActive
-                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  ? 'bg-indigo-600 text-white font-semibold shadow-sm shadow-indigo-600/25'
+                  : 'text-slate-600 font-medium hover:text-slate-900 hover:bg-slate-100/80'
               }`}
             >
-              <Icon className="w-4 h-4" />
+              <Icon
+                className={`w-3.5 h-3.5 transition-colors ${
+                  isActive ? 'text-indigo-100' : 'text-slate-400 group-hover:text-slate-600'
+                }`}
+              />
               <span>{tab.label}</span>
             </button>
           );

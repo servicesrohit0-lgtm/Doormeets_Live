@@ -5,6 +5,8 @@ import {
   FiSend, FiRadio, FiTrash2, FiPlus, FiLock, FiAlertCircle, FiActivity
 } from 'react-icons/fi';
 import * as svc from '../../../../services/paintingService';
+import PaintingSplit, { SRow, SBlock } from '../../../../components/painting/PaintingSplit';
+import SiteLocationCard from '../../../../components/painting/SiteLocationCard';
 
 /**
  * Painting Jobs (admin): the painting WORK after the customer accepted a quotation.
@@ -34,7 +36,7 @@ const STATUS = {
 };
 const Badge = ({ status }) => {
   const s = STATUS[status] || STATUS.CANCELLED;
-  return <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-md border text-[11px] font-semibold whitespace-nowrap ${s.cls}`}><span className="w-1.5 h-1.5 rounded-full" style={{ background: s.dot }} />{s.label}</span>;
+  return <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap ${s.cls}`}><span className="w-1.5 h-1.5 rounded-full" style={{ background: s.dot }} />{s.label}</span>;
 };
 
 const Card = ({ title, icon: Icon, right, children }) => (
@@ -70,35 +72,24 @@ const previewDays = ({ planMode, startDate, numberOfVisits, skipSundays, picked 
  * bill, the platform's commission (with its GST) and profit, the vendor's SGST / CGST and net
  * payout, and the cash that has to move between them.
  */
-const SRow = ({ label, hint, value, strong, tone }) => (
-  <div className={`flex items-start justify-between gap-4 py-2 ${strong ? 'font-bold text-gray-900' : 'text-gray-600'}`}>
-    <span className="min-w-0 text-sm">{label}{hint && <span className="block text-[11px] font-normal text-gray-400">{hint}</span>}</span>
-    <span className={`tabular-nums whitespace-nowrap text-sm ${tone === 'green' ? 'text-emerald-700 font-bold' : tone === 'red' ? 'text-red-600 font-semibold' : strong ? '' : 'font-semibold text-gray-900'}`}>{value}</span>
-  </div>
-);
-const SBlock = ({ title, children, accent }) => (
-  <div className={`rounded-lg border ${accent || 'border-gray-200'} bg-white`}>
-    <p className="px-4 pt-3 text-[10px] font-bold uppercase tracking-wider text-gray-400">{title}</p>
-    <div className="px-4 pb-2 divide-y divide-gray-100">{children}</div>
-  </div>
-);
-const LEDGER_LABEL = { payment: 'Customer paid (online)', earnings_credit: 'Vendor earning', cash_collection: 'Admin due from vendor (cash)' };
+const LEDGER_LABEL = { payment: 'Customer paid (online)', earnings_credit: 'Vendor earning', material_money: 'Material money (for the shop)', cash_collection: 'Admin due from vendor (cash)' };
 
 export const JobSettlement = ({ settlement: st, jobStatus, ledger = [] }) => {
   if (!st) return null;
   const owes = st.vendorOwesPlatform;
+  const given = (st.materialGiven || 0) + (st.advanceGiven || 0); // already in the vendor's wallet
   return (
     <div className="space-y-3">
       {st.settled ? (
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           <p className="font-bold">Vendor payout settled{st.settled.at ? ` · ${new Date(st.settled.at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}</p>
           <p className="mt-1">
-            Vendor earning <b>{inr(st.vendor.netPayout)}</b> (the labour on the quotation, less vendor tax).{' '}
+            Vendor earning <b>{inr(st.vendor.netPayout)}</b> ({st.vendor.labourPercent}% of the labour {inr(st.vendor.labour)}, less tax and deductions).{st.material > 0 && <> Material money for the shop: <b>{inr(st.material)}</b>.</>}{' '}
             {st.settled.creditedToWallet > 0 && <>Added to the vendor wallet: <b>{inr(st.settled.creditedToWallet)}</b>. </>}
             {st.settled.cashKept > 0 && <>Kept in cash by the vendor: <b>{inr(st.settled.cashKept)}</b>. </>}
             {st.settled.adminDue > 0 && <>Due from the vendor to admin: <b>{inr(st.settled.adminDue)}</b> (added to the vendor's dues).</>}
           </p>
-          <p className="mt-1 text-[11px] opacity-70">These figures are locked: changing a labour rate later does not change this job.</p>
+          <p className="mt-1 text-[11px] opacity-70">These figures are locked: changing a labour rate, the vendor %, or a tax or commission rate later does not change this job.</p>
         </div>
       ) : jobStatus === 'COMPLETED' ? (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">The work is complete. The vendor is paid as soon as the customer has paid everything (advance and balance).</div>
@@ -110,31 +101,31 @@ export const JobSettlement = ({ settlement: st, jobStatus, ledger = [] }) => {
         <SRow label="Balance" value={inr(st.customerPaid.balance)} />
         <SRow label="Total paid" value={inr(st.customerPaid.total)} strong />
         {st.customerPaid.pending > 0 && <SRow label="Still to pay" value={inr(st.customerPaid.pending)} tone="red" />}
-        <SRow label="Held by platform (online)" value={inr(st.heldBy.platform)} />
-        <SRow label="Held by vendor (cash)" value={inr(st.heldBy.vendor)} />
+        <SRow label="Held by admin" hint="paid in the app, or received by admin" value={inr(st.heldBy.platform)} />
+        <SRow label="Held by vendor" hint="received by the vendor" value={inr(st.heldBy.vendor)} />
       </SBlock>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <SBlock title="Platform (admin)" accent="border-blue-200">
-          <SRow label={`Platform share (${st.platform.percent}%)`} hint="paint and material — the rest of the job total" value={inr(st.platform.share)} />
-          <SRow label="GST" hint={`${st.billGst.percentage}% taken out of the platform share`} value={`− ${inr(st.platform.gst)}`} />
-          <SRow label="Platform net profit" value={inr(st.platform.netProfit)} strong tone="green" />
-        </SBlock>
-        <SBlock title="Vendor" accent="border-emerald-200">
-          <SRow label={`Vendor share (${st.vendor.percent}% of the bill)`} hint="the labour priced on the quotation" value={inr(st.vendor.share)} />
-          <SRow label={`SGST (${st.vendor.sgstPercent}%)`} value={`− ${inr(st.vendor.sgst)}`} />
-          <SRow label={`CGST (${st.vendor.cgstPercent}%)`} value={`− ${inr(st.vendor.cgst)}`} />
-          <SRow label="Vendor net payout" value={inr(st.vendor.netPayout)} strong tone="green" />
-        </SBlock>
-      </div>
+      {st.materialGiven > 0 && (
+        jobStatus === 'CANCELLED'
+          ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"><b>{inr(st.materialGiven)}</b> material money was added to the vendor wallet before this job was cancelled. It is not taken back automatically: settle it with the vendor.</p>
+          : <p className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">Material money given with the advance: <b>{inr(st.materialGiven)}</b> of {inr(st.material)} (in the vendor wallet).</p>
+      )}
+
+      {st.advanceGiven > 0 && <p className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">Vendor advance given: <b>{inr(st.advanceGiven)}</b> of the earning {inr(st.vendor.netPayout)} (in the vendor wallet).</p>}
+      {st.advanceRecovered && <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">The job was cancelled, so the vendor advance was added to the vendor&apos;s dues.</p>}
+
+      <PaintingSplit split={st} />
+      {!st.settled && (
+        <p className="text-[11px] text-gray-500">Worked out with the current vendor % (Painting Settings) and the current rates in Commission and Financial Info.{st.vendor.assumed ? ' No vendor yet, so an unregistered Level 3 vendor is assumed.' : ''}</p>
+      )}
 
       {(st.heldBy.vendor > 0 || st.heldBy.platform > 0) && (
         <div className={`rounded-lg border px-4 py-3 text-sm ${owes > 0 ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-blue-200 bg-blue-50 text-blue-900'}`}>
           {owes > 0
-            ? <>Vendor holds <b>{inr(st.heldBy.vendor)}</b> in cash and their payout is <b>{inr(st.vendor.netPayout)}</b> — admin collects <b>{inr(owes)}</b> from the vendor.</>
+            ? <>Vendor holds <b>{inr(st.heldBy.vendor)}</b> in cash and is due <b>{inr(st.vendorReceives)}</b> (earning {inr(st.vendor.netPayout)} + material {inr(st.material)}){!st.settled && given > 0 ? `, of which ${inr(given)} is already in their wallet` : ''} — admin collects <b>{inr(owes)}</b> from the vendor.</>
             : owes < 0
-              ? <>Platform pays the vendor <b>{inr(Math.abs(owes))}</b> (payout {inr(st.vendor.netPayout)}{st.heldBy.vendor > 0 ? ` − ${inr(st.heldBy.vendor)} already held in cash` : ''}).</>
-              : <>Vendor payout is already settled.</>}
+              ? <>Platform pays the vendor <b>{inr(Math.abs(owes))}</b> (earning {inr(st.vendor.netPayout)} + material {inr(st.material)}{!st.settled && given > 0 ? ` − ${inr(given)} already given` : ''}{st.heldBy.vendor > 0 ? ` − ${inr(st.heldBy.vendor)} already held in cash` : ''}).</>
+              : <>{st.settled ? 'Vendor payout is already settled.' : 'Nothing has to move between the vendor and admin.'}</>}
           {!st.complete && jobStatus !== 'COMPLETED' && <span className="block text-[11px] opacity-70 mt-1">Preview — the balance is still to come, so these figures change until the work is complete and fully paid.</span>}
         </div>
       )}
@@ -155,6 +146,31 @@ export const JobSettlement = ({ settlement: st, jobStatus, ledger = [] }) => {
           </ul>
         </SBlock>
       )}
+    </div>
+  );
+};
+
+/**
+ * "Mark received offline" for money the customer paid outside the app: it first asks who got it, as that
+ * decides whether admin owes the vendor or the vendor owes admin.
+ */
+const MarkReceived = ({ amount, vendor, busy, onPick }) => {
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return <button type="button" disabled={busy} onClick={() => setAsking(true)} className="text-xs font-bold text-orange-800 underline">Mark received offline</button>;
+  }
+  const choose = 'rounded-lg px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50';
+  return (
+    <div className="w-full border-t border-orange-200 pt-2">
+      <p className="text-xs font-bold text-orange-900">Who received {inr(amount)}?</p>
+      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+        <button type="button" disabled={busy} onClick={() => onPick('admin')} className={`${choose} bg-blue-600 hover:bg-blue-700`}>Admin</button>
+        <button type="button" disabled={busy || !vendor} onClick={() => onPick('vendor')} className={`${choose} bg-emerald-600 hover:bg-emerald-700`}>
+          Vendor{vendor ? ` (${vendor.businessName || vendor.name})` : ''}
+        </button>
+        <button type="button" disabled={busy} onClick={() => setAsking(false)} className="text-xs font-bold text-gray-500 underline">Cancel</button>
+      </div>
+      {!vendor && <p className="mt-1 text-[11px] text-orange-800">No vendor is on this job yet, so only admin can have received it.</p>}
     </div>
   );
 };
@@ -466,7 +482,7 @@ export const JobDrawer = ({ id, onClose, onChanged = () => {} }) => {
                   {job.status === 'ADVANCE_PENDING' && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-orange-50 border border-orange-200 px-3 py-2.5">
                       <p className="text-xs text-orange-800">Waiting for the customer to pay <b>{inr(job.advance.amount)}</b> in the app.</p>
-                      <button type="button" disabled={!!busy} onClick={() => run('advpaid', () => svc.markPaintingJobPaid(job._id, 'advance', { method: 'offline', note: 'Received outside the app' }))} className="text-xs font-bold text-orange-800 underline">Mark received offline</button>
+                      <MarkReceived amount={job.advance.amount} vendor={job.vendorId} busy={!!busy} onPick={(receivedBy) => run('advpaid', () => svc.markPaintingJobPaid(job._id, 'advance', { method: 'offline', receivedBy, note: 'Received outside the app' }))} />
                     </div>
                   )}
                 </div>
@@ -505,6 +521,8 @@ export const JobDrawer = ({ id, onClose, onChanged = () => {} }) => {
               )}
             </Card>
           )}
+
+          <SiteLocationCard consultationId={job.consultationId} refresh={job.updatedAt} onChanged={async () => { await load(); onChanged(); }} />
 
           {/* schedule + daily reports */}
           {visits.length > 0 && (
@@ -568,6 +586,14 @@ export const JobDrawer = ({ id, onClose, onChanged = () => {} }) => {
             </Card>
           )}
 
+          {/* an advance still unpaid after the job was given to a vendor */}
+          {job.advance?.status === 'pending' && job.advance.amount > 0 && !['AWAITING_APPROVAL', 'ADVANCE_PENDING', 'CANCELLED'].includes(job.status) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-orange-50 border border-orange-200 px-3 py-2.5">
+              <p className="text-xs text-orange-800">Advance <b>{inr(job.advance.amount)}</b> not paid yet.</p>
+              <MarkReceived amount={job.advance.amount} vendor={job.vendorId} busy={!!busy} onPick={(receivedBy) => run('advpaid', () => svc.markPaintingJobPaid(job._id, 'advance', { method: 'offline', receivedBy, note: 'Received outside the app' }))} />
+            </div>
+          )}
+
           {/* completion & balance */}
           {['COMPLETION_PENDING', 'COMPLETED'].includes(job.status) && (
             <Card title="Completion & balance" icon={FiCheckCircle}>
@@ -579,10 +605,10 @@ export const JobDrawer = ({ id, onClose, onChanged = () => {} }) => {
                   {job.balance?.status === 'pending' ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-orange-50 border border-orange-200 px-3 py-2.5">
                       <p className="text-xs text-orange-800">Balance <b>{inr(job.balance.amount)}</b> not paid yet.</p>
-                      <button type="button" disabled={!!busy} onClick={() => run('balpaid', () => svc.markPaintingJobPaid(job._id, 'balance', { method: 'offline' }))} className="text-xs font-bold text-orange-800 underline">Mark received offline</button>
+                      <MarkReceived amount={job.balance.amount} vendor={job.vendorId} busy={!!busy} onPick={(receivedBy) => run('balpaid', () => svc.markPaintingJobPaid(job._id, 'balance', { method: 'offline', receivedBy }))} />
                     </div>
                   ) : (
-                    <p className="text-xs text-gray-600">Balance {inr(job.balance?.amount)} received{job.balance?.method ? ` (${job.balance.method}${job.balance.markedBy ? ` · by ${job.balance.markedBy}` : ''})` : ''}.</p>
+                    <p className="text-xs text-gray-600">Balance {inr(job.balance?.amount)} received{job.balance?.method ? ` (${job.balance.method}${job.balance.markedBy ? ` · by ${job.balance.markedBy}` : ''}${job.balance.receivedBy ? ` · money with ${job.balance.receivedBy}` : ''})` : ''}.</p>
                   )}
                 </div>
               )}
@@ -639,64 +665,174 @@ const PaintingJobsPage = () => {
   const totalCount = Object.values(counts).reduce((s, n) => s + n, 0);
 
   return (
-    <div className="space-y-4">
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="space-y-5">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h3 className="text-base font-bold text-gray-900">Painting Jobs</h3>
-            <p className="text-xs text-gray-400 mt-0.5">The work after a customer accepts a quotation: advance, assigning the vendor, visit days, painters and daily progress.</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="relative">
-              <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Job #, customer, phone" className="pl-9 pr-3 py-2 w-60 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-blue-500" />
+            <div className="flex items-center gap-2.5">
+              <h3 className="text-lg font-bold text-slate-900 tracking-tight">Painting Jobs</h3>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200/80 tabular-nums">
+                {totalCount}
+              </span>
             </div>
-            <button type="button" onClick={load} className="p-2.5 rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50" title="Refresh"><FiRefreshCw className={loading ? 'animate-spin' : ''} /></button>
+            <p className="text-[13px] text-slate-500 mt-0.5">
+              The work after a customer accepts a quotation: advance, assigning the vendor, visit days, painters and daily progress.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="relative">
+              <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4 pointer-events-none" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Job #, customer, phone..."
+                className="pl-9 pr-8 py-2 w-60 bg-slate-50/70 focus:bg-white border border-slate-200 rounded-xl text-[13px] font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-slate-400 transition-colors"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <FiX className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={load}
+              className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+              title="Refresh"
+            >
+              <FiRefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
           </div>
         </div>
-        <div className="flex gap-1.5 overflow-x-auto mt-4 pb-1">
+
+        <div className="flex flex-wrap gap-1.5 mt-4 pt-4 border-t border-slate-100">
           {FILTERS.map((f) => {
             const n = f === 'all' ? totalCount : counts[f] || 0;
             const on = status === f;
             return (
-              <button key={f} type="button" onClick={() => setStatus(f)}
-                className={`h-8 px-3 rounded-lg text-xs font-bold whitespace-nowrap border transition ${on ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'}`}>
-                {f === 'all' ? 'All' : STATUS[f].label} <span className={on ? 'opacity-80' : 'text-gray-400'}>{n}</span>
+              <button
+                key={f}
+                type="button"
+                onClick={() => setStatus(f)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap border transition-all cursor-pointer ${
+                  on
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                    : 'bg-slate-50/80 text-slate-600 border-slate-200/80 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <span>{f === 'all' ? 'All' : STATUS[f].label}</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold tabular-nums leading-none ${
+                    on ? 'bg-white/20 text-white' : 'bg-white text-slate-500 border border-slate-200/60'
+                  }`}
+                >
+                  {n}
+                </span>
               </button>
             );
           })}
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-        <table className="w-full text-sm">
-          <thead className="bg-gray-50 text-left text-[11px] uppercase tracking-wide text-gray-500">
-            <tr><th className="px-4 py-3 font-bold">Job</th><th className="px-4 py-3 font-bold">Customer</th><th className="px-4 py-3 font-bold">Wants start</th><th className="px-4 py-3 font-bold">Amount</th><th className="px-4 py-3 font-bold">Vendor</th><th className="px-4 py-3 font-bold">Progress</th><th className="px-4 py-3 font-bold">Status</th></tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {!loading && jobs.length === 0 && (
-              <tr><td colSpan={7} className="px-4 py-14 text-center text-sm text-gray-400">No painting jobs here yet. A job appears when a customer accepts a quotation.</td></tr>
-            )}
-            {jobs.map((j) => (
-              <tr key={j._id} onClick={() => setOpenId(j._id)} className="hover:bg-blue-50/40 cursor-pointer">
-                <td className="px-4 py-3"><p className="font-mono text-xs font-bold text-gray-900">{j.jobNumber}</p><p className="text-[11px] text-gray-400">{j.zoneId?.name || '—'} · {j.propertyType}</p></td>
-                <td className="px-4 py-3"><p className="font-semibold text-gray-900">{j.customerName || '—'}</p><p className="text-[11px] text-gray-400">{j.customerPhone}</p></td>
-                <td className="px-4 py-3 text-gray-700">{day(j.expectedStartDate, { day: 'numeric', month: 'short' })}</td>
-                <td className="px-4 py-3"><p className="font-semibold text-gray-900">{inr(j.totalAmount)}</p>{j.advance?.amount > 0 && <p className="text-[11px] text-gray-400">Adv {inr(j.advance.amount)} {j.advance.status === 'paid' ? '✓' : '(due)'}</p>}</td>
-                <td className="px-4 py-3 text-gray-700">{j.vendorId ? (j.vendorId.businessName || j.vendorId.name) : <span className="text-gray-400">—</span>}{j.vendorId && <p className="text-[11px] text-gray-400">{j.paintersCount || 0} painter(s)</p>}</td>
-                <td className="px-4 py-3">
-                  {j.progress?.visitsTotal ? (
-                    <div className="w-28">
-                      <div className="h-1.5 rounded-full bg-gray-100 overflow-hidden"><div className="h-full bg-emerald-500" style={{ width: `${j.progress.percent || 0}%` }} /></div>
-                      <p className="text-[11px] text-gray-500 mt-1">{j.progress.percent || 0}% · {j.progress.visitsDone}/{j.progress.visitsTotal} days</p>
-                    </div>
-                  ) : <span className="text-gray-400 text-xs">—</span>}
-                </td>
-                <td className="px-4 py-3"><Badge status={j.status} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+        {loading && jobs.length === 0 ? (
+          <div className="flex items-center justify-center py-20">
+            <div className="w-9 h-9 border-[3px] border-slate-300 border-t-slate-800 rounded-full animate-spin" />
+          </div>
+        ) : jobs.length === 0 ? (
+          <div className="text-center py-16 px-4">
+            <div className="w-11 h-11 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+              <FiActivity className="w-5 h-5" />
+            </div>
+            <p className="text-sm font-semibold text-slate-700">No painting jobs found</p>
+            <p className="text-xs text-slate-400 mt-1">
+              {status !== 'all' || search ? 'Try clearing your search or status filter.' : 'A job appears when a customer accepts a quotation.'}
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-50/80 border-b border-slate-200/80">
+                  <th className="px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Job</th>
+                  <th className="px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Customer</th>
+                  <th className="px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Wants Start</th>
+                  <th className="px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Amount</th>
+                  <th className="px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Vendor</th>
+                  <th className="px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Progress</th>
+                  <th className="px-5 py-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-[13px]">
+                {jobs.map((j) => {
+                  const vendorName = j.vendorId ? (j.vendorId.businessName || j.vendorId.name) : '';
+                  return (
+                    <tr key={j._id} onClick={() => setOpenId(j._id)} className="hover:bg-slate-50/70 transition-colors cursor-pointer">
+                      <td className="px-5 py-3.5">
+                        <p className="font-mono text-[13px] font-semibold text-slate-900">{j.jobNumber}</p>
+                        <p className="text-[11px] text-slate-500 font-medium mt-0.5">{j.zoneId?.name || '—'} · {j.propertyType}</p>
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <p className="font-semibold text-slate-900">{j.customerName || '—'}</p>
+                        <p className="text-xs text-slate-500 tabular-nums mt-0.5">{j.customerPhone}</p>
+                      </td>
+                      <td className="px-5 py-3.5 text-slate-600 font-medium tabular-nums">
+                        {day(j.expectedStartDate, { day: 'numeric', month: 'short' })}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <p className="font-semibold text-slate-900 tabular-nums">{inr(j.totalAmount)}</p>
+                        {j.advance?.amount > 0 && (
+                          <p className="text-[11px] text-slate-500 font-medium tabular-nums mt-0.5">
+                            Adv {inr(j.advance.amount)}{' '}
+                            <span className={j.advance.status === 'paid' ? 'text-emerald-600 font-semibold' : 'text-amber-600'}>
+                              {j.advance.status === 'paid' ? '✓ Paid' : '(due)'}
+                            </span>
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        {j.vendorId ? (
+                          <div className="flex items-center gap-2">
+                            <span className="w-6 h-6 rounded-full bg-slate-100 border border-slate-200/80 text-[11px] font-semibold text-slate-600 flex items-center justify-center shrink-0">
+                              {vendorName.charAt(0).toUpperCase()}
+                            </span>
+                            <div>
+                              <p className="font-medium text-slate-800 leading-tight">{vendorName}</p>
+                              <p className="text-[11px] text-slate-500">{j.paintersCount || 0} painter(s)</p>
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        {j.progress?.visitsTotal ? (
+                          <div className="w-28">
+                            <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                              <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${j.progress.percent || 0}%` }} />
+                            </div>
+                            <p className="text-[11px] text-slate-500 font-medium tabular-nums mt-1">
+                              {j.progress.percent || 0}% · {j.progress.visitsDone}/{j.progress.visitsTotal} days
+                            </p>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400 text-xs">—</span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <Badge status={j.status} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {openId && <JobDrawer id={openId} onClose={() => setOpenId(null)} onChanged={load} />}

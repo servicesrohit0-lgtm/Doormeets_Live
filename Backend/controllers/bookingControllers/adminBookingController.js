@@ -532,6 +532,8 @@ const cancelBooking = async (req, res) => {
         if (paintWork.job) {
           paintWork.job.status = 'CANCELLED';
           await paintWork.job.save();
+          // an advance already given to the painting vendor becomes their due
+          await require('../../services/paintingJobService').recoverVendorAdvance(paintWork.job._id);
         }
         if (paintWork.consultation?.quotationId) {
           await require('../../models/PaintingQuotation').updateOne({ _id: paintWork.consultation.quotationId }, { $set: { status: 'CUSTOMER_REJECTED' } });

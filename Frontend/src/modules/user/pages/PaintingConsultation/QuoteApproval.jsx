@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { quoteAction, previewQuote } from '../../services/paintingConsultationService';
-import { money, sqft, Row, AreaSummary } from './quoteParts';
+import { money, Row, AreaSummary, sectionBill, paintSections } from './quoteParts';
+import PaintingSections from './PaintingSections';
 
 const QuoteApproval = ({ consultation, onActionComplete }) => {
   const [processing, setProcessing] = useState(false);
@@ -39,11 +40,12 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
   const days = quotation.painterDays || 0;
   const start = quotation.jobStartDate ? new Date(quotation.jobStartDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 
-  // Simple quote: Interiors / Exteriors / Others / Delivery. Older quotes: material / labour / extra charges.
-  const lines = breakdown
+  // Interior / Exterior / add-ons. An older quotation keeps its own lines (and lists the add-ons after them).
+  const bySection = sectionBill(quotation, { grandTotal, discount: summary.discount, addOns: selected });
+  const oldLines = breakdown
     ? [['Interiors', breakdown.interiors], ['Exteriors', breakdown.exteriors], ['Putty, colours, doors/windows & others', breakdown.others], ['Delivery', breakdown.delivery]]
     : [['Paint & materials', summary.materialCost], ['Labour', summary.labourCost], ['Other charges', (Number(summary.additionalCharges) || 0) - addOnTotal]];
-
+  const lines = bySection || [...oldLines, ...selected.map((a) => [`${a.name} (add-on)`, a.cost])];
 
   const handleAction = async (action) => {
     if (action === 'ACCEPT' && !startDate) {
@@ -87,7 +89,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
 
         <div className="grid grid-cols-3 gap-2 text-center">
           {[
-            ['Rooms', pricedRooms.length || (quotation.rooms || []).length || '—'],
+            ['Rooms', paintSections(quotation.rooms).find((s) => s.title === 'Interior')?.rooms.length || '—'], // the exterior is not a room
             ['Painter days', days || '—'],
             ['Brand', brand || '—']
           ].map(([k, v]) => (
@@ -99,42 +101,11 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
         </div>
         {start && <Row label="Work starts on" value={start} />}
 
-        {pricedRooms.length > 0 && (
-          <div>
-            <p className="text-xs font-bold text-dark-text mb-1.5">Room-wise price</p>
-            <div className="bg-white rounded-md border border-border-color divide-y divide-border-color">
-              {pricedRooms.map((r, i) => (
-                <div key={i} className="flex items-start justify-between gap-3 px-3 py-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-dark-text truncate">{r.name}</p>
-                    <p className="text-[11px] text-gray-500">{r.pricing.area} sq ft · {r.pricing.tierName} · ₹{r.pricing.ratePerSqft}/sq ft</p>
-                    {(() => {
-                      const finishes = [...(r.walls || []).map((w) => ({ n: w.name, ...w })), ...(r.ceiling?.included ? [{ n: 'Ceiling', ...r.ceiling }] : [])]
-                        .filter((w) => w.paintingRequired !== false && ((w.netArea || w.area) > 0) && (w.colorName || w.puttyCoats));
-                      if (!finishes.length) return null;
-                      return (
-                        <ul className="mt-1.5 space-y-1">
-                          {finishes.map((w, i) => (
-                            <li key={i} className="flex items-center gap-1.5 text-[11px] text-gray-600">
-                              <span className="w-3.5 h-3.5 rounded-sm border border-black/10 shrink-0" style={w.colorImage ? { backgroundImage: `url(${w.colorImage})`, backgroundSize: 'cover' } : { background: w.colorHex || '#e5e7eb' }} />
-                              <span className="truncate">{w.n}: {[w.colorName, w.puttyCoats ? `putty ${w.puttyCoats} coat${w.puttyCoats === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      );
-                    })()}
-                  </div>
-                  <span className="text-xs font-bold text-dark-text shrink-0">{money(r.pricing.cost)}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        <PaintingSections rooms={quotation.rooms} />
 
         <div className="space-y-1.5">
           <p className="text-xs font-bold text-dark-text">{chooseAddOns ? 'Final bill' : 'Price details'}</p>
           {lines.filter(([, v]) => Number(v) > 0).map(([label, v]) => <Row key={label} label={label} value={money(v)} />)}
-          {selected.map((a) => <Row key={a.addOnId} label={`${a.name} (add-on)`} value={money(a.cost)} />)}
           {Number(summary.discount) > 0 && <Row label="Discount" value={`− ${money(summary.discount)}`} />}
           <Row label={`GST (${gst.gstPercentage || 18}%) included`} value={money(summary.gst)} />
           <div className="border-t border-border-color pt-2 mt-1">

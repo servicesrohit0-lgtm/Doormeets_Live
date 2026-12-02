@@ -379,6 +379,9 @@ const RULES = [
 
   // ── painting / image consultant / interior (Management) ────────────
   ['GET', '/api/admin/painting/:rest*', 'catalog', 'view'],
+  // painting money rules live on the Settings page
+  ['GET', '/api/admin/painting/payout-rules', ['settings', 'catalog'], 'view'],
+  ['PUT', '/api/admin/painting/payout-rules', 'settings', 'configure'],
   ['POST', '/api/admin/painting/quotations/:id/approve', 'catalog', 'approve'],
   ['POST', '/api/admin/painting/quotations/:id/reject', 'catalog', 'approve'],
   ['POST', '/api/admin/painting/quotations/:id/request-revision', 'catalog', 'approve'],

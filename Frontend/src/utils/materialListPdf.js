@@ -7,6 +7,28 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 const qty = (r) => (r.quantity == null ? '—' : `${r.quantity} ${r.unit}`);
 const packs = (r) => (r.coverageMissing ? 'Coverage not set' : (r.packs || []).map((p) => `${p.count} × ${p.label}`).join(' + ') || '—');
 const TD = 'padding:7px 8px;border-bottom:1px solid #e5e7eb';
+// the colour's square; only a plain hex code goes into the style
+const swatch = (r) => (/^#[0-9a-f]{3,8}$/i.test(r.colorHex || '') ? `<span style="display:inline-block;width:10px;height:10px;margin-right:5px;border:1px solid #9ca3af;background:${r.colorHex}"></span>` : '');
+
+/** "Doormeets" across the middle of every page, faint enough to read the list through it. */
+export const addWatermark = (pdf, text = 'Doormeets') => {
+  const width = pdf.internal.pageSize.getWidth();
+  const height = pdf.internal.pageSize.getHeight();
+  const angle = 45;
+  const rad = (angle * Math.PI) / 180;
+  for (let page = 1; page <= pdf.internal.getNumberOfPages(); page += 1) {
+    pdf.setPage(page);
+    pdf.saveGraphicsState();
+    pdf.setGState(new pdf.GState({ opacity: 0.1 }));
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(96);
+    pdf.setTextColor(179, 58, 53);
+    // jsPDF rotates around the start of the text, so start half the text length before the centre
+    const half = pdf.getTextWidth(text) / 2;
+    pdf.text(text, width / 2 - half * Math.cos(rad), height / 2 + half * Math.sin(rad), { angle });
+    pdf.restoreGraphicsState();
+  }
+};
 
 export const buildMaterialListHtml = (list, meta = {}) => {
   const rows = list?.rows || [];
@@ -20,7 +42,7 @@ export const buildMaterialListHtml = (list, meta = {}) => {
       : '';
     lastGroup = r.groupLabel;
     return `${head}<tr>
-      <td style="${TD}"><b>${esc(r.name)}</b><div style="color:#6b7280;font-size:10px">${esc(r.detail)}</div></td>
+      <td style="${TD}">${swatch(r)}<b>${esc(r.name)}</b><div style="color:#6b7280;font-size:10px">${esc(r.detail)}</div></td>
       <td style="${TD};text-align:right">${esc(r.areaSqft)} sq ft</td>
       <td style="${TD};font-size:10px;color:#6b7280">${esc(r.coverageNote || '')}</td>
       <td style="${TD};text-align:right;font-weight:700">${esc(qty(r))}</td>
@@ -52,7 +74,7 @@ export const downloadMaterialListPdf = async (list, meta = {}, fileName = 'mater
     await html2pdf().set({
       margin: 8, filename: `${fileName}.pdf`, image: { type: 'jpeg', quality: 0.95 },
       html2canvas: { scale: 2, useCORS: true }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-    }).from(holder.firstElementChild).save();
+    }).from(holder.firstElementChild).toPdf().get('pdf').then((pdf) => addWatermark(pdf)).save();
   } finally {
     document.body.removeChild(holder);
   }

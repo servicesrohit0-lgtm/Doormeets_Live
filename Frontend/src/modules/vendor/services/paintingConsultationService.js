@@ -132,6 +132,10 @@ export const verifyCompletionOtp = async (id, { otp, photoFiles }) => {
   return response.data;
 };
 
+// The site address, confirmed once from the spot (GPS check of painting work)
+export const getSiteStatus = async (id) => (await api.get(`/vendors/painting-consultations/${id}/site`)).data;
+export const confirmSite = async (id, point) => (await api.put(`/vendors/painting-consultations/${id}/site`, point)).data;
+
 // One photo of a wall (step 1). Resolves with { success, url }.
 export const uploadWallPhoto = async (file) => {
   const formData = new FormData();

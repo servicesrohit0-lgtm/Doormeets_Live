@@ -187,6 +187,20 @@ const GATES = [
       return { amount: null, title: `Change commission & fees (${changed.join(', ')})`, zoneIds: [], details };
     }
   },
+  {
+    method: 'PUT', path: '/api/admin/painting/payout-rules', type: 'rates',
+    describe: async (req) => {
+      const card = (await M('PaintingRateCard').findOne({ key: 'default' }).select('advancePercent payoutRules siteCheck').lean()) || {};
+      const saved = { advancePercent: card.advancePercent ?? 0, vendorLabourPercent: card.payoutRules?.vendorLabourPercent ?? 100, materialRelease: card.payoutRules?.materialRelease || 'completion', vendorAdvancePercent: card.payoutRules?.vendorAdvancePercent ?? 0, locationCheck: card.siteCheck?.enabled !== false, locationRadiusM: card.siteCheck?.radiusM ?? 300 };
+      const sent = req.body || {};
+      const { sameValue } = require('./valueCompare');
+      const changed = Object.keys(saved).filter((k) => sent[k] !== undefined && !sameValue(saved[k], sent[k]));
+      if (!changed.length) return null;
+      const details = {};
+      changed.forEach((k) => { details[k] = { before: saved[k] ?? null, after: sent[k] }; });
+      return { amount: null, title: `Change painting payout rules (${changed.join(', ')})`, zoneIds: [], details };
+    }
+  },
   { method: 'POST', path: '/api/admin/plans', type: 'rates', describe: rateGate((req) => `plan "${req.body?.name || req.body?.title || 'new plan'}"`) },
   { method: 'PUT', path: '/api/admin/plans/:id', type: 'rates', describe: rateGate(async (req) => `plan "${await named('Plan', req.params.id)}"`) },
   { method: 'DELETE', path: '/api/admin/plans/:id', type: 'rates', describe: rateGate(async (req) => `plan "${await named('Plan', req.params.id)}"`) },

@@ -173,6 +173,7 @@ exports.getMyConsultations = async (req, res) => {
         hideMaterials(o.quotationId);
       }
       o.advancePercent = advancePercent;
+      delete o.siteLocation; // the GPS check is between the platform and the vendor
       return o;
     });
 

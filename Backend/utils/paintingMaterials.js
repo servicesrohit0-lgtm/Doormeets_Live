@@ -86,6 +86,8 @@ const planMaterial = (m) => {
   const area = round2(m.area || 0);
   const packs = normalizePacks(m.packs).sort((a, b) => toBase(b.size, b.unit) - toBase(a.size, a.unit));
   const row = { key: m.key, group: m.group, name: m.name, detail: m.detail || '', areaSqft: area, unit: packs.length ? baseOf(packs[0].unit) : (m.unitHint || 'L'), quantity: null, exactQuantity: null, packs: [], coverageMissing: !packs.length };
+  // a paint line of one colour
+  if (m.colorName) Object.assign(row, { colorName: m.colorName, colorCode: m.colorCode || '', colorHex: m.colorHex || '' });
   if (!packs.length || !(area > 0)) return row;
 
   const ref = packs[0]; // the largest pack is the reference for the exact figure

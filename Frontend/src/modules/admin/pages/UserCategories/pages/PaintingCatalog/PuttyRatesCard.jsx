@@ -52,6 +52,7 @@ const PuttyRatesCard = () => {
   const [extras, setExtras] = useState([]); // { _id?, name, single, double, triple, packs, isActive }
   const [seepage, setSeepage] = useState('');
   const [crack, setCrack] = useState({ price: '', coverage: '' }); // crack seal: ₹ per pack, and the sq ft one pack covers
+  const [labourIn, setLabourIn] = useState({ seepage: '', crack: '' }); // labour inside those prices, per sq ft
   const [saving, setSaving] = useState(false);
   const [adding, setAdding] = useState(false); // the "name this finish" popup
   const [newName, setNewName] = useState('');
@@ -69,6 +70,7 @@ const PuttyRatesCard = () => {
       setExtras((d.extraFinishes || []).map((f) => ({ _id: f._id, name: f.name, single: s(f.singleRate), double: s(f.doubleRate), triple: s(f.tripleRate), packs: packsToForm(f.packs), isActive: f.isActive !== false })));
       setSeepage(s(d.seepageRatePerSqft));
       setCrack({ price: s(d.crackSealPrice), coverage: s(d.crackSealCoverageSqft) });
+      setLabourIn({ seepage: s(d.seepageLabourRatePerSqft), crack: s(d.crackSealLabourRatePerSqft) });
     }).catch(() => {});
   }, []);
 
@@ -83,9 +85,13 @@ const PuttyRatesCard = () => {
 
   const setExtra = (i, patch) => setExtras((l) => l.map((x, idx) => (idx === i ? { ...x, ...patch } : x)));
 
+  const crackPerSqft = Number(crack.coverage) > 0 ? Math.round(((Number(crack.price) || 0) / Number(crack.coverage)) * 100) / 100 : 0;
+
   const save = async () => {
-    const all = [putty, primer, ...extras.filter((x) => x.name.trim())].flatMap((r) => [r.single, r.double, r.triple]).concat(seepage, crack.price, crack.coverage);
+    const all = [putty, primer, ...extras.filter((x) => x.name.trim())].flatMap((r) => [r.single, r.double, r.triple]).concat(seepage, crack.price, crack.coverage, labourIn.seepage, labourIn.crack);
     if (all.some((v) => v === '' || Number.isNaN(Number(v)) || Number(v) < 0)) { toast.error('Enter every rate (0 or more)'); return false; }
+    if (Number(labourIn.seepage) > Number(seepage)) { toast.error('Seepage labour cannot be more than the seepage price'); return false; }
+    if (Number(labourIn.crack) > crackPerSqft) { toast.error(`Crack seal labour cannot be more than its price per sq ft (₹${crackPerSqft})`); return false; }
     try {
       setSaving(true);
       const res = await paintingService.updateRateCard({
@@ -93,6 +99,7 @@ const PuttyRatesCard = () => {
         primerSingleRate: Number(primer.single), primerDoubleRate: Number(primer.double), primerTripleRate: Number(primer.triple),
         seepageRatePerSqft: Number(seepage),
         crackSealPrice: Number(crack.price), crackSealCoverageSqft: Number(crack.coverage),
+        seepageLabourRatePerSqft: Number(labourIn.seepage), crackSealLabourRatePerSqft: Number(labourIn.crack),
         puttyPacks: packsForSave(puttyPacks), primerPacks: packsForSave(primerPacks),
         extraFinishes: extras.filter((x) => x.name.trim()).map((x) => ({
           ...(x._id ? { _id: x._id } : {}), name: x.name.trim(), singleRate: Number(x.single), doubleRate: Number(x.double), tripleRate: Number(x.triple), packs: packsForSave(x.packs), isActive: x.isActive !== false
@@ -139,15 +146,28 @@ const PuttyRatesCard = () => {
         description="Charged when the vendor marks seepage on a wall and enters the damp patch and the crack-seal area."
         footer={<SaveButton saving={saving} label="Save rates" onClick={save} />}>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <Field label="Seepage treatment">
+          <Field label="Seepage treatment (price)">
             <Input type="number" min="0" step="0.5" prefix="₹" suffix="/ sq ft" value={seepage} onChange={(e) => setSeepage(e.target.value)} />
           </Field>
+          <Field label="Seepage labour (inside the price)">
+            <Input type="number" min="0" step="0.5" prefix="₹" suffix="/ sq ft" value={labourIn.seepage} onChange={(e) => setLabourIn((l) => ({ ...l, seepage: e.target.value }))} />
+            <span className={`text-xs ${Number(labourIn.seepage) > Number(seepage) ? 'text-red-600' : 'text-gray-500'}`}>
+              {Number(labourIn.seepage) > Number(seepage) ? 'Cannot be more than the price' : `Of ₹${Number(seepage) || 0}: labour ₹${Number(labourIn.seepage) || 0}, rest ₹${Math.round(((Number(seepage) || 0) - (Number(labourIn.seepage) || 0)) * 100) / 100}`}
+            </span>
+          </Field>
+          <span className="hidden sm:block" />
           <Field label="Crack seal: price of one pack">
             <Input type="number" min="0" step="0.5" prefix="₹" value={crack.price} onChange={(e) => setCrack((c) => ({ ...c, price: e.target.value }))} />
           </Field>
           <Field label="One pack covers">
             <Input type="number" min="0" step="0.5" suffix="sq ft" value={crack.coverage} onChange={(e) => setCrack((c) => ({ ...c, coverage: e.target.value }))} />
-            <span className="text-xs text-gray-500">{Number(crack.coverage) > 0 ? `Works out to ₹${Math.round((Number(crack.price) || 0) / Number(crack.coverage) * 100) / 100} per sq ft` : 'Enter the area one pack covers'}</span>
+            <span className="text-xs text-gray-500">{Number(crack.coverage) > 0 ? `Works out to ₹${crackPerSqft} per sq ft` : 'Enter the area one pack covers'}</span>
+          </Field>
+          <Field label="Crack seal labour (inside the price)">
+            <Input type="number" min="0" step="0.5" prefix="₹" suffix="/ sq ft" value={labourIn.crack} onChange={(e) => setLabourIn((l) => ({ ...l, crack: e.target.value }))} />
+            <span className={`text-xs ${Number(labourIn.crack) > crackPerSqft ? 'text-red-600' : 'text-gray-500'}`}>
+              {Number(labourIn.crack) > crackPerSqft ? `Cannot be more than ₹${crackPerSqft} per sq ft` : `Of ₹${crackPerSqft}: labour ₹${Number(labourIn.crack) || 0}, rest ₹${Math.round((crackPerSqft - (Number(labourIn.crack) || 0)) * 100) / 100}`}
+            </span>
           </Field>
         </div>
       </Section>

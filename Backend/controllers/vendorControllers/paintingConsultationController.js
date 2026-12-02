@@ -62,6 +62,7 @@ exports.getAvailableConsultations = async (req, res) => {
     })
     .populate('userId', 'name phone email')
     .populate('quotationId')
+    .select('-siteLocation.pinDistanceM') // distances are for admin
     .sort({ createdAt: -1 });
 
     const maskingEnabled = await numberMaskingEnabled();

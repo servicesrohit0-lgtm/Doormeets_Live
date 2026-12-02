@@ -1,7 +1,7 @@
 const PaintBrand = require('../models/PaintBrand');
 const PaintColor = require('../models/PaintColor');
 const PaintApplicationMethod = require('../models/PaintApplicationMethod');
-const ExteriorPaint = require('../models/ExteriorPaint');
+const { findExteriorPaints } = require('./paintingExterior');
 const { computeWallArea } = require('./paintingRoomCalculator');
 const { buildMaterialList } = require('./paintingMaterials');
 
@@ -57,7 +57,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
 
   // ── Exterior paints of the "Add exterior" blocks (their own paint AND labour rate per sq ft) ──
   const extPaintIds = [...new Set((roomsInput || []).map((r) => r.exteriorPaintId).filter(Boolean).map(String))];
-  const extPaints = extPaintIds.length ? await ExteriorPaint.find({ _id: { $in: extPaintIds }, isDeleted: false }).lean() : [];
+  const extPaints = await findExteriorPaints(extPaintIds);
   const extPaintMap = new Map(extPaints.map((p) => [String(p._id), p]));
 
   /**
@@ -89,6 +89,22 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     return cost;
   };
 
+  /**
+   * Labour that is already INSIDE a price (seepage, crack seal): it adds no line to the bill, it only
+   * counts as labour. Never more than the price it sits in. Returns the labour amount.
+   */
+  const includedBuckets = new Map();
+  const includedTotals = { seepage: 0, crackSeal: 0 };
+  const includedLabour = (kind, label, area, rate, price) => {
+    const cost = round2(Math.min(price, area * rate));
+    if (!(cost > 0)) return 0;
+    const b = includedBuckets.get(kind) || { label, kind, area: 0, cost: 0, rate, includedInPrice: true };
+    b.area = round2(b.area + area); b.cost = round2(b.cost + cost);
+    includedBuckets.set(kind, b);
+    includedTotals[kind] = round2(includedTotals[kind] + cost);
+    return cost;
+  };
+
   const wpRate = new Map((rateCard?.waterproofing || []).map((w) => [w.type, { rate: Number(w.pricePerSqft) || 0, label: w.label || w.type }]));
   // paints for doors / windows (admin's list); an inactive or deleted one is not charged
   const openingPaint = new Map((rateCard?.openingPaints || []).filter((p) => p.isActive !== false).map((p) => [String(p._id), p]));
@@ -116,11 +132,11 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
   const materialBuckets = new Map();
   // `cur` is the room being worked on: what it costs and the material it needs (shown room by room)
   let cur = null;
-  const newRoomAcc = () => ({ materials: new Map(), cost: { paint: 0, putty: 0, primer: 0, finishes: 0, colour: 0, openings: 0, waterproofing: 0, seepage: 0, crackSeal: 0, labourPaint: 0, labourPutty: 0, labourPrimer: 0 } });
-  const addMaterial = (key, group, name, detail, area, packs, unitHint) => {
+  const newRoomAcc = () => ({ materials: new Map(), cost: { paint: 0, putty: 0, primer: 0, finishes: 0, colour: 0, openings: 0, waterproofing: 0, seepage: 0, crackSeal: 0, labourPaint: 0, labourPutty: 0, labourPrimer: 0, labourSeepage: 0, labourCrackSeal: 0 } });
+  const addMaterial = (key, group, name, detail, area, packs, unitHint, shade) => {
     if (!(area > 0)) return;
     [materialBuckets, cur && cur.materials].filter(Boolean).forEach((map) => {
-      const b = map.get(key) || { key, group, name, detail, area: 0, packs, unitHint };
+      const b = map.get(key) || { key, group, name, detail, area: 0, packs, unitHint, ...(shade || {}) };
       b.area = round2(b.area + area);
       map.set(key, b);
     });
@@ -130,6 +146,8 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
   const crackCoverage = Number(rateCard?.crackSealCoverageSqft) || 0;
   const crackRate = crackCoverage > 0 ? round2(crackPrice / crackCoverage) : 0; // per sq ft, pro rata
   const seepageRate = Number(rateCard?.seepageRatePerSqft) || 0;
+  const seepageLabourRate = Math.min(seepageRate, Number(rateCard?.seepageLabourRatePerSqft) || 0);
+  const crackLabourRate = Math.min(crackRate, Number(rateCard?.crackSealLabourRatePerSqft) || 0);
   let seepageWallArea = 0; let seepageWallCost = 0; let crackSealArea = 0; let crackSealCost = 0;
   // the admin's own extra finishes (id -> rates); a switched-off one is not charged
   const extraDefs = new Map((rateCard?.extraFinishes || []).filter((f) => f.isActive !== false).map((f) => [String(f._id), f]));
@@ -147,7 +165,8 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     const extPaint = ctx.extPaint || null;
     const coats = Math.min(10, Math.max(0, Math.floor(Number(item.puttyCoats) || 0)));
     const primerCoats = Math.min(10, Math.max(0, Math.floor(Number(item.primerCoats) || 0)));
-    const paintCoats = Number(item.paintCoats) === 1 ? 1 : 2;
+    const rawPaint = Number(item.paintCoats);
+    const paintCoats = Number.isFinite(rawPaint) && rawPaint >= 1 ? Math.min(10, Math.floor(rawPaint)) : 2;
     const out = { puttyCoats: coats, primerCoats, primerRate: 0, primerCost: 0, extraCoats: {}, extraCost: 0, paintCoats, puttyRate: 0, puttyCost: 0, colorId: null, colorName: '', colorCode: '', colorHex: '', colorImage: '', colorRate: 0, colorCost: 0, labourCost: 0 };
     if (!(area > 0)) return out;
 
@@ -169,11 +188,22 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
       if (cur) cur.cost.labourPrimer = round2(cur.cost.labourPrimer + c);
     }
 
-    // material: the paint (area x its hath) ...
+    // material: the paint (area x its hath), one line per colour so the shop knows how much of each ...
+    // an exterior side picks from its paint's own colours; a colour of another brand / paint is dropped
+    const wanted = item.colorId ? String(item.colorId) : '';
+    const picked = !wanted ? null : extPaint ? (extPaint.colors || []).find((c) => String(c._id) === wanted) : colorMap.get(wanted);
+    const color = picked && (extPaint || !brandId || String(picked.brandId) === String(brandId)) ? picked : null;
     const brandDoc = brandId ? brandMap.get(String(brandId)) : null;
     const tierDoc = brandDoc && tierId ? (brandDoc.tiers || []).find((t) => String(t._id) === String(tierId)) : null;
-    if (extPaint) addMaterial(`paint:ext:${extPaint._id}`, 'paint', extPaint.name, 'Exterior paint', area * paintCoats, extPaint.packs, 'L');
-    else if (tierDoc) addMaterial(`paint:${tierDoc._id}`, 'paint', `${brandDoc.name} ${tierDoc.name}`, 'Wall paint', area * paintCoats, tierDoc.packs, 'L');
+    if (extPaint) {
+      if (color) addMaterial(`paint:ext:${extPaint._id}:${color._id}`, 'paint', `${extPaint.name} – ${color.name} (${color.code})`, 'Exterior paint', area * paintCoats, extPaint.packs, 'L', { colorName: color.name, colorCode: color.code, colorHex: color.hex || '' });
+      else addMaterial(`paint:ext:${extPaint._id}`, 'paint', extPaint.name, extPaint.colors?.length ? 'Exterior paint · colour not selected' : 'Exterior paint', area * paintCoats, extPaint.packs, 'L');
+    }
+    else if (tierDoc) {
+      const name = `${brandDoc.name} ${tierDoc.name}`;
+      if (color) addMaterial(`paint:${tierDoc._id}:${color._id}`, 'paint', `${name} – ${color.name} (${color.code})`, 'Wall paint', area * paintCoats, tierDoc.packs, 'L', { colorName: color.name, colorCode: color.code, colorHex: color.hex || '' });
+      else addMaterial(`paint:${tierDoc._id}`, 'paint', name, 'Wall paint · colour not selected', area * paintCoats, tierDoc.packs, 'L');
+    }
     // ... putty, primer and the admin's other finishes (area x their hath)
     if (coats) addMaterial('putty', 'putty', 'Putty', 'Wall putty', area * coats, rateCard?.puttyPacks, 'kg');
     if (primerCoats) addMaterial('primer', 'primer', 'Primer', 'Wall primer', area * primerCoats, rateCard?.primerPacks, 'L');
@@ -209,8 +239,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
       b.area = round2(b.area + area); b.cost = round2(b.cost + cost);
       extraBuckets.set(key, b);
     }
-    const color = item.colorId ? colorMap.get(String(item.colorId)) : null;
-    if (color && (!brandId || String(color.brandId) === String(brandId))) {
+    if (color) {
       const rate = Number(color.ratePerSqft) || 0;
       const cost = round2(area * rate);
       Object.assign(out, { colorId: color._id, colorName: color.name, colorCode: color.code, colorHex: color.hex || '', colorImage: color.image || '', colorRate: rate, colorCost: cost });
@@ -304,7 +333,10 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
         const cArea = round2(Math.max(0, Number(wall.seepage.crackSealArea) || 0));
         const cCost = round2(cArea * crackRate);
         seepageWallArea += sArea; seepageWallCost += sCost; crackSealArea += cArea; crackSealCost += cCost;
-        cur.cost.seepage += sCost; cur.cost.crackSeal += cCost;
+        const sLabour = includedLabour('seepage', 'Labour – seepage', sArea, seepageLabourRate, sCost);
+        const cLabour = includedLabour('crackSeal', 'Labour – crack seal', cArea, crackLabourRate, cCost);
+        cur.cost.seepage += sCost - sLabour; cur.cost.crackSeal += cCost - cLabour;
+        cur.cost.labourSeepage += sLabour; cur.cost.labourCrackSeal += cLabour;
         if (cArea > 0 && crackCoverage > 0) addMaterial('crackseal', 'crackseal', 'Crack seal', `1 pack covers ${crackCoverage} sq ft`, cArea, [{ size: 1, unit: 'pack', coverageSqft: crackCoverage }], 'pack');
         seepage = { enabled: true, width: sw, height: sh, area: sArea, rate: seepageRate, cost: sCost, crackSealArea: cArea, crackSealRate: crackRate, crackSealCost: cCost };
       }
@@ -355,7 +387,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     if (extPaint && roomPainted > 0) {
       const rate = Number(extPaint.ratePerSqft) || 0;
       const cost = round2(roomPainted * rate);
-      pricing = { brandName: extPaint.name, tierName: 'Exterior', ratePerSqft: rate, area: roomPainted, cost };
+      pricing = { brandName: extPaint.name, brandDescription: extPaint.description || '', tierName: 'Exterior', ratePerSqft: rate, area: roomPainted, cost };
       cur.cost.paint += cost;
       const key = `ext:${extPaint._id}`;
       const b = lineBuckets.get(key) || { brand: extPaint.name, tier: 'Exterior', scope: 'EXTERIOR', rate, area: 0, cost: 0 };
@@ -365,7 +397,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     } else if (tier && roomPainted > 0) {
       const rate = Number(tier.ratePerSqft) || 0;
       const cost = round2(roomPainted * rate);
-      pricing = { brandName: brand.name, tierName: tier.name, ratePerSqft: rate, area: roomPainted, cost };
+      pricing = { brandName: brand.name, brandDescription: brand.description || '', tierName: tier.name, ratePerSqft: rate, area: roomPainted, cost };
       cur.cost.paint += cost;
       const key = `${brand._id}:${tier._id}:${scope}`;
       const b = lineBuckets.get(key) || { brand: brand.name, tier: tier.name, scope, rate, area: 0, cost: 0 };
@@ -439,6 +471,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     const area = round2(width * height);
     return { label: String(s?.label || '').slice(0, 80), width, height, area, rate: seepageRate, cost: round2(area * seepageRate) };
   }).filter((s) => s.area > 0);
+  seepageItems.forEach((s) => includedLabour('seepage', 'Labour – seepage', s.area, seepageLabourRate, s.cost));
   const listArea = round2(seepageItems.reduce((t, s) => t + s.area, 0));
   const listCost = round2(seepageItems.reduce((t, s) => t + s.cost, 0));
   const seepageArea = round2(seepageWallArea + listArea);
@@ -495,13 +528,16 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     vendorExtras,
     applicationMethod,
     labourSummary: {
-      total: labourTotal,
+      // billed labour lines plus the labour inside the seepage / crack seal prices
+      total: round2(labourTotal + includedTotals.seepage + includedTotals.crackSeal),
+      seepage: includedTotals.seepage,
+      crackSeal: includedTotals.crackSeal,
       paint: round2(labourTotals.paint),
       putty: round2(labourTotals.putty),
       primer: round2(labourTotals.primer),
       exterior: round2(labourTotals.exterior),
       methodName: applicationMethod.name,
-      lines: labourLines.map((b) => ({ label: b.label, kind: b.kind, area: b.area, rate: b.rate, cost: b.cost }))
+      lines: [...labourLines, ...includedBuckets.values()].map((b) => ({ label: b.label, kind: b.kind, area: b.area, rate: b.rate, cost: b.cost, ...(b.includedInPrice ? { includedInPrice: true } : {}) }))
     },
     materialList: buildMaterialList(materialBuckets)
   };

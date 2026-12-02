@@ -3,12 +3,23 @@ const mongoose = require('mongoose');
 // A brand's price list in one line each: a tier (Economy / Premium / Luxury, or a finish) and what
 // 1 sq ft of PAINT costs with it. The painter's labour is not in this rate — it is the `labour`
 // block below, which the admin fills in per brand.
+const packSchema = { _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } };
+
+// The same tier used OUTSIDE: its own paint rate, labour rate (per sq ft per coat) and pack coverage.
+const tierExteriorSchema = new mongoose.Schema({
+  ratePerSqft: { type: Number, required: true, min: 0 },
+  labourRatePerSqft: { type: Number, default: 0, min: 0 },
+  packs: { type: [packSchema], default: [] }
+}, { _id: false });
+
 const tierSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   ratePerSqft: { type: Number, required: true, min: 0 },
   description: { type: String, default: '', trim: true },
   // what one pack covers (e.g. 1 L = 200 sq ft, 250 ml = 50 sq ft): used for the material list
   packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] },
+  // null = this tier is not offered for the exterior
+  exterior: { type: tierExteriorSchema, default: null },
   status: { type: Boolean, default: true }
 }, { _id: true });
 

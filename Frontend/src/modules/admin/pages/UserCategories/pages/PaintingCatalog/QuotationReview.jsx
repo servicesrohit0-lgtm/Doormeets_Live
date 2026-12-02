@@ -156,8 +156,13 @@ const RoomBreakdown = ({ rooms: allRooms }) => {
 const QuotationReview = ({ quotationId, onBack }) => {
   // the advance % the customer pays after confirming (rate card) — shown on the summary
   const [advancePercent, setAdvancePercent] = useState(0);
+  // the vendor's % of the labour (Painting Settings)
+  const [vendorLabourPercent, setVendorLabourPercent] = useState(null);
   useEffect(() => {
-    paintingService.getRateCard().then((r) => setAdvancePercent(Number(r?.data?.advancePercent) || 0)).catch(() => {});
+    paintingService.getRateCard().then((r) => {
+      setAdvancePercent(Number(r?.data?.advancePercent) || 0);
+      setVendorLabourPercent(Number(r?.data?.payoutRules?.vendorLabourPercent ?? 100));
+    }).catch(() => {});
   }, []);
   const [quotation, setQuotation] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -721,25 +726,31 @@ const QuotationReview = ({ quotationId, onBack }) => {
           {/* 2b. Room-by-room scope, as the vendor actually measured it */}
           <RoomBreakdown rooms={quotation.rooms} />
 
-          {/* The labour on this quote = the vendor's payout for the job (nothing is a % any more) */}
+          {/* The labour on this quote: the vendor gets a % of it (Painting Settings) */}
           {Number(quotation.labourSummary?.total) > 0 && (
             <div className="bg-white border border-gray-200 rounded-xl p-5">
               <h3 className="text-[15px] font-bold text-gray-900">
-                Labour — the vendor's payout
+                Labour cost
                 {quotation.applicationMethod?.name ? <span className="ml-2 px-2 py-0.5 rounded-full bg-blue-50 text-[11px] font-bold text-blue-700 align-middle">{quotation.applicationMethod.name}</span> : null}
               </h3>
-              <p className="text-xs text-gray-400 mt-0.5">Area × coats × the rate set on the brand / exterior paint. The rest of the bill (paint and material) is the platform's share.</p>
+              <p className="text-xs text-gray-400 mt-0.5">Area × coats × the rate set on the brand / exterior paint. The vendor gets the % set in Settings › Painting Settings; the rest of the labour is the admin's. Material money goes to the vendor, to pay the shop.</p>
               <div className="mt-3 space-y-1.5">
                 {(quotation.labourSummary.lines || []).map((l, i) => (
                   <div key={i} className="flex items-center justify-between text-xs bg-gray-50 rounded-lg px-3 py-2">
-                    <span className="font-semibold text-gray-700">{l.label} <span className="font-medium text-gray-400">· {l.area} sqft × ₹{l.rate}/sqft</span></span>
+                    <span className="font-semibold text-gray-700">{l.label} <span className="font-medium text-gray-400">· {l.area} sqft × ₹{l.rate}/sqft{l.includedInPrice ? ' · inside the price' : ''}</span></span>
                     <span className="font-bold text-gray-800">₹{Number(l.cost || 0).toLocaleString('en-IN')}</span>
                   </div>
                 ))}
                 <div className="flex items-center justify-between border-t border-gray-100 pt-2 text-sm font-bold text-emerald-700">
-                  <span>Vendor payout (before their tax / TDS)</span>
+                  <span>Total labour</span>
                   <span>₹{Number(quotation.labourSummary.total).toLocaleString('en-IN')}</span>
                 </div>
+                {vendorLabourPercent !== null && (
+                  <div className="flex items-center justify-between text-xs font-semibold text-gray-600">
+                    <span>Vendor share ({vendorLabourPercent}%, before tax and deductions)</span>
+                    <span>₹{(Math.round(Number(quotation.labourSummary.total) * vendorLabourPercent) / 100).toLocaleString('en-IN')}</span>
+                  </div>
+                )}
               </div>
             </div>
           )}

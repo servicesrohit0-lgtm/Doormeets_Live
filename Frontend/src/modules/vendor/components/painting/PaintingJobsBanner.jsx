@@ -29,7 +29,7 @@ const PaintingJobsBanner = ({ className = '' }) => {
 
   return (
     <button type="button" onClick={() => navigate('/vendor/painting-jobs')}
-      className={`pj-ui w-full flex items-center gap-3 rounded-2xl px-4 py-3 text-left text-white shadow-sm active:scale-[0.99] transition ${className}`}
+      className={`w-full flex items-center gap-3 rounded-2xl px-4 py-3 text-left text-white shadow-sm active:scale-[0.99] transition ${className}`}
       style={{ background: 'linear-gradient(135deg, #B33A35, #8E2B27)' }}>
       <span className="text-xl">🎨</span>
       <span className="min-w-0 flex-1">

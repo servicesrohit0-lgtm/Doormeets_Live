@@ -10,7 +10,7 @@ const REST = {
   paint: 'Paint', putty: 'Putty', primer: 'Primer', finishes: 'Other finishes', colour: 'Colour', openings: 'Doors & windows',
   waterproofing: 'Waterproofing', seepage: 'Seepage', crackSeal: 'Crack seal'
 };
-const LABOUR_KEYS = ['labourPaint', 'labourPutty', 'labourPrimer'];
+const LABOUR_KEYS = ['labourPaint', 'labourPutty', 'labourPrimer', 'labourSeepage', 'labourCrackSeal'];
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const inr = (n) => `₹${r2(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 

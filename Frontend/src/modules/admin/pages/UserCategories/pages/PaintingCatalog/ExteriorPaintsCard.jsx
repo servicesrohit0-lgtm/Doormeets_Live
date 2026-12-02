@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { FiPlus, FiTrash2 } from 'react-icons/fi';
+import ExteriorColors from './ExteriorColors';
 import * as paintingService from '../../../../services/paintingService';
 import PacksEditor, { packsToForm, packsForSave } from './PacksEditor';
 import { Section, Button, SaveButton, IconButton, Input, Field, Switch, Coverage, Empty } from './ratesUi';
@@ -15,7 +16,7 @@ const toForm = (p) => ({
   _id: p._id, name: p.name || '', description: p.description || '',
   ratePerSqft: p.ratePerSqft === undefined ? '' : String(p.ratePerSqft),
   labourRatePerSqft: p.labourRatePerSqft === undefined ? '' : String(p.labourRatePerSqft),
-  packs: packsToForm(p.packs), status: p.status !== false
+  packs: packsToForm(p.packs), colors: p.colors || [], status: p.status !== false
 });
 
 const ExteriorPaintsCard = () => {
@@ -37,8 +38,8 @@ const ExteriorPaintsCard = () => {
 
   const setRow = (i, patch) => setRows((l) => l.map((p, idx) => (idx === i ? { ...p, ...patch } : p)));
 
-  const save = async (i) => {
-    const p = rows[i];
+  const save = async (i, changed) => {
+    const p = changed || rows[i];
     if (!p.name.trim()) return toast.error('Enter the paint name');
     const rate = Number(p.ratePerSqft);
     const labour = Number(p.labourRatePerSqft);
@@ -46,7 +47,7 @@ const ExteriorPaintsCard = () => {
     if (p.labourRatePerSqft === '' || Number.isNaN(labour) || labour < 0) return toast.error('Enter the labour rate per sq ft');
     const payload = {
       name: p.name.trim(), description: p.description || '',
-      ratePerSqft: rate, labourRatePerSqft: labour, packs: packsForSave(p.packs), status: p.status !== false
+      ratePerSqft: rate, labourRatePerSqft: labour, packs: packsForSave(p.packs), colors: p.colors || [], status: p.status !== false
     };
     try {
       setSavingId(p._id || `new-${i}`);
@@ -58,6 +59,14 @@ const ExteriorPaintsCard = () => {
     } finally {
       setSavingId(null);
     }
+  };
+
+  // a colour is saved at once on a paint that already exists; a new paint keeps it until it is saved
+  const setColors = (i, colors) => {
+    const next = { ...rows[i], colors };
+    setRow(i, { colors });
+    if (next._id) save(i, next);
+    else toast.success('Now save the paint to keep its colours');
   };
 
   const remove = async (i) => {
@@ -74,8 +83,8 @@ const ExteriorPaintsCard = () => {
 
   return (
     <Section title="Exterior paints"
-      description="For the outside of the building. Putty and primer outside use the interior rates."
-      action={<Button onClick={() => setRows((l) => [...l, { name: '', description: '', ratePerSqft: '', labourRatePerSqft: '', packs: [], status: true }])}><FiPlus /> Add exterior paint</Button>}
+      description="For the outside of the building, each with its own colours. Putty and primer outside use the interior rates."
+      action={<Button onClick={() => setRows((l) => [...l, { name: '', description: '', ratePerSqft: '', labourRatePerSqft: '', packs: [], colors: [], status: true }])}><FiPlus /> Add exterior paint</Button>}
       flush={!loading && rows.length === 0}>
       {loading ? (
         <p className="py-8 text-center text-xs text-gray-400">Loading…</p>
@@ -95,10 +104,11 @@ const ExteriorPaintsCard = () => {
                 <Field label="Paint rate">
                   <Input type="number" min="0" step="0.5" prefix="₹" suffix="/ sq ft" value={p.ratePerSqft} onChange={(e) => setRow(i, { ratePerSqft: e.target.value })} placeholder="0" />
                 </Field>
-                <Field label="Labour rate (vendor's earning)">
+                <Field label="Labour rate">
                   <Input type="number" min="0" step="0.5" prefix="₹" suffix="/ sq ft per coat" value={p.labourRatePerSqft} onChange={(e) => setRow(i, { labourRatePerSqft: e.target.value })} placeholder="0" />
                 </Field>
               </div>
+              <ExteriorColors colors={p.colors} onChange={(colors) => setColors(i, colors)} />
               <div className="flex flex-wrap items-start justify-between gap-3 border-t border-gray-100 px-4 py-2.5">
                 <Coverage packs={p.packs} className="min-w-[220px] flex-1 pt-0.5">
                   <PacksEditor value={p.packs} defaultUnit="L" onChange={(packs) => setRow(i, { packs })} />

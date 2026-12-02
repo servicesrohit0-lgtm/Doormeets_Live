@@ -7,7 +7,9 @@ import {
   FiPlus, FiTrash2, FiUsers, FiX, FiLoader, FiLock, FiHome, FiImage
 } from 'react-icons/fi';
 import BottomNav from '../../components/layout/BottomNav';
+import MaterialList from '../../../../components/painting/MaterialList';
 import compressImage from '../../utils/compressImage';
+import getSiteFix from '../../../../utils/siteFix';
 import {
   listPaintingJobs, getPaintingJob, acceptPaintingJob, declinePaintingJob, addPainter, removePainter,
   reportWork, requestCompletion, verifyCompletion, collectBalanceCash
@@ -43,7 +45,7 @@ const Sheet = ({ title, subtitle, onClose, children, footer, error }) => {
     return () => { document.body.style.overflow = prev; };
   }, []);
   return createPortal(
-    <div className="pj-ui fixed inset-0 z-[2000] bg-black/50 flex items-end sm:items-center justify-center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[2000] bg-black/50 flex items-end sm:items-center justify-center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl max-h-[92vh] flex flex-col">
         <div className="px-5 pt-4 pb-3 border-b border-gray-100 flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -136,6 +138,7 @@ const WorkReportSheet = ({ job, visit, tasks, onClose, onSaved }) => {
   const [note, setNote] = useState(prev.note || '');
   const [photos, setPhotos] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [locating, setLocating] = useState(false);
   const [err, setErr] = useState('');
   const previews = useMemo(() => photos.map((p) => URL.createObjectURL(p)), [photos]);
 
@@ -163,8 +166,28 @@ const WorkReportSheet = ({ job, visit, tasks, onClose, onSaved }) => {
     photos.forEach((p) => form.append('photos', p));
     try {
       setSaving(true);
+      if (job.locationCheck) {
+        // where the report is sent from is compared with the confirmed site
+        setLocating(true);
+        try {
+          const fix = await getSiteFix();
+          form.append('geoLat', String(fix.lat));
+          form.append('geoLng', String(fix.lng));
+          if (fix.accuracy !== null) form.append('geoAccuracy', String(fix.accuracy));
+        } catch (locationError) {
+          // a day already accepted keeps its location, so editing it needs none
+          const needed = visit.status !== 'done' || prev.locationFlag;
+          if (needed && !window.confirm(`${locationError.message}\n\nSend the report without your location? Admin will have to check it, and your advance stays on hold until then.`)) return;
+        } finally {
+          setLocating(false);
+        }
+      }
       const res = await reportWork(job._id, visit._id, form);
-      if (res.success) { toast.success('Today\'s work saved'); onSaved(res.data); }
+      if (res.success) {
+        if (res.locationFlag) toast(res.message, { icon: '⚠️', duration: 7000 });
+        else toast.success('Today\'s work saved');
+        onSaved(res.data);
+      }
     } catch (e) {
       setErr(e?.response?.status === 413 ? 'The photos are too big. Use fewer or smaller photos.' : (e?.response?.data?.message || 'Could not save the work. Check your internet and try again.'));
     } finally {
@@ -174,8 +197,9 @@ const WorkReportSheet = ({ job, visit, tasks, onClose, onSaved }) => {
 
   return (
     <Sheet title="Today's work done" subtitle={`${day(visit.date, true)} · ${job.jobNumber}`} onClose={onClose} error={err}
-      footer={<button type="button" onClick={save} disabled={saving} className="w-full py-3 rounded-xl text-white text-sm font-bold disabled:opacity-50 flex items-center justify-center gap-2" style={{ background: RED }}>{saving ? <><FiLoader className="animate-spin" /> Uploading…</> : 'Save today\'s work'}</button>}>
+      footer={<button type="button" onClick={save} disabled={saving} className="w-full py-3 rounded-xl text-white text-sm font-bold disabled:opacity-50 flex items-center justify-center gap-2" style={{ background: RED }}>{saving ? <><FiLoader className="animate-spin" /> {locating ? 'Getting your location…' : 'Uploading…'}</> : 'Save today\'s work'}</button>}>
       <div className="space-y-5">
+        {job.locationCheck && <p className="flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs font-semibold text-sky-800"><FiMapPin className="mt-0.5 shrink-0" /> Send this from the customer&apos;s home. Your location is checked when you save.</p>}
         <section>
           <p className="text-xs font-bold text-gray-900 mb-2">What was done today? *</p>
           <div className="flex flex-wrap gap-2">
@@ -311,7 +335,7 @@ const JobDetail = ({ id, onBack }) => {
   const address = job.address?.fullAddress || [job.address?.street, job.address?.city].filter(Boolean).join(', ');
 
   return (
-    <div className="pj-ui min-h-screen bg-gray-50 pb-40">
+    <div className="min-h-screen bg-gray-50 pb-40">
       <header className="bg-white border-b border-gray-100 sticky top-0 z-30">
         <div className="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
           <button type="button" onClick={onBack} className="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center text-gray-600"><FiArrowLeft /></button>
@@ -427,6 +451,7 @@ const JobDetail = ({ id, onBack }) => {
                   {v.status === 'done' && (
                     <div className="mt-1.5 space-y-1">
                       <p className="text-[11px] text-gray-700">{(v.report?.tasks || []).join(' · ')}</p>
+                      {v.report?.locationFlag && <p className="flex items-center gap-1 text-[11px] font-bold text-amber-700"><FiMapPin /> Location not matched — admin is checking</p>}
                       <p className="text-[11px] text-gray-500">{(v.report?.areas || []).map((a) => (a.wall ? `${a.room} – ${a.wall}` : a.room)).join(', ')}</p>
                       {(v.report?.photos || []).length > 0 && (
                         <div className="flex gap-1.5 overflow-x-auto pt-0.5">
@@ -445,6 +470,34 @@ const JobDetail = ({ id, onBack }) => {
         </section>
 
         {actionError && <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-semibold text-red-700">{actionError}</p>}
+
+        {/* the list to give the shop, and the money for it */}
+        {job.status !== 'OFFERED' && (job.materialAmount > 0 || job.quotationId?.materialList?.rows?.length > 0) && (
+          <section className="space-y-2">
+            {job.materialAmount > 0 && (
+              <div className="bg-sky-50 border border-sky-200 rounded-2xl p-4">
+                <p className="flex justify-between text-sm font-bold text-sky-900"><span>Material money for the shop</span><span>{money(job.materialAmount)}</span></p>
+                {job.materialGiven > 0 && <p className="mt-1 flex justify-between text-xs font-semibold text-sky-900"><span>Already added to your wallet</span><span>{money(job.materialGiven)}</span></p>}
+                <p className="mt-1 text-[11px] text-sky-800">This is not your earning; give it to the shop with the material list. {job.materialGiven >= job.materialAmount ? 'It is already in your wallet.' : job.materialGiven > 0 ? 'The rest comes with your payout.' : 'It comes with your payout, or earlier once the customer pays the advance if admin has set that.'} Door &amp; window paint and crack seal are not part of this amount: admin handles those.</p>
+              </div>
+            )}
+            <MaterialList materialList={job.quotationId?.materialList} fileName={`material-list-${job.jobNumber}`} meta={{ customer: job.customerName }} />
+          </section>
+        )}
+
+        {job.advanceHeld && !job.payout?.settled && job.status !== 'CANCELLED' && (
+          <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">
+            A work report was not sent from the customer&apos;s home. Admin is checking it{job.vendorAdvancePercent > 0 && !(job.advanceGiven > 0) ? ', and your advance is on hold until then' : ''}. If you are at the site now, open that day and save it again.
+          </p>
+        )}
+
+        {!job.advanceHeld && !['OFFERED', 'CANCELLED'].includes(job.status) && !job.payout?.settled && (job.advanceGiven > 0 || (job.status === 'SCHEDULED' && job.vendorAdvancePercent > 0)) && (
+          <p className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900">
+            {job.advanceGiven > 0
+              ? `Advance ${money(job.advanceGiven)} is in your wallet. The rest of your earning comes after the work is complete.`
+              : `${job.vendorAdvancePercent}% of your earning is added as an advance after your first day's work report, once the customer's advance has reached admin.`}
+          </p>
+        )}
 
         {/* completion */}
         {job.status === 'IN_PROGRESS' && (() => {
@@ -486,7 +539,22 @@ const JobDetail = ({ id, onBack }) => {
             {job.payout?.settled ? (
               <div className="rounded-xl bg-white border border-emerald-200 p-3 text-xs text-gray-700 space-y-1">
                 <p className="text-sm font-bold text-emerald-800">Your payout</p>
-                <p className="flex justify-between"><span>Your earning ({job.payout.vendorPercent}% of {money(job.payout.total)}, less tax)</span><b>{money(job.payout.vendorNet)}</b></p>
+                {job.payout.vendorLabourPercent != null && (
+                  <>
+                    <p className="flex justify-between"><span>Your share ({job.payout.vendorLabourPercent}% of labour {money(job.payout.labour)})</span><b>{money(job.payout.vendorShare)}</b></p>
+                    {[
+                      ['SGST + CGST', (job.payout.vendorSgst || 0) + (job.payout.vendorCgst || 0)],
+                      ['Platform commission', job.payout.vendorPlatformCommission],
+                      ['Level commission', job.payout.vendorLevelCommission],
+                      ['TDS', job.payout.vendorTds]
+                    ].filter(([, amount]) => amount > 0).map(([label, amount]) => (
+                      <p key={label} className="flex justify-between text-gray-500"><span>{label}</span><span>− {money(amount)}</span></p>
+                    ))}
+                  </>
+                )}
+                <p className="flex justify-between font-bold"><span>Your earning</span><span>{money(job.payout.vendorNet)}</span></p>
+                {job.payout.earningEarly > 0 && <p className="flex justify-between text-gray-500"><span>Of it, already given as advance</span><span>{money(job.payout.earningEarly)}</span></p>}
+                {job.payout.materialAmount > 0 && <p className="flex justify-between text-sky-800"><span>Material money (pay the shop)</span><span>{money(job.payout.materialAmount)}</span></p>}
                 {job.payout.creditedToWallet > 0 && <p className="flex justify-between text-emerald-700"><span>Added to your wallet</span><b>{money(job.payout.creditedToWallet)}</b></p>}
                 {job.payout.cashKept > 0 && <p className="flex justify-between"><span>Collected in cash (kept by you)</span><b>{money(job.payout.cashKept)}</b></p>}
                 {job.payout.adminDue > 0 && <p className="flex justify-between text-amber-700"><span>Cash to deposit with admin</span><b>{money(job.payout.adminDue)}</b></p>}
@@ -498,7 +566,8 @@ const JobDetail = ({ id, onBack }) => {
         )}
       </main>
 
-      {sheet === 'painter' && <AddPainterSheet jobId={job._id} onClose={() => setSheet(null)} onSaved={(data) => { setSheet(null); setJob({ ...job, ...data, workAreas: job.workAreas }); }} />}
+      {/* the saved copy has no populated quotation: keep the one on screen (it carries the material list) */}
+      {sheet === 'painter' && <AddPainterSheet jobId={job._id} onClose={() => setSheet(null)} onSaved={(data) => { setSheet(null); setJob({ ...job, ...data, workAreas: job.workAreas, quotationId: job.quotationId, materialAmount: job.materialAmount }); }} />}
       {sheet?.visit && <WorkReportSheet job={job} visit={sheet.visit} tasks={tasks} onClose={() => setSheet(null)} onSaved={() => { setSheet(null); load(); }} />}
       {zoom && <div className="fixed inset-0 z-[90] bg-black/85 flex items-center justify-center p-4" onClick={() => setZoom('')}><img src={zoom} alt="" className="max-w-full max-h-full rounded-lg" /></div>}
       <BottomNav />
@@ -545,7 +614,7 @@ const PaintingJobs = () => {
   const shown = jobs.filter(TABS.find((t) => t.id === tab).match);
 
   return (
-    <div className="pj-ui min-h-screen bg-gray-50 pb-28">
+    <div className="min-h-screen bg-gray-50 pb-28">
       <header className="bg-white border-b border-gray-100 sticky top-0 z-30">
         <div className="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
           <button type="button" onClick={() => navigate(-1)} className="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center text-gray-600"><FiArrowLeft /></button>

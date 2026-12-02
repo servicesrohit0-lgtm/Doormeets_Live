@@ -386,7 +386,10 @@ const BookingDetails = () => {
       } else {
         setPaintingJob(null);
       }
-    } catch { setPaintingConsult(null); }
+    } catch {
+      // a refresh that failed must not take the quotation off the screen
+      setPaintingConsult((prev) => (prev && String(prev.bookingId?._id || prev.bookingId) === String(bookingIdForQuote) ? prev : null));
+    }
   }, [bookingIdForQuote]);
   useEffect(() => {
     if (!isPaintingBooking || !bookingIdForQuote) return undefined;
@@ -1797,6 +1800,11 @@ const BookingDetails = () => {
             )}
 
             {/* Painting quotation from the partner */}
+            {paintingConsult?.status === 'INSPECTION_IN_PROGRESS' && paintingConsult.quotationId?.status === 'DRAFT' && paintingConsult.quotationId?.customerSharedAt && (
+              <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-800">
+                Your painter is updating the quotation. It will appear here again once they send it.
+              </div>
+            )}
             {paintingConsult?.status === 'QUOTE_GENERATED' && (
               <QuoteApproval consultation={paintingConsult} onActionComplete={() => { loadPaintingConsult(); loadBooking(true); }} />
             )}

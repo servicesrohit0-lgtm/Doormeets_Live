@@ -18,6 +18,7 @@ const { acceptConsultation, sendArrivalOtp, verifyArrivalOtp } = require('../con
 const { approveQuotation } = require('../controllers/adminControllers/paintingAdminController');
 const { quoteAction } = require('../controllers/userControllers/paintingConsultationController');
 const jobs = require('../controllers/paintingJobController');
+const { confirmSite } = require('../controllers/vendorControllers/paintingSiteController');
 const { todayKey } = require('../services/paintingJobService');
 
 const PaintingConsultation = require('../models/PaintingConsultation');
@@ -75,6 +76,8 @@ test('painting work: quote with door paint -> accept with date -> advance -> bro
   assert.strictEqual(q.rooms[0].walls[0].deductions.doors[0].paintCost, 630);
   assert.strictEqual(q.summary.grandTotal, 1580 + 630);
 
+  // the quotation goes out only after the surveyor has confirmed the site from the spot
+  ok(await call(confirmSite, { params: { id: String(consultation._id) }, user: { id: String(surveyor._id) }, body: { lat: 22.7196, lng: 75.8577, accuracy: 20 } }));
   ok(await call(submitQuotation, { params: { id: qid }, user: { id: surveyor._id } }));
   // the vendor can still change it while the customer has not decided: drop the door paint
   rooms[0].walls[0].deductions.doors[0].paintId = null;

@@ -75,6 +75,8 @@ test.beforeEach(async () => {
     PaintProduct.deleteMany({}), LabourRate.deleteMany({}),
     PaintingSettings.deleteMany({}), PaintingSettingsVersion.deleteMany({}), PaintingRateCard.deleteMany({}), require('../models/Settings').deleteMany({})
   ]);
+  // these tests are about pricing and the quote flow; the GPS check has its own (paintingSiteCheck.test.js)
+  await PaintingRateCard.updateOne({ key: 'default' }, { $set: { 'siteCheck.enabled': false } }, { upsert: true });
 });
 
 /** Seeds a vendor, customer, catalog, and settings snapshot shared by every test below. */

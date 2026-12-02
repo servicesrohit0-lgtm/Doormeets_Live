@@ -119,7 +119,7 @@ const PaintColorsPage = () => {
   const [form, setForm] = useState(null);
 
   useEffect(() => {
-    paintingService.getBrands({ limit: 200 }).then((r) => setBrands(r.data || r.brands || [])).catch(() => {});
+    paintingService.getBrands({ limit: 200 }).then((r) => setBrands(r.data || r.brands || [])).catch(() => { });
   }, []);
 
   const load = useCallback(async () => {
@@ -152,50 +152,129 @@ const PaintColorsPage = () => {
   }, [colors]);
 
   return (
-    <div className="space-y-4">
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="space-y-5">
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h3 className="text-base font-bold text-gray-900">Paint colours</h3>
-            <p className="text-xs text-gray-400 mt-0.5">The shades a vendor can pick for each wall, per brand. The extra rate (if any) is added to the quotation.</p>
+            <div className="flex items-center gap-2.5">
+              <h3 className="text-lg font-bold text-slate-900 tracking-tight">Paint Colours</h3>
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200/80 tabular-nums">
+                {colors.length}
+              </span>
+            </div>
+            <p className="text-[13px] text-slate-500 mt-0.5">
+              The shades a vendor can pick for each wall, per brand. The extra rate (if any) is added to the quotation.
+            </p>
           </div>
-          <button type="button" onClick={() => setForm(empty(brandId))} className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold"><FiPlus /> Add colour</button>
+          <button
+            type="button"
+            onClick={() => setForm(empty(brandId))}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[13px] font-semibold shadow-xs hover:shadow-sm transition-all cursor-pointer shrink-0"
+          >
+            <FiPlus className="w-4 h-4" /> Add colour
+          </button>
         </div>
-        <div className="flex flex-wrap items-center gap-2 mt-4">
-          <select value={brandId} onChange={(e) => setBrandId(e.target.value)} className="border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold text-gray-700 outline-none focus:border-blue-500">
+
+        <div className="flex flex-wrap items-center gap-3 mt-4 pt-4 border-t border-slate-100">
+          <select
+            value={brandId}
+            onChange={(e) => setBrandId(e.target.value)}
+            className="bg-slate-50/70 focus:bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-[13px] font-medium text-slate-700 outline-none focus:border-slate-400 transition-colors"
+          >
             <option value="">All brands</option>
             {brands.map((b) => <option key={b._id} value={b._id}>{b.name}</option>)}
           </select>
+
           <div className="relative">
-            <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or code" className="pl-9 pr-3 py-2 w-56 border border-gray-200 rounded-lg text-sm outline-none focus:border-blue-500" />
+            <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4 pointer-events-none" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name or code..."
+              className="pl-9 pr-8 py-2 w-60 bg-slate-50/70 focus:bg-white border border-slate-200 rounded-xl text-[13px] font-medium text-slate-800 placeholder:text-slate-400 outline-none focus:border-slate-400 transition-colors"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <FiX className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
-          <span className="text-xs text-gray-400">{colors.length} colour{colors.length === 1 ? '' : 's'}</span>
         </div>
       </div>
 
-      {!loading && colors.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-gray-100 p-14 text-center">
-          <FiImage className="w-8 h-8 mx-auto text-gray-300" />
-          <p className="mt-2 text-sm font-semibold text-gray-500">No colours yet.</p>
-          <p className="text-xs text-gray-400">Click "Add colour" — name, code and a swatch or photo.</p>
+      {loading && colors.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs py-20 flex items-center justify-center">
+          <div className="w-9 h-9 border-[3px] border-slate-300 border-t-slate-800 rounded-full animate-spin" />
+        </div>
+      ) : colors.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs py-16 px-4 text-center">
+          <div className="w-11 h-11 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+            <FiImage className="w-5 h-5" />
+          </div>
+          <p className="text-sm font-semibold text-slate-700">No colours yet</p>
+          <p className="text-xs text-slate-400 mt-1">Click &quot;Add colour&quot; — name, code and a swatch or photo.</p>
         </div>
       ) : grouped.map((g) => (
-        <div key={g.name} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-          <p className="text-sm font-bold text-gray-900 mb-3">{g.name} <span className="text-xs font-medium text-gray-400">· {g.items.length}</span></p>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+        <div key={g.name} className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5">
+          <div className="flex items-center gap-2 mb-4">
+            <h4 className="text-sm font-bold text-slate-900">{g.name}</h4>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 tabular-nums">
+              {g.items.length}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5">
             {g.items.map((c) => (
-              <div key={c._id} className={`rounded-xl border overflow-hidden ${c.status ? 'border-gray-200' : 'border-gray-100 opacity-60'}`}>
-                <div className="h-20" style={swatchStyle(c)} />
-                <div className="p-3">
-                  <p className="text-sm font-bold text-gray-900 truncate">{c.name}</p>
-                  <p className="text-[11px] font-mono text-gray-500 truncate">{c.code}</p>
-                  <p className="text-[11px] mt-1 font-semibold text-gray-700">{Number(c.ratePerSqft) > 0 ? `+${inr(c.ratePerSqft)}/sq ft` : 'No extra charge'}</p>
-                  <div className="flex items-center justify-between mt-2">
-                    <button type="button" onClick={() => toggle(c)} className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${c.status ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>{c.status ? 'Shown' : 'Hidden'}</button>
-                    <span className="flex items-center gap-1">
-                      <button type="button" onClick={() => setForm({ ...empty(), ...c, brandId: c.brandId?._id || c.brandId, ratePerSqft: c.ratePerSqft ?? '' })} className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-50 hover:text-blue-600"><FiEdit2 className="w-3.5 h-3.5" /></button>
-                      <button type="button" onClick={() => remove(c)} className="p-1.5 rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-500"><FiTrash2 className="w-3.5 h-3.5" /></button>
+              <div
+                key={c._id}
+                className={`rounded-xl border bg-white overflow-hidden transition-all hover:shadow-md ${c.status ? 'border-slate-200/90 hover:border-slate-300' : 'border-slate-200/60 opacity-65'
+                  }`}
+              >
+                <div className="h-24 relative border-b border-slate-100" style={swatchStyle(c)}>
+                  {c.hex && !c.image && (
+                    <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md bg-white/85 backdrop-blur-xs text-[10px] font-mono font-medium text-slate-700 shadow-2xs">
+                      {c.hex.toUpperCase()}
+                    </span>
+                  )}
+                </div>
+                <div className="p-3.5">
+                  <p className="text-[13px] font-semibold text-slate-900 truncate">{c.name}</p>
+                  <p className="text-[11px] font-mono text-slate-500 truncate mt-0.5">{c.code}</p>
+                  <p className={`text-[11px] mt-1.5 font-medium ${Number(c.ratePerSqft) > 0 ? 'text-slate-800 font-semibold' : 'text-slate-400'}`}>
+                    {Number(c.ratePerSqft) > 0 ? `+${inr(c.ratePerSqft)} / sq ft` : 'No extra charge'}
+                  </p>
+                  <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => toggle(c)}
+                      className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border cursor-pointer transition-colors ${c.status
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+                        : 'bg-slate-100 text-slate-500 border-slate-200/80'
+                        }`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${c.status ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                      {c.status ? 'Shown' : 'Hidden'}
+                    </button>
+                    <span className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...empty(), ...c, brandId: c.brandId?._id || c.brandId, ratePerSqft: c.ratePerSqft ?? '' })}
+                        title="Edit colour"
+                        className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors cursor-pointer"
+                      >
+                        <FiEdit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => remove(c)}
+                        title="Remove colour"
+                        className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
+                      >
+                        <FiTrash2 className="w-3.5 h-3.5" />
+                      </button>
                     </span>
                   </div>
                 </div>

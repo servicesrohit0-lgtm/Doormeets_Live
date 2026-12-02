@@ -759,7 +759,7 @@ const AdminSettings = () => {
         </div>
       )}
 
-      {/* Painting Settings: advance payment and the vendor's profit % (painting only) */}
+      {/* Painting Settings: advance and the vendor's % of the labour (painting only) */}
       {(isSuperAdmin || canDo('settings', 'view')) && (
         <div onClick={() => setActiveView('painting')}
           className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow cursor-pointer group">
@@ -767,7 +767,19 @@ const AdminSettings = () => {
             <FiLayers className="w-6 h-6 text-rose-600" />
           </div>
           <h3 className="text-lg font-bold text-gray-800 mb-2">Painting Settings</h3>
-          <p className="text-sm text-gray-500">Advance payment and the vendor's profit % for painting jobs</p>
+          <p className="text-sm text-gray-500">Advance, vendor's share and advance, and material money for painting jobs</p>
+        </div>
+      )}
+
+      {/* Shortcut to Financial Info (also in the sidebar): Platform GST and the vendor SGST + CGST rates */}
+      {(isSuperAdmin || canDo('financial_info', 'view')) && (
+        <div onClick={() => navigate('/admin/settings/financial')}
+          className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow cursor-pointer group">
+          <div className="w-12 h-12 bg-green-50 rounded-lg flex items-center justify-center mb-4 group-hover:bg-green-100 transition-colors">
+            <FaRupeeSign className="w-6 h-6 text-green-600" />
+          </div>
+          <h3 className="text-lg font-bold text-gray-800 mb-2">Financial Info</h3>
+          <p className="text-sm text-gray-500">Platform GST, vendor SGST + CGST by registration type, and billing details</p>
         </div>
       )}
 

@@ -123,7 +123,16 @@ const normalizeTiers = (input) => {
     seen.add(key);
     const rate = Number(t.ratePerSqft);
     if (!Number.isFinite(rate) || rate < 0) return { error: `Enter a valid price per sq ft for "${name}".` };
+    let exterior = null;
+    if (t.exterior) {
+      const paint = Number(t.exterior.ratePerSqft);
+      const labourRate = Number(t.exterior.labourRatePerSqft || 0);
+      if (t.exterior.ratePerSqft === '' || !Number.isFinite(paint) || paint < 0) return { error: `Enter the exterior paint rate per sq ft for "${name}".` };
+      if (!Number.isFinite(labourRate) || labourRate < 0) return { error: `Enter a valid exterior labour rate for "${name}".` };
+      exterior = { ratePerSqft: Math.round(paint * 100) / 100, labourRatePerSqft: Math.round(labourRate * 100) / 100, packs: normalizePacks(t.exterior.packs) };
+    }
     tiers.push({
+      exterior,
       ...(t._id ? { _id: t._id } : {}),
       name,
       ratePerSqft: Math.round(rate * 100) / 100,
@@ -1327,7 +1336,7 @@ exports.updateRateCard = async (req, res) => {
   try {
     const PaintingRateCard = require('../../models/PaintingRateCard');
     const card = await PaintingRateCard.getCard();
-    const { gstPercentage, deliveryCharge, waterproofing, addOns, openingPaints, advancePercent, puttySingleRate, puttyDoubleRate, puttyTripleRate, puttyPacks, primerPacks, primerRate, primerSingleRate, primerDoubleRate, primerTripleRate, extraFinishes, seepageRatePerSqft, crackSealPrice, crackSealCoverageSqft, vendorAddOns } = req.body || {};
+    const { gstPercentage, deliveryCharge, waterproofing, addOns, openingPaints, advancePercent, puttySingleRate, puttyDoubleRate, puttyTripleRate, puttyPacks, primerPacks, primerRate, primerSingleRate, primerDoubleRate, primerTripleRate, extraFinishes, seepageRatePerSqft, crackSealPrice, crackSealCoverageSqft, vendorAddOns, seepageLabourRatePerSqft, crackSealLabourRatePerSqft } = req.body || {};
 
     const num = (v, label) => {
       const n = Number(v);
@@ -1362,6 +1371,12 @@ exports.updateRateCard = async (req, res) => {
     if (seepageRatePerSqft !== undefined) card.seepageRatePerSqft = num(seepageRatePerSqft, 'Seepage rate');
     if (crackSealPrice !== undefined) card.crackSealPrice = num(crackSealPrice, 'Crack seal price');
     if (crackSealCoverageSqft !== undefined) card.crackSealCoverageSqft = num(crackSealCoverageSqft, 'Crack seal coverage');
+    // the labour is a part of the price, so it can never be more than the price per sq ft
+    if (seepageLabourRatePerSqft !== undefined) card.seepageLabourRatePerSqft = num(seepageLabourRatePerSqft, 'Seepage labour');
+    if (crackSealLabourRatePerSqft !== undefined) card.crackSealLabourRatePerSqft = num(crackSealLabourRatePerSqft, 'Crack seal labour');
+    if (card.seepageLabourRatePerSqft > card.seepageRatePerSqft) throw new Error('Seepage labour must be 0 or more and at most the seepage price per sq ft.');
+    const crackPerSqft = card.crackSealCoverageSqft > 0 ? Math.round((card.crackSealPrice / card.crackSealCoverageSqft) * 100) / 100 : 0;
+    if (card.crackSealLabourRatePerSqft > crackPerSqft) throw new Error(`Crack seal labour must be 0 or more and at most its price per sq ft (₹${crackPerSqft}).`);
     if (Array.isArray(vendorAddOns)) {
       card.vendorAddOns = vendorAddOns
         .filter((a) => String(a?.name || '').trim())

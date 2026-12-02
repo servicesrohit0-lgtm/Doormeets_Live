@@ -62,6 +62,10 @@ router.route('/painting/rate-card')
   .get(getRateCard)
   .put(updateRateCard);
 
+// Admin > Settings > Painting Settings: advance % and the vendor's % of the labour
+const payoutRules = require('../../controllers/adminControllers/paintingPayoutRulesController');
+router.route('/painting/payout-rules').get(payoutRules.getPayoutRules).put(payoutRules.savePayoutRules);
+
 // Application methods (Roller / Spray ...) and exterior paints
 const paintCatalog = require('../../controllers/adminControllers/paintingCatalogController');
 router.route('/painting/application-methods')
@@ -146,6 +150,10 @@ router.post('/painting/jobs/:id/payments/:kind/mark-paid', paintingJobs.adminMar
 router.post('/painting/jobs/:id/dispatch', paintingJobs.adminDispatch);
 router.post('/painting/jobs/:id/withdraw', paintingJobs.adminWithdraw);
 router.put('/painting/jobs/:id/schedule', paintingJobs.adminReschedule);
+// GPS check: the site location of a survey, and accepting work reports sent from elsewhere
+const paintingSite = require('../../controllers/adminControllers/paintingSiteController');
+router.route('/painting/site/:consultationId').get(paintingSite.getSite).put(paintingSite.saveSite);
+router.post('/painting/jobs/:id/location-ok', paintingSite.approveReports);
 
 router.route('/painting/quotations')
   .get(getQuotations);

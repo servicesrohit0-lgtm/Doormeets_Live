@@ -626,7 +626,3 @@ fieldset:disabled textarea {
   opacity: 0.5;
   cursor: not-allowed !important;
 }
-
-/* Painting jobs (vendor): one simple, readable font everywhere (the app's heading/button rules would otherwise switch to Outfit) */
-.pj-ui, .pj-ui * { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif !important; }
-.pj-ui { -webkit-font-smoothing: antialiased; }

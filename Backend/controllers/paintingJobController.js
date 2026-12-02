@@ -6,7 +6,9 @@ const PaintingQuotation = require('../models/PaintingQuotation');
 const Vendor = require('../models/Vendor');
 const { createOrder, verifyPayment } = require('../services/razorpayService');
 const { getZoneMatchFilter } = require('../utils/adminFilterHelper');
-const { dayKeyOf, todayKey, dateOfKey, toDayKey, log, notify, emitToVendors, maskAadhaar, settlementOf, settleJobPayout } = require('../services/paintingJobService');
+const { materialAmountOf } = require('../utils/paintingPayoutSplit');
+const siteCheck = require('../utils/paintingSiteCheck');
+const { dayKeyOf, todayKey, dateOfKey, toDayKey, log, notify, emitToVendors, maskAadhaar, settlementOf, settleJobPayout, releaseMaterialAtAdvance, materialGivenTo, releaseVendorAdvance, recoverVendorAdvance, vendorAdvanceGivenTo } = require('../services/paintingJobService');
 
 /**
  * The painting work after the customer accepted a quotation — see models/PaintingJob.js for the
@@ -117,13 +119,26 @@ const shape = (job, who) => {
     ...(who === 'user' && j.status === 'COMPLETION_PENDING' ? { otp: j.completion?.otp || null } : {})
   };
   if (who !== 'admin' && out.payout) {
-    const { platformShare, platformGst, platformNet, ...mine } = out.payout;
+    const { platformShare, platformGst, platformGstPercent, platformNet, ...mine } = out.payout;
     out.payout = who === 'vendor' ? mine : { settled: !!out.payout.settled };
+  }
+  if (who === 'user') delete out.materialAmount; // between the platform, the vendor and the shop
+  if (who !== 'admin') {
+    delete out.materialAdvance;
+    delete out.vendorAdvance;
   }
   if (who !== 'admin') {
     delete out.offeredVendorIds;
     delete out.declinedVendorIds;
     delete out.timeline;
+  }
+  // where the vendor was is between the platform and the vendor; the vendor only learns whether it matched
+  if (who !== 'admin') {
+    out.visits = out.visits.map((v) => {
+      if (!v.report?.geo) return v;
+      const { geo, ...report } = v.report;
+      return { ...v, report: who === 'vendor' ? { ...report, locationFlag: siteCheck.isFlagged(geo) } : report };
+    });
   }
   if (who === 'vendor' && !['SCHEDULED', 'IN_PROGRESS', 'COMPLETION_PENDING', 'COMPLETED'].includes(j.status)) {
     // an offer: no customer phone until the vendor has taken the job
@@ -232,7 +247,7 @@ exports.adminGet = async (req, res) => {
     const data = shape(job, 'admin');
     data.workAreas = workAreasOf(job.quotationId);
     try {
-      const vendor = job.vendorId?._id ? await Vendor.findById(job.vendorId._id).select('vendorType').lean() : null;
+      const vendor = job.vendorId?._id ? await Vendor.findById(job.vendorId._id).select('vendorType currentLevel').lean() : null;
       data.settlement = await settlementOf(job, { quotation: job.quotationId, vendor });
     } catch (e) {
       console.error('[PaintingJob] settlement failed:', e.message);
@@ -286,7 +301,7 @@ exports.adminSetAdvance = async (req, res) => {
   }
 };
 
-/** POST /api/admin/painting/jobs/:id/payments/:kind/mark-paid  { method: cash|offline, note } — money received outside the app */
+/** POST /api/admin/painting/jobs/:id/payments/:kind/mark-paid  { receivedBy: admin|vendor, method: cash|offline, note } — money paid outside the app */
 exports.adminMarkPaid = async (req, res) => {
   try {
     const kind = req.params.kind === 'balance' ? 'balance' : 'advance';
@@ -295,15 +310,24 @@ exports.adminMarkPaid = async (req, res) => {
     if (kind === 'advance' && !(job.advance?.amount > 0 && job.advance.status !== 'paid')) return fail(res, 409, 'There is no advance waiting to be paid.');
     if (kind === 'balance' && job.status !== 'COMPLETED') return fail(res, 409, 'The balance is collected after the work is completed.');
     if (job[kind].status === 'paid') return fail(res, 409, 'Already paid.');
+    // with no vendor on the job yet, only admin can have received it
+    const receivedBy = req.body.receivedBy || (job.vendorId ? '' : 'admin');
+    if (!['admin', 'vendor'].includes(receivedBy)) return fail(res, 400, 'Choose who received the money: admin or vendor.');
+    if (receivedBy === 'vendor' && !job.vendorId) return fail(res, 400, 'No vendor is on this job yet, so the vendor cannot have received it.');
 
+    job[kind].receivedBy = receivedBy;
     job[kind].status = 'paid';
     job[kind].method = req.body.method === 'cash' ? 'cash' : 'offline';
     job[kind].paidAt = new Date();
     job[kind].note = String(req.body.note || '').slice(0, 300);
     job[kind].markedBy = adminName(req);
     if (kind === 'advance' && job.status === 'ADVANCE_PENDING') job.status = 'READY_TO_ASSIGN';
-    log(job, 'ADMIN', adminName(req), `${kind === 'advance' ? 'Advance' : 'Balance'} ₹${job[kind].amount} marked received (${job[kind].method})`, job[kind].note);
+    log(job, 'ADMIN', adminName(req), `${kind === 'advance' ? 'Advance' : 'Balance'} ₹${job[kind].amount} marked received (${job[kind].method}) — received by ${receivedBy}`, job[kind].note);
     await job.save();
+    if (kind === 'advance') {
+      await releaseMaterialAtAdvance(job._id); // both only if the money is with admin
+      await releaseVendorAdvance(job._id);
+    }
     await settleJobPayout(job); // the vendor is paid once the work is complete and everything is paid
     res.json({ success: true, message: 'Payment recorded.', data: shape(job, 'admin') });
   } catch (error) {
@@ -461,9 +485,19 @@ exports.vendorGet = async (req, res) => {
   try {
     const job = await vendorLoad(req);
     if (!job) return fail(res, 404, 'Job not found');
-    await job.populate({ path: 'quotationId', select: QUOTE_FIELDS });
+    await job.populate({ path: 'quotationId', select: `${QUOTE_FIELDS} materialList` });
     const data = shape(job, 'vendor');
+    if (job.status === 'OFFERED') delete data.quotationId?.materialList;
     data.workAreas = workAreasOf(job.quotationId);
+    data.materialGiven = job.payout?.settled ? job.payout.materialEarly : materialGivenTo(job);
+    data.advanceGiven = job.payout?.settled ? job.payout.earningEarly : vendorAdvanceGivenTo(job);
+    const card = await require('../models/PaintingRateCard').getCard();
+    data.vendorAdvancePercent = Number(card.payoutRules?.vendorAdvancePercent) || 0;
+    const checkOn = siteCheck.rulesOf(card).enabled;
+    data.locationCheck = checkOn;
+    data.advanceHeld = checkOn && siteCheck.flaggedVisits(job).length > 0;
+    // what the vendor will be given for the shop (what was paid, once settled)
+    data.materialAmount = job.payout?.settled ? job.payout.materialAmount : materialAmountOf(job.quotationId) ?? job.materialAmount ?? 0;
     res.json({ success: true, data, today: todayKey(), tasks: workTasksOf(job.quotationId) });
   } catch (error) {
     console.error('[PaintingJob] vendorGet error:', error);
@@ -485,6 +519,7 @@ exports.vendorAccept = async (req, res) => {
     const name = vendor?.businessName || vendor?.name || 'Vendor';
     log(job, 'VENDOR', name, 'Vendor accepted the job');
     await job.save();
+    await releaseMaterialAtAdvance(job._id); // if the advance is already in
     const others = (job.offeredVendorIds || []).filter((id) => String(id) !== String(vendorId));
     emitToVendors(others, 'painting_job_taken', { jobId: job._id });
     notify({ userId: job.userId, title: 'Painters assigned', message: `${name} will paint your home from ${dayKeyOf(job.startDate)}.`, relatedId: job._id, data: { jobId: job._id } });
@@ -594,13 +629,37 @@ exports.vendorReport = async (req, res) => {
     const keep = visit.status === 'done' ? (visit.report?.photos || []) : [];
     if (!photos.length && !keep.length) return fail(res, 400, 'Add at least one photo of today\'s work.');
 
+    // where was the phone? Once a day's report is proven (or accepted by admin), editing it later keeps that.
+    const rules = siteCheck.rulesOf(await require('../models/PaintingRateCard').getCard());
+    const saved = visit.toObject().report?.geo;
+    const before = saved?.status ? saved : null;
+    let geo = before;
+    if (rules.enabled && !(before && (before.status === 'ok' || before.clearedAt))) {
+      const point = siteCheck.readPoint(req.body.geoLat, req.body.geoLng, req.body.geoAccuracy);
+      const survey = await require('../models/PaintingConsultation').findById(job.consultationId).select('siteLocation').lean();
+      geo = { ...(point || {}), ...siteCheck.judge({ site: survey?.siteLocation, point, radiusM: rules.radiusM }) };
+    }
+    const newlyFlagged = siteCheck.isFlagged(geo) && !siteCheck.isFlagged(before);
+
     visit.status = 'done';
-    visit.report = { tasks, areas, progressPercent, paintersPresent, note, photos: [...keep, ...photos].slice(0, 20), submittedAt: new Date() };
+    visit.report = { tasks, areas, progressPercent, paintersPresent, note, photos: [...keep, ...photos].slice(0, 20), submittedAt: new Date(), ...(geo ? { geo } : {}) };
     if (job.status === 'SCHEDULED') job.status = 'IN_PROGRESS';
     log(job, 'VENDOR', '', `Work reported for ${visit.dayKey}`, `${progressPercent}% done`);
+    const where = geo?.status === 'far' ? `about ${geo.distanceM} m away from the site` : 'without a location';
+    if (newlyFlagged) log(job, 'SYSTEM', '', `Location check: the report of ${visit.dayKey} was sent ${where}`);
     await job.save();
+    if (newlyFlagged) {
+      await require('../services/paintingJobService').notifyAdmins('Check a painting work report', `${job.jobNumber}: the report of ${visit.dayKey} was sent ${where}. The vendor advance is on hold until you accept it.`, job._id);
+    }
+    await releaseVendorAdvance(job._id); // first day's report: the vendor advance, if admin set one
     notify({ userId: job.userId, title: 'Today\'s painting update', message: `${tasks.slice(0, 3).join(', ')} — ${progressPercent}% of the work is done.`, relatedId: job._id, data: { jobId: job._id } });
-    res.json({ success: true, message: 'Today\'s work saved.', data: shape(job, 'vendor') });
+    const flagged = rules.enabled && siteCheck.isFlagged(geo);
+    res.json({
+      success: true,
+      message: flagged ? 'Work saved, but your location did not match the site. Admin will check it.' : 'Today\'s work saved.',
+      locationFlag: flagged,
+      data: shape(job, 'vendor')
+    });
   } catch (error) {
     console.error('[PaintingJob] vendorReport error:', error);
     fail(res, 500, 'Could not save the work report');
@@ -664,6 +723,7 @@ exports.vendorCollectCash = async (req, res) => {
     if (job.status !== 'COMPLETED' || job.balance.status !== 'pending') return fail(res, 409, 'There is no balance to collect.');
     job.balance.status = 'paid';
     job.balance.method = 'cash';
+    job.balance.receivedBy = 'vendor';
     job.balance.paidAt = new Date();
     job.balance.markedBy = 'Vendor';
     log(job, 'VENDOR', '', `Balance ₹${job.balance.amount} collected in cash`);
@@ -701,6 +761,7 @@ exports.userList = async (req, res) => {
         if (staleIds.length) {
           await PaintingJob.updateMany({ _id: { $in: staleIds } }, { $set: { status: 'CANCELLED' }, $push: { timeline: { at: new Date(), byType: 'SYSTEM', byName: '', action: 'Cancelled because the booking was cancelled', note: '' } } });
           await PaintingConsultation.updateMany({ _id: { $in: deadCons } }, { $set: { status: 'QUOTE_DECLINED' } });
+          await Promise.all(staleIds.map((id) => recoverVendorAdvance(id)));
           jobs = jobs.map((j) => (staleIds.some((id) => String(id) === String(j._id)) ? { ...j, status: 'CANCELLED' } : j));
         }
       }
@@ -770,6 +831,10 @@ exports.userVerifyPayment = async (req, res) => {
       );
     } catch (txErr) {
       console.error('[PaintingJob] transaction ledger write failed:', txErr.message);
+    }
+    if (kind === 'advance') {
+      await releaseMaterialAtAdvance(job._id); // if a vendor already has the job
+      await releaseVendorAdvance(job._id); // if work was already reported
     }
     await settleJobPayout(job);
     if (kind === 'advance') require('../services/paintingJobService').notifyAdmins('Painting advance paid', `${job.customerName || 'Customer'} paid ₹${job.advance.amount} for ${job.jobNumber}. Assign the job.`, job._id);

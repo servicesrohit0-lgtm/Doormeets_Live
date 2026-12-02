@@ -14,7 +14,7 @@ import { Section, Button, IconButton, Input, Field, Switch, Coverage, CoverageBu
 // Painting prices in one place, one tab per list. Admin adds a brand, then types what 1 sq ft of PAINT
 // costs for each of its tiers (Economy / Premium / Luxury ...), says how the paint may be put on
 // (Roller / Spray) and what the LABOUR costs with it — putty, primer and the paint itself, per sq ft
-// per coat. The labour is what the vendor earns; the paint and the other material are the platform's.
+// per coat. The vendor earns the % of the labour set in Painting Settings; the rest is the platform's.
 // Vendors pick one method for the quotation and a brand + tier per room.
 
 const inr = (n) => `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -27,10 +27,13 @@ const TABS = [
   { id: 'addons', label: 'Add-ons' }
 ];
 const emptyForm = () => ({
-  _id: null, name: '', logo: '',
+  _id: null, name: '', logo: '', description: '',
   tiers: [{ name: 'Economy', ratePerSqft: '' }, { name: 'Premium', ratePerSqft: '' }],
   applicationMethodIds: [], labour: { ratePerSqft: '' }
 });
+
+const emptyExterior = () => ({ ratePerSqft: '', labourRatePerSqft: '', packs: [] });
+const exteriorToForm = (x) => (x ? { ratePerSqft: String(x.ratePerSqft ?? ''), labourRatePerSqft: String(x.labourRatePerSqft ?? ''), packs: packsToForm(x.packs) } : null);
 
 const TIER_GRID = 'grid grid-cols-1 gap-x-4 gap-y-1 px-5 sm:grid-cols-[minmax(0,1fr)_9rem_minmax(0,2fr)]';
 
@@ -56,7 +59,9 @@ const TierRow = ({ brand, tier, onSaved }) => {
     <div className="border-t border-gray-100 py-2.5">
       <div className={`${TIER_GRID} items-center`}>
         <span className="truncate text-[13px] font-medium text-gray-900">{tier.name}</span>
-        <span className="text-[13px] font-semibold tabular-nums text-gray-900">{inr(tier.ratePerSqft)} <span className="text-xs font-normal text-gray-400">/ sq ft</span></span>
+        <span className="text-[13px] font-semibold tabular-nums text-gray-900">{inr(tier.ratePerSqft)} <span className="text-xs font-normal text-gray-400">/ sq ft</span>
+          {tier.exterior && <span className="block text-[11px] font-normal text-gray-500">Exterior {inr(tier.exterior.ratePerSqft)} · labour {inr(tier.exterior.labourRatePerSqft)}</span>}
+        </span>
         <CoverageButton packs={tier.packs} open={open} onClick={() => setOpen((o) => !o)} />
       </div>
       <div className={open ? 'mt-2 px-5' : 'hidden'}><PacksEditor value={rows} defaultUnit="L" onChange={setRows} onSave={save} /></div>
@@ -79,6 +84,7 @@ const BrandCard = ({ brand, methodName, onToggle, onEdit, onRemove, onTierSaved 
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-gray-900">{brand.name}</p>
             <p className="truncate text-xs text-gray-500">{methods.length ? methods.map((id) => methodName(id) || 'method').join(' · ') : 'Any application method'}</p>
+            {brand.description && <p className="mt-0.5 line-clamp-2 text-xs text-gray-600">{brand.description}</p>}
           </div>
         </div>
         <div>
@@ -146,7 +152,8 @@ const BrandRatesPage = () => {
     _id: b._id,
     name: b.name,
     logo: b.logo?.url || '',
-    tiers: (b.tiers || []).map((t) => ({ _id: t._id, name: t.name, ratePerSqft: t.ratePerSqft, status: t.status, packs: packsToForm(t.packs) })),
+    description: b.description || '',
+    tiers: (b.tiers || []).map((t) => ({ _id: t._id, name: t.name, description: t.description || '', ratePerSqft: t.ratePerSqft, status: t.status, packs: packsToForm(t.packs), exterior: exteriorToForm(t.exterior) })),
     applicationMethodIds: (b.applicationMethodIds || []).map(String),
     labour: { ratePerSqft: b.labour?.ratePerSqft === undefined ? '' : String(b.labour.ratePerSqft) }
   });
@@ -185,12 +192,19 @@ const BrandRatesPage = () => {
     if (tiers.some((t) => t.ratePerSqft === '' || Number(t.ratePerSqft) < 0 || Number.isNaN(Number(t.ratePerSqft)))) {
       return toast.error('Enter the price per sq ft for every tier');
     }
+    if (tiers.some((t) => t.exterior && (t.exterior.ratePerSqft === '' || !(Number(t.exterior.ratePerSqft) >= 0)))) {
+      return toast.error('Enter the exterior paint rate, or remove the exterior entry');
+    }
     const lab = form.labour.ratePerSqft;
     if (lab !== '' && (Number.isNaN(Number(lab)) || Number(lab) < 0)) return toast.error('Labour per sq ft must be 0 or more');
     const payload = {
       name: form.name.trim(),
+      description: form.description.trim(),
       logo: form.logo ? { url: form.logo, publicId: '' } : { url: null, publicId: null },
-      tiers: tiers.map((t) => ({ ...(t._id ? { _id: t._id } : {}), name: t.name.trim(), ratePerSqft: Number(t.ratePerSqft), status: t.status !== false, packs: packsForSave(t.packs) })),
+      tiers: tiers.map((t) => ({
+        ...(t._id ? { _id: t._id } : {}), name: t.name.trim(), description: t.description || '', ratePerSqft: Number(t.ratePerSqft), status: t.status !== false, packs: packsForSave(t.packs),
+        exterior: t.exterior ? { ratePerSqft: Number(t.exterior.ratePerSqft), labourRatePerSqft: Number(t.exterior.labourRatePerSqft) || 0, packs: packsForSave(t.exterior.packs) } : null
+      })),
       applicationMethodIds: form.applicationMethodIds,
       labour: { ratePerSqft: Number(form.labour.ratePerSqft) || 0 }
     };
@@ -299,6 +313,11 @@ const BrandRatesPage = () => {
               </label>
             </div>
 
+            <Field label="Description (optional)">
+              <textarea rows={3} maxLength={500} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="About this brand. The vendor and the customer see it."
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-[13px] text-gray-900 outline-none placeholder:text-gray-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/10" />
+            </Field>
+
             <div>
               <p className="text-xs font-medium text-gray-600">Tiers and paint rate</p>
               <div className="mt-1.5 divide-y divide-gray-100 rounded-lg border border-gray-200">
@@ -312,6 +331,27 @@ const BrandRatesPage = () => {
                     <Coverage packs={t.packs}>
                       <PacksEditor value={t.packs || []} defaultUnit="L" onChange={(packs) => setTier(i, { packs })} />
                     </Coverage>
+                    {t.exterior ? (
+                      <div className="space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs font-semibold text-gray-700">Exterior</p>
+                          <IconButton danger label="Remove exterior" onClick={() => setTier(i, { exterior: null })}><FiTrash2 className="h-4 w-4" /></IconButton>
+                        </div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <Field label="Exterior paint rate">
+                            <Input type="number" min="0" step="0.5" prefix="₹" suffix="/ sq ft" value={t.exterior.ratePerSqft} onChange={(e) => setTier(i, { exterior: { ...t.exterior, ratePerSqft: e.target.value } })} placeholder="0" />
+                          </Field>
+                          <Field label="Exterior labour rate">
+                            <Input type="number" min="0" step="0.5" prefix="₹" suffix="/ sq ft per coat" value={t.exterior.labourRatePerSqft} onChange={(e) => setTier(i, { exterior: { ...t.exterior, labourRatePerSqft: e.target.value } })} placeholder="0" />
+                          </Field>
+                        </div>
+                        <Coverage packs={t.exterior.packs}>
+                          <PacksEditor value={t.exterior.packs} defaultUnit="L" onChange={(packs) => setTier(i, { exterior: { ...t.exterior, packs } })} />
+                        </Coverage>
+                      </div>
+                    ) : (
+                      <Button variant="link" small onClick={() => setTier(i, { exterior: emptyExterior() })}><FiPlus /> Add exterior</Button>
+                    )}
                   </div>
                 ))}
                 {form.tiers.length === 0 && <p className="p-3 text-xs text-amber-600">Add at least one tier.</p>}
@@ -346,7 +386,7 @@ const BrandRatesPage = () => {
               )}
             </div>
 
-            <Field label="Labour rate (vendor's earning)">
+            <Field label="Labour rate">
               <Input type="number" min="0" step="0.5" prefix="₹" suffix="/ sq ft per coat" value={form.labour.ratePerSqft} onChange={(e) => setLabour({ ratePerSqft: e.target.value })} placeholder="0" className="w-60" />
               <span className="text-xs text-gray-500">The same rate applies to putty, primer and paint, each on its own area × coats.</span>
             </Field>

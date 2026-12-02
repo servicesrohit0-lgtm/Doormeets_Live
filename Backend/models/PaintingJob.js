@@ -43,7 +43,9 @@ const paymentSchema = new mongoose.Schema({
   razorpayPaymentId: { type: String, default: null },
   paidAt: { type: Date, default: null },
   note: { type: String, default: '' },
-  markedBy: { type: String, default: '' } // who recorded an offline / cash payment
+  markedBy: { type: String, default: '' }, // who recorded an offline / cash payment
+  // who actually got money paid outside the app. '' on older records = the vendor.
+  receivedBy: { type: String, enum: ['', 'admin', 'vendor'], default: '' }
 }, { _id: false });
 
 const painterSchema = new mongoose.Schema({
@@ -70,7 +72,17 @@ const visitSchema = new mongoose.Schema({
     paintersPresent: { type: Number, default: 0, min: 0 },
     note: { type: String, default: '', maxlength: 1000 },
     photos: [{ type: String }],
-    submittedAt: { type: Date, default: null }
+    submittedAt: { type: Date, default: null },
+    // where the phone was when the report was sent ('' = not checked); see utils/paintingSiteCheck.js
+    geo: {
+      lat: { type: Number, default: null },
+      lng: { type: Number, default: null },
+      accuracy: { type: Number, default: null },
+      distanceM: { type: Number, default: null },
+      status: { type: String, enum: ['', 'ok', 'far', 'missing', 'no_site'], default: '' },
+      clearedAt: { type: Date, default: null }, // admin looked at it and accepted it
+      clearedBy: { type: String, default: '' }
+    }
   }
 });
 
@@ -96,9 +108,17 @@ const paintingJobSchema = new mongoose.Schema({
   customerPhone: { type: String, default: '' },
 
   totalAmount: { type: Number, default: 0 },
-  // The labour on the accepted quotation — the vendor's payout for this job (see settlementOf).
+  // The labour on the accepted quotation — the vendor gets a % of it (see settlementOf).
   // Kept here too so a payout never depends on re-reading the quotation.
   labourAmount: { type: Number, default: 0 },
+  // The material money on the accepted quotation: passed on to the vendor to pay the shop (null on older jobs)
+  materialAmount: { type: Number, default: null },
+  // Material money already added to a vendor's wallet when the advance came in (Painting Settings)
+  materialAdvance: {
+    vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', default: null },
+    amount: { type: Number, default: 0 },
+    at: { type: Date, default: null }
+  },
   expectedStartDate: { type: Date, default: null }, // what the customer asked for
   customerNote: { type: String, default: '' },
 
@@ -129,23 +149,48 @@ const paintingJobSchema = new mongoose.Schema({
     completedAt: { type: Date, default: null }
   },
 
+  // Part of the vendor's EARNING given after the first day's work report (Painting Settings). If the job is
+  // cancelled it is added to that vendor's dues (recoveredAt).
+  vendorAdvance: {
+    vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', default: null },
+    amount: { type: Number, default: 0 },
+    percent: { type: Number, default: 0 },
+    at: { type: Date, default: null },
+    recoveredAt: { type: Date, default: null }
+  },
+
   // The vendor's payout, worked out ONCE when the work is complete and fully paid (see settleJobPayout in
-  // paintingJobService). A snapshot: changing the vendor % in Painting Settings later never alters a settled job.
+  // paintingJobService). A snapshot: changing anything in Painting Settings later never alters a settled job.
+  // The percentage fields are null on jobs settled before they existed (those paid 100% of the labour).
   payout: {
     settled: { type: Boolean, default: false },
     settledAt: { type: Date, default: null },
     vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', default: null },
     total: { type: Number, default: 0 },            // job total (GST inclusive)
-    vendorPercent: { type: Number, default: 0 },    // the % set in Painting Settings at that moment
-    vendorShare: { type: Number, default: 0 },      // total x vendorPercent
+    vendorPercent: { type: Number, default: 0 },    // vendorShare as a % of the total
+    labour: { type: Number, default: null },        // the labour on the quotation
+    vendorLabourPercent: { type: Number, default: null }, // the % of the labour set in Painting Settings at that moment
+    vendorShare: { type: Number, default: 0 },      // labour x vendorLabourPercent
     vendorSgst: { type: Number, default: 0 },
     vendorCgst: { type: Number, default: 0 },
-    vendorTds: { type: Number, default: 0 },        // TDS withheld from the vendor's earning (tdsPercentage % of vendorNetBeforeTds)
+    vendorSgstPercent: { type: Number, default: null },
+    vendorCgstPercent: { type: Number, default: null },
+    vendorPlatformCommission: { type: Number, default: 0 },
+    vendorPlatformCommissionPercent: { type: Number, default: null },
+    vendorLevel: { type: String, default: '' },
+    vendorLevelCommission: { type: Number, default: 0 },
+    vendorLevelCommissionPercent: { type: Number, default: null },
+    vendorTds: { type: Number, default: 0 },        // TDS withheld from the vendor's earning (% of vendorNetBeforeTds)
+    vendorTdsPercent: { type: Number, default: null },
     vendorNetBeforeTds: { type: Number, default: 0 },
-    vendorNet: { type: Number, default: 0 },        // what the vendor earns (share - vendor taxes - TDS)
-    platformShare: { type: Number, default: 0 },
+    vendorNet: { type: Number, default: 0 },        // what the vendor earns (share - taxes - commissions - TDS)
+    materialAmount: { type: Number, default: 0 },   // material money passed on to the vendor
+    materialEarly: { type: Number, default: 0 },    // the part of it already given with the advance
+    earningEarly: { type: Number, default: 0 },     // the part of vendorNet already given as the vendor advance
+    platformShare: { type: Number, default: 0 },    // total - vendorShare - materialAmount
     platformGst: { type: Number, default: 0 },
-    platformNet: { type: Number, default: 0 },
+    platformGstPercent: { type: Number, default: null },
+    platformNet: { type: Number, default: 0 },      // platformShare - GST + the commissions
     heldByVendor: { type: Number, default: 0 },     // customer money the vendor collected in cash
     heldByPlatform: { type: Number, default: 0 },   // customer money that was paid online (the platform has it)
     creditedToWallet: { type: Number, default: 0 }, // paid to the vendor's wallet (platform held more than the platform share)

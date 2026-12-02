@@ -89,7 +89,7 @@ const wallSchema = new mongoose.Schema({
   primerCost: { type: Number, default: 0 },   // 0 = no putty, 1 = single, 2 = double hath
   extraCoats: { type: mongoose.Schema.Types.Mixed, default: undefined },
   extraCost: { type: Number, default: 0 },
-  paintCoats: { type: Number, enum: [1, 2], default: 2 },
+  paintCoats: { type: Number, min: 1, max: 10, default: 2 },
   colorId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaintColor', default: null },
   colorName: { type: String, default: '' },
   colorCode: { type: String, default: '' },
@@ -141,7 +141,7 @@ const roomQuoteSchema = new mongoose.Schema({
   primerCost: { type: Number, default: 0 }, // 0 = no putty, 1 = single, 2 = double hath
     extraCoats: { type: mongoose.Schema.Types.Mixed, default: undefined },
     extraCost: { type: Number, default: 0 },
-    paintCoats: { type: Number, enum: [1, 2], default: 2 },
+    paintCoats: { type: Number, min: 1, max: 10, default: 2 },
     colorId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaintColor', default: null },
     colorName: { type: String, default: '' },
     colorCode: { type: String, default: '' },
@@ -183,6 +183,7 @@ const roomQuoteSchema = new mongoose.Schema({
   exteriorPaintId: { type: mongoose.Schema.Types.ObjectId, ref: 'ExteriorPaint', default: null },
   pricing: {
     brandName: { type: String, default: '' },
+    brandDescription: { type: String, default: '' }, // admin's note about the brand, shown to the customer
     tierName: { type: String, default: '' },
     ratePerSqft: { type: Number, default: 0 },
     area: { type: Number, default: 0 },

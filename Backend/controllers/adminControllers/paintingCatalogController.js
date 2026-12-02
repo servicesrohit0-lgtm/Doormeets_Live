@@ -107,6 +107,22 @@ exports.getExteriorPaints = async (req, res) => {
   }
 };
 
+const exteriorColors = (input) => {
+  const codes = new Set();
+  return (Array.isArray(input) ? input : []).slice(0, 200).map((c) => {
+    const name = String(c?.name || '').trim();
+    const code = String(c?.code || '').trim();
+    if (!name || !code) throw new Error('A colour name and code is required.');
+    if (codes.has(code.toLowerCase())) throw new Error(`The colour code "${code}" is already added to this paint.`);
+    codes.add(code.toLowerCase());
+    return {
+      ...(c._id ? { _id: c._id } : {}), // kept, so quotations and the vendor app go on pointing at the same shade
+      name, code, hex: String(c.hex || '').trim(), image: String(c.image || ''),
+      ratePerSqft: rate(c.ratePerSqft || 0, 'Colour extra per sq ft'), status: c.status !== false
+    };
+  });
+};
+
 const exteriorPayload = (body, forCreate) => {
   const out = {};
   if (forCreate || body?.name !== undefined) {
@@ -118,6 +134,7 @@ const exteriorPayload = (body, forCreate) => {
   if (forCreate || body?.ratePerSqft !== undefined) out.ratePerSqft = rate(body?.ratePerSqft || 0, 'Paint rate per sq ft');
   if (forCreate || body?.labourRatePerSqft !== undefined) out.labourRatePerSqft = rate(body?.labourRatePerSqft || 0, 'Labour rate per sq ft');
   if (forCreate || body?.packs !== undefined) out.packs = normalizePacks(body?.packs);
+  if (forCreate || body?.colors !== undefined) out.colors = exteriorColors(body?.colors);
   if (forCreate || body?.status !== undefined) out.status = body?.status !== false;
   if (forCreate || body?.displayOrder !== undefined) out.displayOrder = Number(body?.displayOrder) || 0;
   return out;

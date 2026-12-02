@@ -180,7 +180,8 @@ test('roller/spray + brand labour + exterior block: bill, labour lines and the v
   const s = await settlementOf(job, { quotation: q, vendor });
   assert.strictEqual(s.vendor.share, 15200, 'the vendor share is the labour on the quote');
   assert.strictEqual(s.vendor.labour, 15200);
-  assert.strictEqual(s.platform.share, 26500 - 15200, 'the paint and material are the platform share');
+  assert.strictEqual(s.material, 26500 - 15200, 'the paint, putty and primer are material, passed to the vendor for the shop');
+  assert.strictEqual(s.platform.share, 0, 'with 100% of the labour to the vendor and nothing but material besides, nothing is left');
   assert.strictEqual(s.vendor.percent, Math.round((15200 * 100 / 26500) * 100) / 100);
   assert.ok(s.vendor.netPayout > 0 && s.vendor.netPayout <= 15200, 'the vendor net is the labour minus their tax / TDS');
 

@@ -520,6 +520,7 @@ const PeopleList = ({ segment }) => {
                     <span className={FILTER_LABEL}>Zone</span>
                     <select value={filters.zoneId} onChange={setF('zoneId')} className={FIELD}>
                       <option value="">All zones</option>
+                      <option value="none">No zone assigned</option>
                       {zones.map((z) => <option key={z._id} value={z._id}>{z.name}</option>)}
                     </select>
                   </div>
@@ -763,6 +764,9 @@ const PeopleList = ({ segment }) => {
                         {p.crm.zone?.name ? (
                           <p className="flex items-center gap-1.5 text-sm font-semibold text-gray-800">
                             <FiMapPin className="w-4 h-4 text-gray-400 shrink-0" />{p.crm.zone.name}
+                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${p.crm.zoneSource === 'auto' ? 'bg-blue-50 text-blue-600' : 'bg-gray-100 text-gray-500'}`}>
+                              {p.crm.zoneSource === 'auto' ? 'GPS' : 'Manual'}
+                            </span>
                           </p>
                         ) : (
                           <p className="text-sm text-gray-400 italic">No zone</p>

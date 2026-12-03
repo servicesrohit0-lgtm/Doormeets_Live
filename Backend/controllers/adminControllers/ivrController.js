@@ -297,7 +297,9 @@ const assignPeople = async (req, res) => {
     if (!allowed.length) return res.status(400).json({ success: false, message: 'None of the people you picked are yours to change.' });
 
     const allowedIds = allowed.map((u) => u._id);
-    await User.updateMany({ _id: { $in: allowedIds } }, { $set: { 'crm.ivrAgentId': ivrId } });
+    // A number picked here by hand always wins over GPS; clearing it (ivrId = null) resets that, so a
+    // later GPS zone change can assign one again on its own.
+    await User.updateMany({ _id: { $in: allowedIds } }, { $set: { 'crm.ivrAgentId': ivrId, 'crm.ivrAgentSource': ivrId ? 'manual' : null } });
     const moved = (await moveOpenCalls('user', allowedIds, ivrId)).modifiedCount || 0;
     const skipped = ids.length - allowed.length;
     res.json({

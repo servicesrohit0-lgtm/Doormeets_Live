@@ -309,7 +309,7 @@ const updateLocation = async (req, res) => {
       return res.status(400).json({ success: false, message: 'A valid lat/lng is required.' });
     }
 
-    const user = await User.findById(req.user.id).select('crm.zoneId crm.zoneSource');
+    const user = await User.findById(req.user.id).select('crm.zoneId crm.zoneSource crm.ivrAgentId crm.ivrAgentSource');
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
     if (user.crm?.zoneSource === 'manual') {
@@ -325,7 +325,37 @@ const updateLocation = async (req, res) => {
 
     const changed = String(user.crm?.zoneId || '') !== String(zone._id);
     if (changed) {
-      await User.updateOne({ _id: user._id }, { $set: { 'crm.zoneId': zone._id, 'crm.zoneSource': 'auto', 'crm.changedAt': new Date() } });
+      const update = { 'crm.zoneId': zone._id, 'crm.zoneSource': 'auto', 'crm.changedAt': new Date() };
+      // Move them to that zone's own calling line too — e.g. Indore -> Dewas moves the line as well
+      // as the zone, so the Dewas admin can call them and the Indore admin no longer sees them —
+      // but only if nobody has ever picked a line for them by hand (crm.ivrAgentSource === 'manual'
+      // always wins over GPS, same as a manually-set zone does).
+      if (user.crm?.ivrAgentSource !== 'manual') {
+        const IvrNumber = require('../../models/IvrNumber');
+        const ivr = await IvrNumber.findOne({ $or: [{ zoneId: zone._id }, { zoneIds: zone._id }], isActive: { $ne: false } }).select('_id').lean();
+        update['crm.ivrAgentId'] = ivr ? ivr._id : null;
+        update['crm.ivrAgentSource'] = ivr ? 'auto' : null;
+        // Move any call still to make (today or later) onto the new line too, same as a manual
+        // reassign does — otherwise Today's Calls would still show it under the old zone's agent.
+        const CallPlan = require('../../models/CallPlan');
+        const istDay = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+        await CallPlan.updateMany(
+          { subjectType: 'user', subjectId: user._id, status: 'pending', dayKey: { $gte: istDay } },
+          { $set: { ivrAgentId: ivr ? ivr._id : null } }
+        );
+      }
+      await User.updateOne({ _id: user._id }, { $set: update });
+
+      // So the Super Admin can see "was in Indore, now in Dewas" (Admin > Users > CRM Logs), the
+      // same history trail an admin's own edit leaves — this one just shows "GPS (auto)" as who did it.
+      const Zone = require('../../models/Zone');
+      const oldZone = user.crm?.zoneId ? await Zone.findById(user.crm.zoneId).select('name').lean() : null;
+      require('../../utils/crmHistory').record({
+        userId: user._id,
+        admin: { name: 'GPS (auto)' },
+        kind: 'updated',
+        changes: [{ field: 'crm.zoneId', label: 'Zone', from: oldZone?.name || '', to: zone.name }]
+      });
     }
 
     res.json({ success: true, zoneId: zone._id, zoneName: zone.name, changed });

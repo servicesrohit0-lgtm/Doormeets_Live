@@ -90,7 +90,10 @@ const buildMatch = async (req) => {
   }
   if (q.isActive === 'true' || q.isActive === 'false') match.isActive = q.isActive === 'true';
   if (q.source && ['app', 'admin', 'import'].includes(q.source)) match['crm.source'] = q.source;
-  if (OID(q.zoneId)) match['crm.zoneId'] = OID(q.zoneId);
+  // 'none' = no zone yet (GPS never resolved one and no admin has assigned one by hand) — lets
+  // the super admin find exactly who still needs a manual zone.
+  if (q.zoneId === 'none') match['crm.zoneId'] = null;
+  else if (OID(q.zoneId)) match['crm.zoneId'] = OID(q.zoneId);
   if (OID(q.priority)) match['crm.priority'] = OID(q.priority);
   if (OID(q.leadSource)) match['crm.leadSource'] = OID(q.leadSource);
   if (q.tags) {
@@ -236,6 +239,9 @@ const shapeRow = (r) => ({
     priority: (r.priorityDoc || [])[0] || null,
     leadSource: (r.sourceDoc || [])[0] || null,
     zone: (r.zoneDoc || [])[0] || null,
+    // 'auto' = set from the customer's own GPS; 'manual' = an admin picked it by hand — shown so
+    // the super admin can tell a system-assigned zone from one they or support set themselves.
+    zoneSource: r.crm?.zoneId ? (r.crm?.zoneSource || 'manual') : null,
     // the number the next pending call is assigned to (with its day), else the person's default number
     ivr: (r.callIvr || [])[0]
       ? { ...r.callIvr[0], date: r.nextCall?.[0]?.dayKey || null, kind: 'call' }

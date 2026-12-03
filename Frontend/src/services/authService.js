@@ -1,5 +1,6 @@
 import api from './api';
 import { registerFCMToken, removeFCMToken } from './pushNotificationService';
+import { triggerLocationPrompt } from '../utils/locationTrigger';
 
 /**
  * Notify Flutter WebView about successful login
@@ -52,6 +53,9 @@ export const userAuthService = {
       localStorage.setItem('userData', JSON.stringify(response.data.user));
       // The browser may still hold the previous person's zone; it is worked out again from the location
       try { localStorage.removeItem('user_zone_id'); } catch (e) { /* ignore */ }
+      // If location was already granted while browsing signed-out (before a token existed to
+      // send it with), re-check now so crm.zoneId gets saved for this person right away.
+      triggerLocationPrompt();
       notifyFlutterLogin(response.data);
       registerFCMToken('user', true).catch(console.error);
     }
@@ -82,6 +86,7 @@ export const userAuthService = {
       localStorage.setItem('userData', JSON.stringify(response.data.user));
       // The browser may still hold the previous person's zone; it is worked out again from the location
       try { localStorage.removeItem('user_zone_id'); } catch (e) { /* ignore */ }
+      triggerLocationPrompt();
       notifyFlutterLogin(response.data);
       registerFCMToken('user', true).catch(console.error);
     }
@@ -97,6 +102,7 @@ export const userAuthService = {
       localStorage.setItem('userData', JSON.stringify(response.data.user));
       // The browser may still hold the previous person's zone; it is worked out again from the location
       try { localStorage.removeItem('user_zone_id'); } catch (e) { /* ignore */ }
+      triggerLocationPrompt();
       notifyFlutterLogin(response.data);
       registerFCMToken('user', true).catch(console.error);
     }
@@ -112,6 +118,7 @@ export const userAuthService = {
       localStorage.setItem('userData', JSON.stringify(response.data.user));
       // The browser may still hold the previous person's zone; it is worked out again from the location
       try { localStorage.removeItem('user_zone_id'); } catch (e) { /* ignore */ }
+      triggerLocationPrompt();
       notifyFlutterLogin(response.data);
       registerFCMToken('user', true).catch(console.error);
     }

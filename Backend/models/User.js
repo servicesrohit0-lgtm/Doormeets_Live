@@ -215,7 +215,10 @@ const userSchema = new mongoose.Schema({
     lastContactedAt: { type: Date, default: null },
     lastContactedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
     // the IVR number new calls of this person are given by default (a call can still be moved to another)
-    ivrAgentId: { type: mongoose.Schema.Types.ObjectId, ref: 'IvrNumber', default: null, index: true }
+    ivrAgentId: { type: mongoose.Schema.Types.ObjectId, ref: 'IvrNumber', default: null, index: true },
+    // 'auto' = set from the GPS zone above (follows the person as they move, e.g. Indore -> Dewas);
+    // 'manual' = the Super Admin picked it by hand (Admin > Users > assign IVR) — GPS never overrides that.
+    ivrAgentSource: { type: String, enum: ['auto', 'manual'], default: null }
   }
 }, {
   timestamps: true

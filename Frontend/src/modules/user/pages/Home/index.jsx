@@ -245,16 +245,9 @@ const Home = () => {
     setIsAddressModalOpen(false);
   };
 
-  // Signed-in users only: send the GPS fix to the backend so it can resolve +
-  // save crm.zoneId (used by Admin/IVR to see this user under their zone).
-  // Fire-and-forget, never shown to the user.
-  const syncZoneFromLocation = useCallback((lat, lng) => {
-    const token = sessionStorage.getItem('accessToken') || localStorage.getItem('accessToken');
-    if (!token) return;
-    userAuthService.updateLocation(lat, lng).catch(() => { });
-  }, []);
-
   // Auto-detect location on mount — only when user has no saved address at all.
+  // (crm.zoneId is synced to the backend globally by LocationPermissionChecker, mounted in
+  // App.jsx on every page — not duplicated here.)
   // The GPS callback is async (2–5 s), so we re-check localStorage right before
   // writing to avoid overwriting an address the user (or syncProfileAddress) set
   // in the meantime.
@@ -281,7 +274,6 @@ const Home = () => {
         if (current && current !== 'Select Location') return;
 
         const { latitude, longitude } = position.coords;
-        syncZoneFromLocation(latitude, longitude);
         const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
         const lang = localStorage.getItem('appLanguage') || 'en';
         const response = await fetch(
@@ -343,7 +335,7 @@ const Home = () => {
     })();
 
     registerFCMToken('user', true).catch(() => { });
-  }, [syncZoneFromLocation]);
+  }, []);
 
   // Sync profile addresses cache once on mount. Runs only once — cities
   // are not a dependency because the profile address should never re-trigger

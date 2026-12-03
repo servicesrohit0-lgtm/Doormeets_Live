@@ -118,8 +118,40 @@ const SelectLocationPage = () => {
     localStorage.removeItem('currentCity');
     localStorage.removeItem('selectedCityId');
 
+    // Persist this as a saved address and make it the default one — so it survives for next time
+    // (shows up in "Choose from Saved Addresses") and, being the new default, moves the signed-in
+    // user's CRM zone / IVR line to match too, same as changing default address in Manage Addresses.
+    if (targetLoc.lat && targetLoc.lng) {
+      await saveAsDefaultAddress(targetLoc.lat, targetLoc.lng, newAddress, selectedHouseNum);
+    }
+
     toast.success('Location updated successfully!');
     navigate('/user/home');
+  };
+
+  const saveAsDefaultAddress = async (lat, lng, address, houseNum) => {
+    const token = sessionStorage.getItem('accessToken') || localStorage.getItem('accessToken');
+    if (!token) return; // Guest browsing — nothing to persist to a profile yet.
+    try {
+      const { userAuthService } = await import('../../../../services/authService');
+      const current = addressHelper.getCached();
+      const EPS = 0.0005; // ~50m — same pin re-confirmed shouldn't create a duplicate entry
+      const existingIdx = current.findIndex(
+        (a) => Math.abs(Number(a.lat) - lat) < EPS && Math.abs(Number(a.lng) - lng) < EPS
+      );
+      const updatedAddresses = existingIdx >= 0
+        ? current.map((a, i) => ({ ...a, isDefault: i === existingIdx }))
+        : [
+            ...current.map((a) => ({ ...a, isDefault: false })),
+            { type: 'other', addressLine1: address, addressLine2: houseNum || '', lat, lng, isDefault: true }
+          ];
+      const res = await userAuthService.updateProfile({ addresses: updatedAddresses });
+      if (res?.success && res.user?.addresses) {
+        addressHelper.set(res.user.addresses);
+      }
+    } catch (err) {
+      console.error('Failed to save address to profile:', err);
+    }
   };
 
   const handleCurrentLocation = () => {
@@ -267,6 +299,9 @@ const SelectLocationPage = () => {
                   onClick={async () => {
                     try {
                       await addressHelper.applyAddress(addr);
+                      if (!addr.isDefault) {
+                        await saveAsDefaultAddress(addr.lat, addr.lng, addr.addressLine1, addr.addressLine2);
+                      }
                       toast.success('Location updated!');
                       navigate('/user/home');
                     } catch (err) {

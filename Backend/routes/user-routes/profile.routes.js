@@ -3,7 +3,7 @@ const router = express.Router();
 const { body } = require('express-validator');
 const { authenticate } = require('../../middleware/authMiddleware');
 const { isUser } = require('../../middleware/roleMiddleware');
-const { getProfile, updateProfile, getCheckoutData, getReferralDetails } = require('../../controllers/userControllers/userProfileController');
+const { getProfile, updateProfile, getCheckoutData, getReferralDetails, updateLocation } = require('../../controllers/userControllers/userProfileController');
 const { deleteUserAccount } = require('../../controllers/adminControllers/deletedAccountsController');
 
 // Validation rules
@@ -17,6 +17,8 @@ router.get('/profile', authenticate, isUser, getProfile);
 router.get('/checkout-data', authenticate, isUser, getCheckoutData);
 router.get('/profile/referral/details', authenticate, isUser, getReferralDetails);
 router.put('/profile', authenticate, isUser, updateProfileValidation, updateProfile);
+// GPS location ping — resolves + saves the user's CRM zone (Admin > Users / IVR assignment)
+router.post('/profile/location', authenticate, isUser, updateLocation);
 router.delete('/profile', authenticate, isUser, deleteUserAccount);
 
 module.exports = router;

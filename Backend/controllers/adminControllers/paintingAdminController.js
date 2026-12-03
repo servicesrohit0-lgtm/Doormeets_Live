@@ -47,15 +47,24 @@ exports.getQuotations = async (req, res) => {
     
     let query = {};
     
-    // Search filter: customer name, customer phone, quotation ID, or vendor notes
+    // Search filter: customer name, customer phone, quotation ID, or vendor notes.
+    // customerName/customerPhone on the quotation itself are only ever filled in for a manually
+    // typed "Add Custom Quote" walk-in; a quote generated from a vendor's consultation leaves them
+    // blank and only has customerId pointing at the real account — so the name/phone search also
+    // needs to look up matching users and match by customerId, or it only ever finds manual quotes.
     if (search) {
-      const searchRegex = new RegExp(search, 'i');
+      const searchRegex = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      const matchingUsers = await User.find({ $or: [{ name: searchRegex }, { phone: searchRegex }] }).select('_id').lean();
+
       query.$or = [
         { customerName: searchRegex },
         { customerPhone: searchRegex },
         { vendorNotes: searchRegex }
       ];
-      
+      if (matchingUsers.length) {
+        query.$or.push({ customerId: { $in: matchingUsers.map((u) => u._id) } });
+      }
+
       // If search is a valid ObjectId, search by ID
       if (mongoose.Types.ObjectId.isValid(search)) {
         query.$or.push({ _id: search });
@@ -72,9 +81,16 @@ exports.getQuotations = async (req, res) => {
       query.vendorId = vendorId;
     }
     
-    // Customer filter
+    // Customer filter: the dropdown falls back to the raw customerName for a quote with no linked
+    // account (a walk-in customer typed in manually), so this is not always an ObjectId — passing a
+    // non-ObjectId straight into an ObjectId field throws a CastError and fails the whole request.
     if (customerId && customerId !== 'all') {
-      query.customerId = customerId;
+      if (mongoose.Types.ObjectId.isValid(customerId)) {
+        query.customerId = customerId;
+      } else {
+        query.customerId = null;
+        query.customerName = customerId;
+      }
     }
     
     // Property Type filter
@@ -103,13 +119,13 @@ exports.getQuotations = async (req, res) => {
       .populate('products.productId')
       .populate('labour.labourRateId');
       
-    // Sort options
+    // Sort options — the admin page's dropdown sends 'newest' / 'oldest' / 'highest' / 'lowest'
     let sortOption = { createdAt: -1 }; // default newest
     if (sort === 'oldest') {
       sortOption = { createdAt: 1 };
-    } else if (sort === 'highest_amount') {
+    } else if (sort === 'highest' || sort === 'highest_amount') {
       sortOption = { 'summary.grandTotal': -1 };
-    } else if (sort === 'lowest_amount') {
+    } else if (sort === 'lowest' || sort === 'lowest_amount') {
       sortOption = { 'summary.grandTotal': 1 };
     } else if (sort === 'newest') {
       sortOption = { createdAt: -1 };

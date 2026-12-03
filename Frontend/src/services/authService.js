@@ -166,6 +166,13 @@ export const userAuthService = {
   deleteProfile: async () => {
     const response = await api.delete('/users/profile');
     return response.data;
+  },
+
+  // Send the GPS fix the app already resolved a zone from, so support / the zone's IVR number
+  // can find this signed-in user without an admin setting it by hand. Silent — never shown to the user.
+  updateLocation: async (lat, lng) => {
+    const response = await api.post('/users/profile/location', { lat, lng });
+    return response.data;
   }
 };
 

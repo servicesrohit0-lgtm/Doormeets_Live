@@ -227,6 +227,27 @@ export const createPaintColor = async (data) => (await api.post('/admin/painting
 export const updatePaintColor = async (id, data) => (await api.put(`/admin/painting/colors/${id}`, data)).data;
 export const deletePaintColor = async (id) => (await api.delete(`/admin/painting/colors/${id}`)).data;
 
+// Excel / CSV bulk upload — reads the sheet without saving anything (mode 'preview'), or saves it (mode 'commit').
+export const importPaintColors = async (file, mode = 'preview') => {
+  const form = new FormData();
+  form.append('file', file);
+  const res = await api.post('/admin/painting/colors/import', form, { params: { mode }, timeout: 120000 });
+  return res.data;
+};
+
+export const downloadPaintColorTemplate = async () => {
+  const res = await api.get('/admin/painting/colors/template', { responseType: 'blob' });
+  const match = /filename="?([^"]+)"?/.exec(res.headers['content-disposition'] || '');
+  const url = URL.createObjectURL(res.data);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = match?.[1] || 'doormeets-paint-colors-template.xlsx';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
 // ==========================================
 // APPLICATION METHODS (Roller / Spray ...) — the main category of a painting quotation
 // ==========================================

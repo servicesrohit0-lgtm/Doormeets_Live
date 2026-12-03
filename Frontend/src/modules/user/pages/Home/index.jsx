@@ -13,6 +13,8 @@ import { useCity } from '../../../../context/CityContext';
 import { toast } from 'react-hot-toast';
 import { registerFCMToken } from '../../../../services/pushNotificationService';
 import { motion } from 'framer-motion';
+import { flutterBridge } from '../../../../utils/flutterBridge';
+import { userAuthService } from '../../../../services/authService';
 import CategoryModal from './components/CategoryModal';
 import SearchOverlay from './components/SearchOverlay';
 import OfferBannerSlider from './components/OfferBannerSlider';
@@ -244,6 +246,15 @@ const Home = () => {
     setIsAddressModalOpen(false);
   };
 
+  // Signed-in users only: send the GPS fix to the backend so it can resolve +
+  // save crm.zoneId (used by Admin/IVR to see this user under their zone).
+  // Fire-and-forget, never shown to the user.
+  const syncZoneFromLocation = useCallback((lat, lng) => {
+    const token = sessionStorage.getItem('accessToken') || localStorage.getItem('accessToken');
+    if (!token) return;
+    userAuthService.updateLocation(lat, lng).catch(() => { });
+  }, []);
+
   // Auto-detect location on mount — only when user has no saved address at all.
   // The GPS callback is async (2–5 s), so we re-check localStorage right before
   // writing to avoid overwriting an address the user (or syncProfileAddress) set
@@ -255,84 +266,85 @@ const Home = () => {
       return;
     }
 
-    if (!navigator.geolocation) {
-      registerFCMToken('user', true).catch(() => { });
-      return;
-    }
+    (async () => {
+      let position;
+      try {
+        const loc = await flutterBridge.getCurrentLocation();
+        position = { coords: { latitude: loc.latitude, longitude: loc.longitude } };
+      } catch {
+        registerFCMToken('user', true).catch(() => { });
+        return;
+      }
 
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
+      try {
+        // Re-check: user may have picked an address while GPS was resolving
+        const current = localStorage.getItem('currentAddress');
+        if (current && current !== 'Select Location') return;
+
+        const { latitude, longitude } = position.coords;
+        syncZoneFromLocation(latitude, longitude);
+        const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
+        const lang = localStorage.getItem('appLanguage') || 'en';
+        const response = await fetch(
+          `https://maps.googleapis.com/maps/api/geocode/json?latlng=${latitude},${longitude}&key=${apiKey}&language=${lang}`
+        );
+        const data = await response.json();
+
+        if (data.status !== 'OK' || !data.results.length) return;
+
+        // Final re-check before writing
+        const latest = localStorage.getItem('currentAddress');
+        if (latest && latest !== 'Select Location') return;
+
+        const result = data.results[0];
+        const getComponent = (type) =>
+          result.address_components.find(c => c.types.includes(type))?.long_name || '';
+
+        const area = getComponent('sublocality_level_1') || getComponent('neighborhood') || getComponent('locality');
+        const city = getComponent('locality') || getComponent('administrative_area_level_2');
+        const state = getComponent('administrative_area_level_1');
+
+        const formattedAddress = `${area}, ${city}, ${state}`;
+        setAddress(formattedAddress);
+        localStorage.setItem('currentAddress', formattedAddress);
+        localStorage.setItem('user_lat', latitude);
+        localStorage.setItem('user_lng', longitude);
+
         try {
-          // Re-check: user may have picked an address while GPS was resolving
-          const current = localStorage.getItem('currentAddress');
-          if (current && current !== 'Select Location') return;
-
-          const { latitude, longitude } = position.coords;
-          const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
-          const lang = localStorage.getItem('appLanguage') || 'en';
-          const response = await fetch(
-            `https://maps.googleapis.com/maps/api/geocode/json?latlng=${latitude},${longitude}&key=${apiKey}&language=${lang}`
-          );
-          const data = await response.json();
-
-          if (data.status !== 'OK' || !data.results.length) return;
-
-          // Final re-check before writing
-          const latest = localStorage.getItem('currentAddress');
-          if (latest && latest !== 'Select Location') return;
-
-          const result = data.results[0];
-          const getComponent = (type) =>
-            result.address_components.find(c => c.types.includes(type))?.long_name || '';
-
-          const area = getComponent('sublocality_level_1') || getComponent('neighborhood') || getComponent('locality');
-          const city = getComponent('locality') || getComponent('administrative_area_level_2');
-          const state = getComponent('administrative_area_level_1');
-
-          const formattedAddress = `${area}, ${city}, ${state}`;
-          setAddress(formattedAddress);
-          localStorage.setItem('currentAddress', formattedAddress);
-          localStorage.setItem('user_lat', latitude);
-          localStorage.setItem('user_lng', longitude);
-
-          try {
-            const { zoneService } = await import('../../../../services/catalogService');
-            const zRes = await zoneService.resolveByCoordinates(latitude, longitude);
-            if (zRes.success && zRes.zone && zRes.zone.id) {
-              const oldZoneId = localStorage.getItem('user_zone_id');
-              localStorage.setItem('user_zone_id', zRes.zone.id);
-              localStorage.setItem('user_zone_name', zRes.zone.name);
-              localStorage.removeItem('nearest_zone_info');
-              if (zRes.zone.isComingSoon || zRes.isComingSoon) {
-                localStorage.setItem('user_zone_coming_soon', 'true');
-              } else {
-                localStorage.removeItem('user_zone_coming_soon');
-              }
-              if (oldZoneId !== zRes.zone.id) {
-                apiCache.invalidatePrefix('public:');
-                setCategories([]);
-              }
+          const { zoneService } = await import('../../../../services/catalogService');
+          const zRes = await zoneService.resolveByCoordinates(latitude, longitude);
+          if (zRes.success && zRes.zone && zRes.zone.id) {
+            const oldZoneId = localStorage.getItem('user_zone_id');
+            localStorage.setItem('user_zone_id', zRes.zone.id);
+            localStorage.setItem('user_zone_name', zRes.zone.name);
+            localStorage.removeItem('nearest_zone_info');
+            if (zRes.zone.isComingSoon || zRes.isComingSoon) {
+              localStorage.setItem('user_zone_coming_soon', 'true');
             } else {
-              localStorage.removeItem('user_zone_id');
-              localStorage.removeItem('user_zone_name');
               localStorage.removeItem('user_zone_coming_soon');
-              if (zRes.nearestZone) {
-                localStorage.setItem('nearest_zone_info', JSON.stringify(zRes.nearestZone));
-              }
             }
-          } catch (zErr) {
-            console.error('Auto detect zone error:', zErr);
+            if (oldZoneId !== zRes.zone.id) {
+              apiCache.invalidatePrefix('public:');
+              setCategories([]);
+            }
+          } else {
+            localStorage.removeItem('user_zone_id');
+            localStorage.removeItem('user_zone_name');
+            localStorage.removeItem('user_zone_coming_soon');
+            if (zRes.nearestZone) {
+              localStorage.setItem('nearest_zone_info', JSON.stringify(zRes.nearestZone));
+            }
           }
-        } catch {
-          // Silent fail
+        } catch (zErr) {
+          console.error('Auto detect zone error:', zErr);
         }
-      },
-      () => { },
-      { enableHighAccuracy: true, timeout: 5000, maximumAge: 300000 }
-    );
+      } catch {
+        // Silent fail
+      }
+    })();
 
     registerFCMToken('user', true).catch(() => { });
-  }, []);
+  }, [syncZoneFromLocation]);
 
   // Sync profile addresses cache once on mount. Runs only once — cities
   // are not a dependency because the profile address should never re-trigger

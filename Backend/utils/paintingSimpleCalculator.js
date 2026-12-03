@@ -71,7 +71,8 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
   };
   // Putty / primer cost the same inside and outside, so an exterior face (which has no brand of its
   // own) is charged the rate of the first brand the vendor picked in this quotation.
-  const defaultLabour = labourOf((roomsInput || []).find((r) => r.brandId && brandMap.has(String(r.brandId)))?.brandId);
+  const defaultBrandId = (roomsInput || []).find((r) => r.brandId && brandMap.has(String(r.brandId)))?.brandId || null;
+  const defaultLabour = labourOf(defaultBrandId);
   applicationMethod.labourRatePerSqft = defaultLabour.paint;
 
   // Labour lines of the whole quote: key -> { label, area (x coats), rate, cost }
@@ -116,17 +117,24 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
   const colorIds = [...new Set((roomsInput || []).flatMap((r) => [...(r.walls || []), r.ceiling || {}]).map((x) => x.colorId).filter(Boolean).map(String))];
   const colors = colorIds.length ? await PaintColor.find({ _id: { $in: colorIds }, isDeleted: false }).lean() : [];
   const colorMap = new Map(colors.map((c) => [String(c._id), c]));
+  const hathRate = (n, a, b, c) => (n <= 0 ? 0 : n === 1 ? a : n === 2 ? b : round2(c + (n - 3) * a));
   // 1 / 2 / 3 hath have their own rate; beyond 3 it is the 3-hath rate + the 1-hath rate for each extra hath.
+  // Plain rate, used for a brand with no rate of its own below.
   const r1 = Number(rateCard?.puttySingleRate) || 0;
   const r2 = Number(rateCard?.puttyDoubleRate) || 0;
   const r3 = Number(rateCard?.puttyTripleRate) || 0;
-  const puttyRateFor = (n) => (n <= 0 ? 0 : n === 1 ? r1 : n === 2 ? r2 : round2(r3 + (n - 3) * r1));
   // Primer by hath (same rule as putty); blank double / triple fall back to single x 2 / x 3
   const p1 = Number(rateCard?.primerSingleRate) || Number(rateCard?.primerRate) || 0;
   const p2 = Number(rateCard?.primerDoubleRate) || p1 * 2;
   const p3 = Number(rateCard?.primerTripleRate) || p1 * 3;
-  const hathRate = (n, a, b, c) => (n <= 0 ? 0 : n === 1 ? a : n === 2 ? b : round2(c + (n - 3) * a));
-  const primerRateFor = (n) => hathRate(n, p1, p2, p3);
+  // A brand can have its own putty / primer rate (Admin > Quote Rates > Putty, primer & seepage);
+  // a brand with none, or a blank rate, falls back to the plain rate above.
+  const brandFinishMap = new Map((rateCard?.brandFinishes || []).map((b) => [String(b.brandId), b]));
+  const puttyRateFor = (n, bf) => hathRate(n, Number(bf?.putty?.singleRate) || r1, Number(bf?.putty?.doubleRate) || r2, Number(bf?.putty?.tripleRate) || r3);
+  const primerRateFor = (n, bf) => {
+    const s = Number(bf?.primer?.singleRate) || p1;
+    return hathRate(n, s, Number(bf?.primer?.doubleRate) || s * 2, Number(bf?.primer?.tripleRate) || s * 3);
+  };
   const primerBuckets = new Map(); // coats -> { area, cost, rate }
   // Material list: the area (x coats) each material has to cover
   const materialBuckets = new Map();
@@ -169,6 +177,10 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     const paintCoats = Number.isFinite(rawPaint) && rawPaint >= 1 ? Math.min(10, Math.floor(rawPaint)) : 2;
     const out = { puttyCoats: coats, primerCoats, primerRate: 0, primerCost: 0, extraCoats: {}, extraCost: 0, paintCoats, puttyRate: 0, puttyCost: 0, colorId: null, colorName: '', colorCode: '', colorHex: '', colorImage: '', colorRate: 0, colorCost: 0, labourCost: 0 };
     if (!(area > 0)) return out;
+    // Putty / primer cost the same inside and outside, so an exterior face (no brand of its own) uses
+    // the quotation's default brand's putty / primer rate, same as its labour rate above.
+    const finishBrandId = extPaint ? defaultBrandId : brandId;
+    const bf = finishBrandId ? brandFinishMap.get(String(finishBrandId)) : null;
 
     // ── the painter's labour on this surface: area x coats x the admin's rate ──
     if (extPaint) {
@@ -205,15 +217,22 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
       else addMaterial(`paint:${tierDoc._id}`, 'paint', name, 'Wall paint · colour not selected', area * paintCoats, tierDoc.packs, 'L');
     }
     // ... putty, primer and the admin's other finishes (area x their hath)
-    if (coats) addMaterial('putty', 'putty', 'Putty', 'Wall putty', area * coats, rateCard?.puttyPacks, 'kg');
-    if (primerCoats) addMaterial('primer', 'primer', 'Primer', 'Wall primer', area * primerCoats, rateCard?.primerPacks, 'L');
+    const brandDocEff = finishBrandId ? brandMap.get(String(finishBrandId)) : null;
+    if (coats) {
+      const packs = bf?.putty?.packs?.length ? bf.putty.packs : rateCard?.puttyPacks;
+      addMaterial(`putty:${finishBrandId || 'default'}`, 'putty', brandDocEff ? `${brandDocEff.name} Putty` : 'Putty', 'Wall putty', area * coats, packs, 'kg');
+    }
+    if (primerCoats) {
+      const packs = bf?.primer?.packs?.length ? bf.primer.packs : rateCard?.primerPacks;
+      addMaterial(`primer:${finishBrandId || 'default'}`, 'primer', brandDocEff ? `${brandDocEff.name} Primer` : 'Primer', 'Wall primer', area * primerCoats, packs, 'L');
+    }
     for (const [fid, def] of extraDefs.entries()) {
       const n = Math.min(10, Math.max(0, Math.floor(Number(item.extraCoats?.[fid]) || 0)));
       if (n) addMaterial(`finish:${fid}`, 'finish', def.name, 'Other finish', area * n, def.packs, 'L');
     }
 
     if (coats) {
-      const rate = puttyRateFor(coats);
+      const rate = puttyRateFor(coats, bf);
       const cost = round2(area * rate);
       out.puttyRate = rate; out.puttyCost = cost; finishTotal += cost; if (cur) cur.cost.putty += cost;
       const b = puttyBuckets.get(coats) || { area: 0, cost: 0, rate };
@@ -221,7 +240,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
       puttyBuckets.set(coats, b);
     }
     if (primerCoats) {
-      const rate = primerRateFor(primerCoats);
+      const rate = primerRateFor(primerCoats, bf);
       const cost = round2(area * rate);
       out.primerRate = rate; out.primerCost = cost; finishTotal += cost; if (cur) cur.cost.primer += cost;
       const b = primerBuckets.get(primerCoats) || { area: 0, cost: 0, rate };

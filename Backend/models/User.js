@@ -197,6 +197,9 @@ const userSchema = new mongoose.Schema({
     leadSource: { type: mongoose.Schema.Types.ObjectId, ref: 'CrmTag', default: null },
     // which zone this person belongs to, as picked by the admin (app users are matched by address)
     zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', default: null, index: true },
+    // 'auto' = set from the app's own GPS permission (overwritten by the next location ping);
+    // 'manual' = an admin picked it by hand (Admin > Users, or the Excel import) — never overwritten by GPS.
+    zoneSource: { type: String, enum: ['auto', 'manual'], default: 'auto' },
     // what they asked for: categories of the chosen zone...
     serviceRequirements: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Category' }],
     // ...and, inside those, the exact services (Electrician > Fan, Light, Wiring)

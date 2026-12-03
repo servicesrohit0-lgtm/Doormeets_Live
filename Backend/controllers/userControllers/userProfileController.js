@@ -292,9 +292,53 @@ const getReferralDetails = async (req, res) => {
   }
 };
 
+/**
+ * The app calls this once it has the user's GPS fix (after the location permission is granted) —
+ * same coordinates it already uses to pick the zone for the catalogue/home screen. Resolving the
+ * zone here too and saving it on the user's own record (crm.zoneId) is what lets support
+ * (Admin > Users, and the zone's IVR number) find and call this person under the right zone,
+ * without an admin having to set it by hand for every signup.
+ *
+ * Never overwrites a zone an admin picked on purpose (crm.zoneSource === 'manual').
+ */
+const updateLocation = async (req, res) => {
+  try {
+    const lat = Number(req.body.lat);
+    const lng = Number(req.body.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return res.status(400).json({ success: false, message: 'A valid lat/lng is required.' });
+    }
+
+    const user = await User.findById(req.user.id).select('crm.zoneId crm.zoneSource');
+    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+
+    if (user.crm?.zoneSource === 'manual') {
+      // An admin already chose this person's zone on purpose — GPS never overrides that.
+      return res.json({ success: true, zoneId: user.crm.zoneId || null, changed: false });
+    }
+
+    const { findZoneByLocation } = require('../../services/zoneService');
+    const zone = await findZoneByLocation(lat, lng);
+    // No zone at this point (outside every drawn zone) — leave whatever auto zone they already had
+    // rather than clearing it on a single bad GPS fix.
+    if (!zone) return res.json({ success: true, zoneId: user.crm?.zoneId || null, changed: false });
+
+    const changed = String(user.crm?.zoneId || '') !== String(zone._id);
+    if (changed) {
+      await User.updateOne({ _id: user._id }, { $set: { 'crm.zoneId': zone._id, 'crm.zoneSource': 'auto', 'crm.changedAt': new Date() } });
+    }
+
+    res.json({ success: true, zoneId: zone._id, zoneName: zone.name, changed });
+  } catch (error) {
+    console.error('Update location error:', error);
+    res.status(500).json({ success: false, message: 'Could not save your location' });
+  }
+};
+
 module.exports = {
   getProfile,
   updateProfile,
   getCheckoutData,
-  getReferralDetails
+  getReferralDetails,
+  updateLocation
 };

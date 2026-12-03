@@ -75,14 +75,24 @@ exports.getColors = async (req, res) => {
     if (req.query.brandId) q.brandId = req.query.brandId;
     const colors = await PaintColor.find(q).sort({ displayOrder: 1, name: 1 }).select('brandId name code hex image ratePerSqft').lean();
     const card = await PaintingRateCard.getCard();
+
+    // A brand can have its own putty / primer rate (Admin > Quote Rates > Putty, primer & seepage);
+    // a brand with none, or a blank rate, falls back to the plain rate below it.
+    const bf = req.query.brandId ? (card.brandFinishes || []).find((b) => String(b.brandId) === String(req.query.brandId)) : null;
+    const puttySingle = bf?.putty?.singleRate || card.puttySingleRate || 0;
+    const primerSingle = bf?.primer?.singleRate || card.primerSingleRate || card.primerRate || 0;
     res.json({
       success: true, data: colors,
-      putty: { single: card.puttySingleRate || 0, double: card.puttyDoubleRate || 0, triple: card.puttyTripleRate || 0 },
+      putty: {
+        single: puttySingle,
+        double: bf?.putty?.doubleRate || card.puttyDoubleRate || 0,
+        triple: bf?.putty?.tripleRate || card.puttyTripleRate || 0
+      },
       primerRate: card.primerRate || 0,
       primer: {
-        single: card.primerSingleRate || card.primerRate || 0,
-        double: card.primerDoubleRate || (card.primerSingleRate || card.primerRate || 0) * 2,
-        triple: card.primerTripleRate || (card.primerSingleRate || card.primerRate || 0) * 3
+        single: primerSingle,
+        double: bf?.primer?.doubleRate || card.primerDoubleRate || primerSingle * 2,
+        triple: bf?.primer?.tripleRate || card.primerTripleRate || primerSingle * 3
       },
       extraFinishes: (card.extraFinishes || []).filter((f) => f.isActive !== false)
         .map((f) => ({ _id: f._id, name: f.name, single: f.singleRate || 0, double: f.doubleRate || 0, triple: f.tripleRate || 0 }))

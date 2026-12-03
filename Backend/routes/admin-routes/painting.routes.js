@@ -1,7 +1,23 @@
 const express = require('express');
+const multer = require('multer');
 const router = express.Router();
 const { authenticate } = require('../../middleware/authMiddleware');
 const { isAdmin } = require('../../middleware/roleMiddleware');
+
+// the sheet is read in memory and thrown away; nothing is stored on disk
+const colorSheetUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 8 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => {
+    const ok = /\.(xlsx|xlsm|csv)$/i.test(file.originalname || '');
+    cb(ok ? null : new Error('Only .xlsx or .csv files can be uploaded.'), ok);
+  }
+});
+const readColorSheetFile = (req, res, next) => colorSheetUpload.single('file')(req, res, (err) => {
+  if (!err) return next();
+  const tooBig = err.code === 'LIMIT_FILE_SIZE';
+  return res.status(400).json({ success: false, message: tooBig ? 'That file is over 8 MB. Split it and upload again.' : err.message });
+});
 const {
   getBrands,
   getBrandById,
@@ -85,6 +101,8 @@ router.route('/painting/exterior-paints/:id')
 // Paint colours (per brand): name, code, swatch / image, extra ₹/sq ft
 const paintColors = require('../../controllers/adminControllers/paintingColorController');
 router.route('/painting/colors').get(paintColors.getColors).post(paintColors.createColor);
+router.get('/painting/colors/template', paintColors.downloadColorTemplate);
+router.post('/painting/colors/import', readColorSheetFile, paintColors.importColors);
 router.route('/painting/colors/:id').put(paintColors.updateColor).delete(paintColors.deleteColor);
 
 // Paint Brands

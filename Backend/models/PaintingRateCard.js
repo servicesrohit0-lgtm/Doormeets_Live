@@ -28,6 +28,25 @@ const rateCardSchema = new mongoose.Schema({
   primerTripleRate: { type: Number, default: 0, min: 0 },
   // what one pack covers (e.g. 1 L = 200 sq ft, 250 ml = 50 sq ft): used for the material list
   primerPacks: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] },
+  // Putty / primer priced separately for a specific brand (e.g. Asian Paint's putty rate can differ
+  // from JSW's). The vendor picks a brand on the quote; a brand with no entry here, or a blank rate,
+  // falls back to the plain rate above.
+  brandFinishes: [{
+    _id: false,
+    brandId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaintBrand', required: true },
+    putty: {
+      singleRate: { type: Number, default: 0, min: 0 },
+      doubleRate: { type: Number, default: 0, min: 0 },
+      tripleRate: { type: Number, default: 0, min: 0 },
+      packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] }
+    },
+    primer: {
+      singleRate: { type: Number, default: 0, min: 0 },
+      doubleRate: { type: Number, default: 0, min: 0 },
+      tripleRate: { type: Number, default: 0, min: 0 },
+      packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] }
+    }
+  }],
   // Any other finish the admin adds (Sealer, Texture base ...): the vendor picks its hath per wall like putty.
   extraFinishes: [{
     name: { type: String, required: true, trim: true },

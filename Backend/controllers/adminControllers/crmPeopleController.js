@@ -356,7 +356,8 @@ const readCrmFields = async (body, adminId) => {
   if (body.callOutcome !== undefined) crm['crm.callOutcome'] = clean(body.callOutcome, 40);
   if (body.nextAction !== undefined) crm['crm.nextAction'] = String(body.nextAction ?? '').trim().slice(0, 500);
   if (body.otherService !== undefined) crm['crm.otherService'] = clean(body.otherService, 120);
-  if (body.zoneId !== undefined) crm['crm.zoneId'] = OID(body.zoneId);
+  // An admin picking the zone by hand here always wins over the app's own GPS auto-detection.
+  if (body.zoneId !== undefined) { crm['crm.zoneId'] = OID(body.zoneId); crm['crm.zoneSource'] = 'manual'; }
   if (body.priority !== undefined) crm['crm.priority'] = OID(body.priority);
   if (body.leadSource !== undefined) crm['crm.leadSource'] = OID(body.leadSource);
   if (body.tags !== undefined) crm['crm.tags'] = oidList(body.tags);

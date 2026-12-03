@@ -26,7 +26,9 @@ const PacksEditor = ({ value = [], onChange, onSave, defaultUnit = 'L', disabled
   const rows = value || [];
   const [status, setStatus] = useState('idle'); // idle | dirty | saved
   const [saving, setSaving] = useState(false);
-  const units = defaultUnit === 'kg' ? ['kg', 'g'] : ['L', 'ml'];
+  // Every pack row can pick any unit — some brands sell putty/primer in a different form (e.g. paste in litres, not just kg powder).
+  const ALL_UNITS = ['L', 'ml', 'kg', 'g'];
+  const units = [defaultUnit, ...ALL_UNITS.filter((u) => u !== defaultUnit)];
   const change = (next) => { setStatus('dirty'); onChange(next); };
   const set = (i, patch) => change(rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
   const presets = (PRESETS[defaultUnit] || PRESETS.L).filter((p) => !rows.some((r) => r.size === p.size && r.unit === p.unit));

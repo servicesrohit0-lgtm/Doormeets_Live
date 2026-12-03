@@ -809,7 +809,7 @@ const importPlan = async (req, res) => {
     for (const p of good.filter((x) => x.setZone && x.subject && x.kind === 'user')) {
       const before = await User.findById(p.subject._id).select('crm.zoneId').lean();
       if (before?.crm?.zoneId) continue;
-      await User.updateOne({ _id: p.subject._id }, { $set: { 'crm.zoneId': p.setZone } });
+      await User.updateOne({ _id: p.subject._id }, { $set: { 'crm.zoneId': p.setZone, 'crm.zoneSource': 'manual' } });
       history.push({
         userId: p.subject._id, adminId, adminName, kind: 'imported',
         changes: await crmHistory.diff(before || {}, { crm: { zoneId: p.setZone } })

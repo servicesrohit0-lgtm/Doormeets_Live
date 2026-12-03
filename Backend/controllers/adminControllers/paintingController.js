@@ -1336,7 +1336,7 @@ exports.updateRateCard = async (req, res) => {
   try {
     const PaintingRateCard = require('../../models/PaintingRateCard');
     const card = await PaintingRateCard.getCard();
-    const { gstPercentage, deliveryCharge, waterproofing, addOns, openingPaints, advancePercent, puttySingleRate, puttyDoubleRate, puttyTripleRate, puttyPacks, primerPacks, primerRate, primerSingleRate, primerDoubleRate, primerTripleRate, extraFinishes, seepageRatePerSqft, crackSealPrice, crackSealCoverageSqft, vendorAddOns, seepageLabourRatePerSqft, crackSealLabourRatePerSqft } = req.body || {};
+    const { gstPercentage, deliveryCharge, waterproofing, addOns, openingPaints, advancePercent, puttySingleRate, puttyDoubleRate, puttyTripleRate, puttyPacks, primerPacks, primerRate, primerSingleRate, primerDoubleRate, primerTripleRate, extraFinishes, brandFinishes, seepageRatePerSqft, crackSealPrice, crackSealCoverageSqft, vendorAddOns, seepageLabourRatePerSqft, crackSealLabourRatePerSqft } = req.body || {};
 
     const num = (v, label) => {
       const n = Number(v);
@@ -1366,6 +1366,25 @@ exports.updateRateCard = async (req, res) => {
           tripleRate: num(f.tripleRate || 0, `${String(f.name).trim()} (triple hath) rate`),
           packs: normalizePacks(f.packs),
           isActive: f.isActive !== false
+        }));
+    }
+    if (Array.isArray(brandFinishes)) {
+      card.brandFinishes = brandFinishes
+        .filter((b) => b && b.brandId)
+        .map((b) => ({
+          brandId: b.brandId,
+          putty: {
+            singleRate: num(b.putty?.singleRate || 0, 'Brand putty (single coat) rate'),
+            doubleRate: num(b.putty?.doubleRate || 0, 'Brand putty (double coat) rate'),
+            tripleRate: num(b.putty?.tripleRate || 0, 'Brand putty (triple coat) rate'),
+            packs: normalizePacks(b.putty?.packs)
+          },
+          primer: {
+            singleRate: num(b.primer?.singleRate || 0, 'Brand primer (single coat) rate'),
+            doubleRate: num(b.primer?.doubleRate || 0, 'Brand primer (double coat) rate'),
+            tripleRate: num(b.primer?.tripleRate || 0, 'Brand primer (triple coat) rate'),
+            packs: normalizePacks(b.primer?.packs)
+          }
         }));
     }
     if (seepageRatePerSqft !== undefined) card.seepageRatePerSqft = num(seepageRatePerSqft, 'Seepage rate');

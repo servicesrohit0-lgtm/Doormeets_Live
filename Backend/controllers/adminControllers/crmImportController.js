@@ -291,7 +291,7 @@ const importPeople = async (req, res) => {
       if (p.altPhone) crm.altPhone = p.altPhone;
       if (p.note) crm.note = p.note;
       if (p.followUpDate) crm.followUpDate = p.followUpDate;
-      if (p.zoneId) crm.zoneId = p.zoneId;
+      if (p.zoneId) { crm.zoneId = p.zoneId; crm.zoneSource = 'manual'; }
       if (p.priorityId) crm.priority = p.priorityId;
       if (p.tagIds.length) crm.tags = p.tagIds;
       if (p.serviceIds.length) crm.serviceRequirements = p.serviceIds;

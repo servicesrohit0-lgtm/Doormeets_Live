@@ -46,7 +46,6 @@ import { getMyConsultations, getMyPaintingJobs } from '../../services/paintingCo
 import PaintingJobCard from '../PaintingConsultation/PaintingJobCard';
 import { apiCache } from '../../../../utils/apiCache';
 import { useSocket } from '../../../../context/SocketContext';
-import { userAuthService } from '../../../../services/authService';
 import { addressHelper } from '../../../../utils/addressHelper';
 import PullToRefresh from '../../components/common/PullToRefresh';
 

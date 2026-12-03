@@ -126,8 +126,20 @@ const updateProfile = async (req, res) => {
     }
 
     // Update addresses
+    let newDefaultAddress = null;
     if (addresses && Array.isArray(addresses)) {
       updateData.addresses = addresses;
+      // If they picked a different address as default, treat its lat/lng the same way a fresh GPS
+      // fix is treated — it moves their zone (and calling line) just like changing location live
+      // does, unless an admin already pinned their zone by hand.
+      const newDefault = addresses.find(a => a.isDefault);
+      const oldDefault = (user.addresses || []).find(a => a.isDefault);
+      const samePlace = newDefault && oldDefault &&
+        Number(newDefault.lat) === Number(oldDefault.lat) &&
+        Number(newDefault.lng) === Number(oldDefault.lng);
+      if (newDefault && !samePlace && Number.isFinite(Number(newDefault.lat)) && Number.isFinite(Number(newDefault.lng))) {
+        newDefaultAddress = newDefault;
+      }
     }
 
     // Update settings
@@ -150,6 +162,11 @@ const updateProfile = async (req, res) => {
     ).select('-password -otp -__v');
 
     console.log('[Profile Update] Updated user:', updatedUser?.name, updatedUser?.email);
+
+    if (newDefaultAddress) {
+      const { resolveUserZoneFromLocation } = require('../../utils/resolveUserZone');
+      resolveUserZoneFromLocation(updatedUser, Number(newDefaultAddress.lat), Number(newDefaultAddress.lng)).catch(() => {});
+    }
 
     res.status(200).json({
       success: true,
@@ -312,53 +329,10 @@ const updateLocation = async (req, res) => {
     const user = await User.findById(req.user.id).select('crm.zoneId crm.zoneSource crm.ivrAgentId crm.ivrAgentSource');
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
-    if (user.crm?.zoneSource === 'manual') {
-      // An admin already chose this person's zone on purpose — GPS never overrides that.
-      return res.json({ success: true, zoneId: user.crm.zoneId || null, changed: false });
-    }
+    const { resolveUserZoneFromLocation } = require('../../utils/resolveUserZone');
+    const result = await resolveUserZoneFromLocation(user, lat, lng);
 
-    const { findZoneByLocation } = require('../../services/zoneService');
-    const zone = await findZoneByLocation(lat, lng);
-    // No zone at this point (outside every drawn zone) — leave whatever auto zone they already had
-    // rather than clearing it on a single bad GPS fix.
-    if (!zone) return res.json({ success: true, zoneId: user.crm?.zoneId || null, changed: false });
-
-    const changed = String(user.crm?.zoneId || '') !== String(zone._id);
-    if (changed) {
-      const update = { 'crm.zoneId': zone._id, 'crm.zoneSource': 'auto', 'crm.changedAt': new Date() };
-      // Move them to that zone's own calling line too — e.g. Indore -> Dewas moves the line as well
-      // as the zone, so the Dewas admin can call them and the Indore admin no longer sees them —
-      // but only if nobody has ever picked a line for them by hand (crm.ivrAgentSource === 'manual'
-      // always wins over GPS, same as a manually-set zone does).
-      if (user.crm?.ivrAgentSource !== 'manual') {
-        const IvrNumber = require('../../models/IvrNumber');
-        const ivr = await IvrNumber.findOne({ $or: [{ zoneId: zone._id }, { zoneIds: zone._id }], isActive: { $ne: false } }).select('_id').lean();
-        update['crm.ivrAgentId'] = ivr ? ivr._id : null;
-        update['crm.ivrAgentSource'] = ivr ? 'auto' : null;
-        // Move any call still to make (today or later) onto the new line too, same as a manual
-        // reassign does — otherwise Today's Calls would still show it under the old zone's agent.
-        const CallPlan = require('../../models/CallPlan');
-        const istDay = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-        await CallPlan.updateMany(
-          { subjectType: 'user', subjectId: user._id, status: 'pending', dayKey: { $gte: istDay } },
-          { $set: { ivrAgentId: ivr ? ivr._id : null } }
-        );
-      }
-      await User.updateOne({ _id: user._id }, { $set: update });
-
-      // So the Super Admin can see "was in Indore, now in Dewas" (Admin > Users > CRM Logs), the
-      // same history trail an admin's own edit leaves — this one just shows "GPS (auto)" as who did it.
-      const Zone = require('../../models/Zone');
-      const oldZone = user.crm?.zoneId ? await Zone.findById(user.crm.zoneId).select('name').lean() : null;
-      require('../../utils/crmHistory').record({
-        userId: user._id,
-        admin: { name: 'GPS (auto)' },
-        kind: 'updated',
-        changes: [{ field: 'crm.zoneId', label: 'Zone', from: oldZone?.name || '', to: zone.name }]
-      });
-    }
-
-    res.json({ success: true, zoneId: zone._id, zoneName: zone.name, changed });
+    res.json({ success: true, zoneId: result.zoneId, zoneName: result.zoneName, changed: result.changed });
   } catch (error) {
     console.error('Update location error:', error);
     res.status(500).json({ success: false, message: 'Could not save your location' });

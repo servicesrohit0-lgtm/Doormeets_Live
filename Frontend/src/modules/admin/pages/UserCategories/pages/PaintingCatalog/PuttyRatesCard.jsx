@@ -5,7 +5,20 @@ import PacksEditor, { packsToForm, packsForSave } from './PacksEditor';
 import { Section, SaveButton, Input, Field, CoverageButton } from './ratesUi';
 
 const blank = { single: '', double: '', triple: '' };
-const four = (r) => (Number(r.triple) || 0) + (Number(r.single) || 0);
+// Beyond 3 coats, split the count into 2s and 3s (never a leftover single coat on its own) and add
+// up their rates — 4 coats = 2+2, 5 coats = 2+3, 6 coats = 3+3 — same rule the quote calculator uses.
+const hathRate = (n, a, b, c) => {
+  if (n <= 0) return 0;
+  if (n === 1) return a;
+  if (n === 2) return b;
+  if (n === 3) return c;
+  const q = Math.floor(n / 3);
+  const rem = n % 3;
+  if (rem === 0) return c * q;
+  if (rem === 1) return c * (q - 1) + b * 2;
+  return c * q + b;
+};
+const four = (r) => Math.round(hathRate(4, Number(r.single) || 0, Number(r.double) || 0, Number(r.triple) || 0) * 100) / 100;
 
 const GRID = 'grid grid-cols-2 gap-3 lg:grid-cols-[minmax(9rem,1.2fr)_repeat(3,minmax(0,1fr))_6rem_2rem] lg:items-center';
 
@@ -20,12 +33,12 @@ const FinishRow = ({ title, rates, onChange, packs, onPacks, onSavePacks, unit =
         </div>
         {[['single', '1 coat'], ['double', '2 coats'], ['triple', '3 coats']].map(([key, label]) => (
           <div key={key} className="min-w-0">
-            <span className="mb-1 block text-[11px] text-gray-500 lg:hidden">{label}</span>
+            <span className="mb-1 block text-[11px] font-semibold text-gray-500">{label}</span>
             <Input aria-label={`${title} ${label}`} type="number" min="0" step="0.5" prefix="₹" value={rates[key]} onChange={(e) => onChange({ ...rates, [key]: e.target.value })} />
           </div>
         ))}
         <div className="min-w-0">
-          <span className="mb-1 block text-[11px] text-gray-500 lg:hidden">4 coats</span>
+          <span className="mb-1 block text-[11px] font-semibold text-gray-500">4 coats</span>
           <p className="text-[13px] tabular-nums text-gray-500">₹{four(rates)}</p>
         </div>
         <div />
@@ -38,7 +51,7 @@ const FinishRow = ({ title, rates, onChange, packs, onPacks, onSavePacks, unit =
 
 /**
  * Finish rates (₹ per sq ft of the wall): Putty, Primer and any other finish the admin adds — each priced for
- * 1 / 2 / 3 coats (4 or more = the 3-coat rate + the 1-coat rate for each extra coat) — and seepage treatment + crack seal.
+ * 1 / 2 / 3 coats (4 or more is split into 2s and 3s, e.g. 4 = 2+2, 5 = 2+3) — and seepage treatment + crack seal.
  * The vendor picks the coats of each finish, for a whole room or wall by wall, with + / −.
  */
 const PuttyRatesCard = () => {

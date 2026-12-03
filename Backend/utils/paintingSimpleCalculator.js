@@ -117,8 +117,20 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
   const colorIds = [...new Set((roomsInput || []).flatMap((r) => [...(r.walls || []), r.ceiling || {}]).map((x) => x.colorId).filter(Boolean).map(String))];
   const colors = colorIds.length ? await PaintColor.find({ _id: { $in: colorIds }, isDeleted: false }).lean() : [];
   const colorMap = new Map(colors.map((c) => [String(c._id), c]));
-  const hathRate = (n, a, b, c) => (n <= 0 ? 0 : n === 1 ? a : n === 2 ? b : round2(c + (n - 3) * a));
-  // 1 / 2 / 3 hath have their own rate; beyond 3 it is the 3-hath rate + the 1-hath rate for each extra hath.
+  // 1 / 2 / 3 hath each have their own rate. Beyond 3, split the hath count into 2s and 3s (never a
+  // leftover single hath priced on its own) and add up their rates — e.g. 4 hath = 2+2, 5 hath = 2+3,
+  // 6 hath = 3+3, 7 hath = 3+2+2 — so the vendor is always billed by a real 2-hath or 3-hath rate.
+  const hathRate = (n, a, b, c) => {
+    if (n <= 0) return 0;
+    if (n === 1) return a;
+    if (n === 2) return b;
+    if (n === 3) return c;
+    const q = Math.floor(n / 3);
+    const rem = n % 3;
+    if (rem === 0) return round2(c * q);
+    if (rem === 1) return round2(c * (q - 1) + b * 2);
+    return round2(c * q + b);
+  };
   // Plain rate, used for a brand with no rate of its own below.
   const r1 = Number(rateCard?.puttySingleRate) || 0;
   const r2 = Number(rateCard?.puttyDoubleRate) || 0;

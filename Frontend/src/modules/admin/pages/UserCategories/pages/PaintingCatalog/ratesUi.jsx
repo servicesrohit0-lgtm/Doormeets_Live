@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FiChevronDown, FiSave, FiX } from 'react-icons/fi';
+import { FiCheck, FiChevronDown, FiLoader, FiSave, FiX } from 'react-icons/fi';
 
 /**
  * The building blocks of Catalog > Painting > Quote Rates, so every list on the page looks and behaves
@@ -29,13 +29,25 @@ const VARIANTS = {
 
 export const Button = ({ variant = 'primary', small = false, className = '', type = 'button', children, ...props }) => (
   <button type={type} {...props}
-    className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${small ? 'h-8 px-3 text-xs' : 'h-9 px-4 text-[13px]'} ${VARIANTS[variant]} ${className}`}>
+    className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg font-semibold transition-all duration-150 active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 ${small ? 'h-8 px-3 text-xs' : 'h-9 px-4 text-[13px]'} ${VARIANTS[variant]} ${className}`}>
     {children}
   </button>
 );
 
-export const SaveButton = ({ saving, label = 'Save changes', ...props }) => (
-  <Button {...props} disabled={saving || props.disabled}><FiSave /> {saving ? 'Saving…' : label}</Button>
+export const SaveButton = ({ saving, saved = false, label = 'Save changes', className = '', ...props }) => (
+  <Button
+    {...props}
+    disabled={saving || props.disabled}
+    className={`${saved ? '!bg-emerald-600 hover:!bg-emerald-700 shadow-md shadow-emerald-600/25 scale-[1.03]' : ''} ${className}`}
+  >
+    {saving ? (
+      <><FiLoader className="w-3.5 h-3.5 animate-spin" /> Saving…</>
+    ) : saved ? (
+      <><FiCheck className="w-4 h-4 animate-bounce" /> Saved!</>
+    ) : (
+      <><FiSave className="w-3.5 h-3.5" /> {label}</>
+    )}
+  </Button>
 );
 
 export const IconButton = ({ danger = false, label, children, ...props }) => (

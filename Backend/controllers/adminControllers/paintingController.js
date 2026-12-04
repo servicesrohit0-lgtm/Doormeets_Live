@@ -1390,7 +1390,19 @@ exports.updateRateCard = async (req, res) => {
           regular: {
             putty: finishSet(b.regular?.putty, 'Brand Regular putty'),
             primer: finishSet(b.regular?.primer, 'Brand Regular primer')
-          }
+          },
+          // Custom finishes added for this brand only (e.g. a brand-specific Sealer), priced and
+          // condition-split exactly like putty/primer above.
+          customFinishes: (Array.isArray(b.customFinishes) ? b.customFinishes : [])
+            .filter((f) => String(f?.name || '').trim())
+            .map((f) => ({
+              ...(f._id ? { _id: f._id } : {}),
+              name: String(f.name).trim(),
+              isActive: f.isActive !== false,
+              rate: finishSet(f.rate, `${String(f.name).trim()}`),
+              fresh: finishSet(f.fresh, `${String(f.name).trim()} (Fresh)`),
+              regular: finishSet(f.regular, `${String(f.name).trim()} (Regular)`)
+            }))
         }));
     }
     if (seepageRatePerSqft !== undefined) card.seepageRatePerSqft = num(seepageRatePerSqft, 'Seepage rate');

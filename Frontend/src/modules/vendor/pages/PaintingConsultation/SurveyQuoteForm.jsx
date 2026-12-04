@@ -466,8 +466,11 @@ const FinishRow = ({ title, areaSqft, item, onChange, colors, putty, primer, fre
           </FinishLine>
           {(extraFinishes || []).map((f) => {
             const n = Number(item.extraCoats?.[f._id]) || 0;
+            // A brand's own custom finish carries a Fresh/Regular rate (already fallen back server-side
+            // to its own flat rate); a global add-on finish has none and always uses its flat rate.
+            const effF = f.fresh || f.regular ? (wallCondition === 'FRESH' ? f.fresh : f.regular) : f;
             return (
-              <FinishLine key={f._id} label={f.name} note={n > 0 ? `${coatWords(n)} of ${f.name.toLowerCase()} · ₹${coatRateFor(n, f)}/sq ft` : 'Not needed'}>
+              <FinishLine key={f._id} label={f.name} note={n > 0 ? `${coatWords(n)} of ${f.name.toLowerCase()} · ₹${coatRateFor(n, effF)}/sq ft` : 'Not needed'}>
                 <Stepper disabled={readOnly} value={n} max={10} onChange={(v) => onChange({ ...item, extraCoats: { ...(item.extraCoats || {}), [f._id]: v } })} />
               </FinishLine>
             );

@@ -83,16 +83,18 @@ exports.getColors = async (req, res) => {
     const primerSingle = bf?.primer?.singleRate || card.primerSingleRate || card.primerRate || 0;
     // FRESH / REGULAR condition-specific rate sets: a blank rate falls back to the brand's flat
     // rate above, then the global one — same fallback chain the pricing engine uses.
-    const conditionSet = (kind, cond) => {
-      const cf = bf?.[cond]?.[kind];
-      const flat = kind === 'putty' ? { single: puttySingle, double: bf?.putty?.doubleRate || card.puttyDoubleRate || 0, triple: bf?.putty?.tripleRate || card.puttyTripleRate || 0 }
-        : { single: primerSingle, double: bf?.primer?.doubleRate || card.primerDoubleRate || primerSingle * 2, triple: bf?.primer?.tripleRate || card.primerTripleRate || primerSingle * 3 };
-      const single = cf?.singleRate || flat.single;
+    const finishConditionSet = (flat, cond) => {
+      const single = Number(cond?.singleRate) || flat.single;
       return {
         single,
-        double: cf?.doubleRate || (cf?.singleRate ? single * 2 : flat.double),
-        triple: cf?.tripleRate || (cf?.singleRate ? single * 3 : flat.triple)
+        double: Number(cond?.doubleRate) || (cond?.singleRate ? single * 2 : flat.double),
+        triple: Number(cond?.tripleRate) || (cond?.singleRate ? single * 3 : flat.triple)
       };
+    };
+    const conditionSet = (kind, cond) => {
+      const flat = kind === 'putty' ? { single: puttySingle, double: bf?.putty?.doubleRate || card.puttyDoubleRate || 0, triple: bf?.putty?.tripleRate || card.puttyTripleRate || 0 }
+        : { single: primerSingle, double: bf?.primer?.doubleRate || card.primerDoubleRate || primerSingle * 2, triple: bf?.primer?.tripleRate || card.primerTripleRate || primerSingle * 3 };
+      return finishConditionSet(flat, bf?.[cond]?.[kind]);
     };
     res.json({
       success: true, data: colors,
@@ -109,8 +111,18 @@ exports.getColors = async (req, res) => {
       },
       fresh: { putty: conditionSet('putty', 'fresh'), primer: conditionSet('primer', 'fresh') },
       regular: { putty: conditionSet('putty', 'regular'), primer: conditionSet('primer', 'regular') },
+      // Global finishes (Admin > Add-ons > extra finishes) — no Fresh/Regular split, same for every brand.
       extraFinishes: (card.extraFinishes || []).filter((f) => f.isActive !== false)
         .map((f) => ({ _id: f._id, name: f.name, single: f.singleRate || 0, double: f.doubleRate || 0, triple: f.tripleRate || 0 }))
+        // Custom finishes added for this brand only — each with its own Fresh/Regular rate set,
+        // falling back to its own flat rate, the same chain putty/primer use.
+        .concat((bf?.customFinishes || []).filter((f) => f.isActive !== false).map((f) => {
+          const flat = { single: f.rate?.singleRate || 0, double: f.rate?.doubleRate || 0, triple: f.rate?.tripleRate || 0 };
+          return {
+            _id: f._id, name: f.name, ...flat,
+            fresh: finishConditionSet(flat, f.fresh), regular: finishConditionSet(flat, f.regular)
+          };
+        }))
     });
   } catch (error) {
     console.error('Error fetching paint colours for vendor:', error);

@@ -1,5 +1,14 @@
 const mongoose = require('mongoose');
 
+// A finish's 1 / 2 / 3 coat rates + what one pack of it covers — the shape shared by putty, primer
+// and any brand-wise custom finish the admin adds, and reused for each one's Fresh/Regular set.
+const rateSetDef = () => ({
+  singleRate: { type: Number, default: 0, min: 0 },
+  doubleRate: { type: Number, default: 0, min: 0 },
+  tripleRate: { type: Number, default: 0, min: 0 },
+  packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] }
+});
+
 // The few painting prices that are not tied to a brand, in one place: GST, the project delivery
 // charge and the waterproofing rates (per sq ft). One document for the whole platform.
 const WATERPROOFING_TYPES = [
@@ -36,49 +45,23 @@ const rateCardSchema = new mongoose.Schema({
     brandId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaintBrand', required: true },
     // Legacy flat rates: used when the wall's condition is not FRESH/REGULAR, or when the
     // condition-specific set below is blank (further fallback).
-    putty: {
-      singleRate: { type: Number, default: 0, min: 0 },
-      doubleRate: { type: Number, default: 0, min: 0 },
-      tripleRate: { type: Number, default: 0, min: 0 },
-      packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] }
-    },
-    primer: {
-      singleRate: { type: Number, default: 0, min: 0 },
-      doubleRate: { type: Number, default: 0, min: 0 },
-      tripleRate: { type: Number, default: 0, min: 0 },
-      packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] }
-    },
+    putty: rateSetDef(),
+    primer: rateSetDef(),
     // FRESH (new wall, never painted) and REGULAR (repaint) each have their own putty/primer rate set.
     // A wall carries its own condition (wallCondition); a blank rate here falls back to the flat
     // putty/primer above.
-    fresh: {
-      putty: {
-        singleRate: { type: Number, default: 0, min: 0 },
-        doubleRate: { type: Number, default: 0, min: 0 },
-        tripleRate: { type: Number, default: 0, min: 0 },
-        packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] }
-      },
-      primer: {
-        singleRate: { type: Number, default: 0, min: 0 },
-        doubleRate: { type: Number, default: 0, min: 0 },
-        tripleRate: { type: Number, default: 0, min: 0 },
-        packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] }
-      }
-    },
-    regular: {
-      putty: {
-        singleRate: { type: Number, default: 0, min: 0 },
-        doubleRate: { type: Number, default: 0, min: 0 },
-        tripleRate: { type: Number, default: 0, min: 0 },
-        packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] }
-      },
-      primer: {
-        singleRate: { type: Number, default: 0, min: 0 },
-        doubleRate: { type: Number, default: 0, min: 0 },
-        tripleRate: { type: Number, default: 0, min: 0 },
-        packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] }
-      }
-    }
+    fresh: { putty: rateSetDef(), primer: rateSetDef() },
+    regular: { putty: rateSetDef(), primer: rateSetDef() },
+    // Custom finishes the admin adds for this brand only (e.g. a brand-specific Sealer or Texture
+    // base) — priced and condition-split exactly like putty/primer above. The vendor picks its hath
+    // per wall the same way, keyed by this entry's _id in the wall's `extraCoats`.
+    customFinishes: [{
+      name: { type: String, required: true, trim: true },
+      isActive: { type: Boolean, default: true },
+      rate: rateSetDef(),
+      fresh: rateSetDef(),
+      regular: rateSetDef()
+    }]
   }],
   // Any other finish the admin adds (Sealer, Texture base ...): the vendor picks its hath per wall like putty.
   extraFinishes: [{

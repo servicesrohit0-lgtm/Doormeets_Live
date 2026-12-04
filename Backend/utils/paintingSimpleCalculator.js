@@ -193,8 +193,23 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
   const seepageLabourRate = Math.min(seepageRate, Number(rateCard?.seepageLabourRatePerSqft) || 0);
   const crackLabourRate = Math.min(crackRate, Number(rateCard?.crackSealLabourRatePerSqft) || 0);
   let seepageWallArea = 0; let seepageWallCost = 0; let crackSealArea = 0; let crackSealCost = 0;
-  // the admin's own extra finishes (id -> rates); a switched-off one is not charged
+  // the admin's own extra finishes (id -> rates); a switched-off one is not charged. Global ones
+  // (Admin > Add-ons) have no Fresh/Regular split; a brand's own custom finishes do, same as putty/primer.
   const extraDefs = new Map((rateCard?.extraFinishes || []).filter((f) => f.isActive !== false).map((f) => [String(f._id), f]));
+  const extraDefsFor = (bf) => {
+    const m = new Map(extraDefs);
+    (bf?.customFinishes || []).filter((f) => f.isActive !== false).forEach((f) => m.set(String(f._id), f));
+    return m;
+  };
+  const extraRateFor = (n, def, condition) => {
+    const base = def?.rate || def || {};
+    const cond = condition === 'FRESH' ? def?.fresh : condition === 'REGULAR' ? def?.regular : null;
+    const single = Number(cond?.singleRate) || Number(base.singleRate) || 0;
+    const double = Number(cond?.doubleRate) || Number(base.doubleRate) || 0;
+    const triple = Number(cond?.tripleRate) || Number(base.tripleRate) || 0;
+    return hathRate(n, single, double, triple);
+  };
+  const extraPacksFor = (def) => (def?.rate || def || {}).packs;
   const extraBuckets = new Map(); // `${id}:${coats}` -> { name, coats, area, cost, rate }
   const puttyBuckets = new Map(); // coats -> { area, cost, rate }
   const colorBuckets = new Map(); // colour id -> { name, code, area, cost, rate }
@@ -263,9 +278,10 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
       const packs = primerPacksFor(bf, wallCondition);
       addMaterial(`primer:${finishBrandId || 'default'}`, 'primer', brandDocEff ? `${brandDocEff.name} Primer` : 'Primer', 'Wall primer', area * primerCoats, packs, 'L');
     }
-    for (const [fid, def] of extraDefs.entries()) {
+    const extraDefsEff = extraDefsFor(bf);
+    for (const [fid, def] of extraDefsEff.entries()) {
       const n = Math.min(10, Math.max(0, Math.floor(Number(item.extraCoats?.[fid]) || 0)));
-      if (n) addMaterial(`finish:${fid}`, 'finish', def.name, 'Other finish', area * n, def.packs, 'L');
+      if (n) addMaterial(`finish:${fid}`, 'finish', def.name, 'Other finish', area * n, extraPacksFor(def), 'L');
     }
 
     if (coats) {
@@ -284,10 +300,10 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
       b.area = round2(b.area + area); b.cost = round2(b.cost + cost);
       primerBuckets.set(primerCoats, b);
     }
-    for (const [fid, def] of extraDefs.entries()) {
+    for (const [fid, def] of extraDefsEff.entries()) {
       const n = Math.min(10, Math.max(0, Math.floor(Number(item.extraCoats?.[fid]) || 0)));
       if (!n) continue;
-      const rate = hathRate(n, Number(def.singleRate) || 0, Number(def.doubleRate) || 0, Number(def.tripleRate) || 0);
+      const rate = extraRateFor(n, def, wallCondition);
       const cost = round2(area * rate);
       out.extraCoats[fid] = n; out.extraCost = round2(out.extraCost + cost); finishTotal += cost; if (cur) cur.cost.finishes += cost;
       const key = `${fid}:${n}`;

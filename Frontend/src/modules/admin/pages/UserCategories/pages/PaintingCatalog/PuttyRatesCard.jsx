@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
+import { FiPlus, FiTrash2 } from 'react-icons/fi';
 import * as paintingService from '../../../../services/paintingService';
 import PacksEditor, { packsToForm, packsForSave } from './PacksEditor';
 import { Section, SaveButton, Input, Field, CoverageButton } from './ratesUi';
@@ -19,6 +20,31 @@ const hathRate = (n, a, b, c) => {
   return c * q + b;
 };
 const four = (r) => Math.round(hathRate(4, Number(r.single) || 0, Number(r.double) || 0, Number(r.triple) || 0) * 100) / 100;
+const s = (n) => String(n ?? 0);
+
+// A finish's rate set as the form keeps it: { single, double, triple, packs }.
+const rateSetToForm = (r) => ({ single: s(r?.singleRate), double: s(r?.doubleRate), triple: s(r?.tripleRate), packs: packsToForm(r?.packs) });
+const brandFinishesFromCard = (d) => {
+  const condEntry = (c) => ({
+    putty: { single: s(c?.putty?.singleRate), double: s(c?.putty?.doubleRate), triple: s(c?.putty?.tripleRate) },
+    primer: { single: s(c?.primer?.singleRate), double: s(c?.primer?.doubleRate), triple: s(c?.primer?.tripleRate) },
+    puttyPacks: packsToForm(c?.putty?.packs), primerPacks: packsToForm(c?.primer?.packs)
+  });
+  const bf = {};
+  (d.brandFinishes || []).forEach((b) => {
+    bf[String(b.brandId)] = {
+      putty: { single: s(b.putty?.singleRate), double: s(b.putty?.doubleRate), triple: s(b.putty?.tripleRate) },
+      primer: { single: s(b.primer?.singleRate), double: s(b.primer?.doubleRate), triple: s(b.primer?.tripleRate) },
+      puttyPacks: packsToForm(b.putty?.packs), primerPacks: packsToForm(b.primer?.packs),
+      fresh: condEntry(b.fresh), regular: condEntry(b.regular),
+      customFinishes: (b.customFinishes || []).map((f) => ({
+        _id: f._id, name: f.name, isActive: f.isActive !== false,
+        rate: rateSetToForm(f.rate), fresh: rateSetToForm(f.fresh), regular: rateSetToForm(f.regular)
+      }))
+    };
+  });
+  return bf;
+};
 
 const GRID = 'grid grid-cols-2 gap-3 lg:grid-cols-[minmax(9rem,1.2fr)_repeat(3,minmax(0,1fr))_6rem_2rem] lg:items-center';
 
@@ -93,37 +119,39 @@ const PuttyRatesCard = () => {
       setSeepage(s(d.seepageRatePerSqft));
       setCrack({ price: s(d.crackSealPrice), coverage: s(d.crackSealCoverageSqft) });
       setLabourIn({ seepage: s(d.seepageLabourRatePerSqft), crack: s(d.crackSealLabourRatePerSqft) });
-      const bf = {};
-      const condEntry = (c) => ({
-        putty: { single: s(c?.putty?.singleRate), double: s(c?.putty?.doubleRate), triple: s(c?.putty?.tripleRate) },
-        primer: { single: s(c?.primer?.singleRate), double: s(c?.primer?.doubleRate), triple: s(c?.primer?.tripleRate) },
-        puttyPacks: packsToForm(c?.putty?.packs), primerPacks: packsToForm(c?.primer?.packs)
-      });
-      (d.brandFinishes || []).forEach((b) => {
-        bf[String(b.brandId)] = {
-          putty: { single: s(b.putty?.singleRate), double: s(b.putty?.doubleRate), triple: s(b.putty?.tripleRate) },
-          primer: { single: s(b.primer?.singleRate), double: s(b.primer?.doubleRate), triple: s(b.primer?.tripleRate) },
-          puttyPacks: packsToForm(b.putty?.packs), primerPacks: packsToForm(b.primer?.packs),
-          fresh: condEntry(b.fresh), regular: condEntry(b.regular)
-        };
-      });
-      setBrandFinishes(bf);
+      setBrandFinishes(brandFinishesFromCard(d));
     }).catch(() => {});
   }, []);
 
   const blankCondEntry = { putty: blank, primer: blank, puttyPacks: [], primerPacks: [] };
-  const blankBrandEntry = { putty: blank, primer: blank, puttyPacks: [], primerPacks: [], fresh: blankCondEntry, regular: blankCondEntry };
+  const blankCustomFinish = { name: '', isActive: true, rate: blank, fresh: blank, regular: blank };
+  const blankBrandEntry = { putty: blank, primer: blank, puttyPacks: [], primerPacks: [], fresh: blankCondEntry, regular: blankCondEntry, customFinishes: [] };
   const brandEntry = (id) => brandFinishes[id] || blankBrandEntry;
   const setBrandEntry = (id, patch) => setBrandFinishes((m) => ({ ...m, [id]: { ...brandEntry(id), ...patch } }));
   // Patch a field of the brand's Fresh or Regular rate set (leaves the flat rate above untouched).
   const setBrandCondEntry = (id, cond, patch) => setBrandEntry(id, { [cond]: { ...(brandEntry(id)[cond] || blankCondEntry), ...patch } });
+  // Brand-wise custom finishes (e.g. a brand-specific Sealer), each with its own flat + Fresh + Regular rate.
+  const setCustomFinish = (brandId, idx, patch) => {
+    const list = [...(brandEntry(brandId).customFinishes || [])];
+    list[idx] = { ...list[idx], ...patch };
+    setBrandEntry(brandId, { customFinishes: list });
+  };
+  const addCustomFinish = (brandId) => {
+    const list = [...(brandEntry(brandId).customFinishes || []), { ...blankCustomFinish, localId: `tmp-${Date.now()}-${Math.random()}` }];
+    setBrandEntry(brandId, { customFinishes: list });
+  };
+  const removeCustomFinish = (brandId, idx) => {
+    setBrandEntry(brandId, { customFinishes: (brandEntry(brandId).customFinishes || []).filter((_, i) => i !== idx) });
+  };
 
   const crackPerSqft = Number(crack.coverage) > 0 ? Math.round(((Number(crack.price) || 0) / Number(crack.coverage)) * 100) / 100 : 0;
 
   const save = async () => {
     const brandEntries = Object.entries(brandFinishes);
+    const namedCustom = brandEntries.flatMap(([, v]) => (v.customFinishes || []).filter((f) => f.name.trim()));
     const all = [putty, primer, ...extras.filter((x) => x.name.trim()),
-      ...brandEntries.flatMap(([, v]) => [v.putty, v.primer, v.fresh?.putty || blank, v.fresh?.primer || blank, v.regular?.putty || blank, v.regular?.primer || blank])]
+      ...brandEntries.flatMap(([, v]) => [v.putty, v.primer, v.fresh?.putty || blank, v.fresh?.primer || blank, v.regular?.putty || blank, v.regular?.primer || blank]),
+      ...namedCustom.flatMap((f) => [f.rate, f.fresh, f.regular])]
       .flatMap((r) => [r.single, r.double, r.triple]).concat(seepage, crack.price, crack.coverage, labourIn.seepage, labourIn.crack);
     if (all.some((v) => v === '' || Number.isNaN(Number(v)) || Number(v) < 0)) { toast.error('Enter every rate (0 or more)'); return false; }
     if (Number(labourIn.seepage) > Number(seepage)) { toast.error('Seepage labour cannot be more than the seepage price'); return false; }
@@ -145,17 +173,24 @@ const PuttyRatesCard = () => {
             putty: { singleRate: Number(c?.putty?.single) || 0, doubleRate: Number(c?.putty?.double) || 0, tripleRate: Number(c?.putty?.triple) || 0, packs: packsForSave(c?.puttyPacks) },
             primer: { singleRate: Number(c?.primer?.single) || 0, doubleRate: Number(c?.primer?.double) || 0, tripleRate: Number(c?.primer?.triple) || 0, packs: packsForSave(c?.primerPacks) }
           });
+          const rateSetPayload = (r) => ({ singleRate: Number(r?.single) || 0, doubleRate: Number(r?.double) || 0, tripleRate: Number(r?.triple) || 0, packs: packsForSave(r?.packs) });
           return {
             brandId,
             putty: { singleRate: Number(v.putty.single) || 0, doubleRate: Number(v.putty.double) || 0, tripleRate: Number(v.putty.triple) || 0, packs: packsForSave(v.puttyPacks) },
             primer: { singleRate: Number(v.primer.single) || 0, doubleRate: Number(v.primer.double) || 0, tripleRate: Number(v.primer.triple) || 0, packs: packsForSave(v.primerPacks) },
             fresh: condPayload(v.fresh),
-            regular: condPayload(v.regular)
+            regular: condPayload(v.regular),
+            customFinishes: (v.customFinishes || []).filter((f) => f.name.trim()).map((f) => ({
+              ...(f._id ? { _id: f._id } : {}),
+              name: f.name.trim(), isActive: f.isActive !== false,
+              rate: rateSetPayload(f.rate), fresh: rateSetPayload(f.fresh), regular: rateSetPayload(f.regular)
+            }))
           };
         })
       });
       if (res.success) {
         setExtras((res.data?.extraFinishes || []).map((f) => ({ _id: f._id, name: f.name, single: String(f.singleRate), double: String(f.doubleRate), triple: String(f.tripleRate), packs: packsToForm(f.packs), isActive: f.isActive !== false })));
+        setBrandFinishes(brandFinishesFromCard(res.data || {}));
         toast.success('Rates and coverage saved');
         return true;
       }
@@ -215,6 +250,32 @@ const PuttyRatesCard = () => {
                     packs={active[activeCondition].primerPacks} onPacks={(p) => setBrandCondEntry(activeBrandId, activeCondition, { primerPacks: p })} onSavePacks={() => save()} />
                 </div>
               )}
+
+              {/* Brand-wise custom finishes (e.g. a brand-specific Sealer): added here the same way as Putty/Primer above. */}
+              <div className="divide-y divide-gray-100 border-t border-gray-100">
+                {(active.customFinishes || []).map((f, idx) => {
+                  const rateKey = activeCondition === 'flat' ? 'rate' : activeCondition;
+                  return (
+                    <div key={f._id || f.localId} className="px-5 py-3">
+                      <div className="flex items-center gap-2">
+                        <Input aria-label="Finish name" value={f.name} onChange={(e) => setCustomFinish(activeBrandId, idx, { name: e.target.value })} placeholder="e.g. Sealer" />
+                        <button type="button" onClick={() => removeCustomFinish(activeBrandId, idx)} className="shrink-0 rounded-lg p-2 text-red-400 hover:bg-red-50" title="Remove this finish">
+                          <FiTrash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <div className="-mx-5 mt-1">
+                        <FinishRow title={f.name.trim() || 'New finish'} rates={f[rateKey]} onChange={(r) => setCustomFinish(activeBrandId, idx, { [rateKey]: r })}
+                          packs={f[rateKey]?.packs} onPacks={(p) => setCustomFinish(activeBrandId, idx, { [rateKey]: { ...f[rateKey], packs: p } })} onSavePacks={() => save()} />
+                      </div>
+                    </div>
+                  );
+                })}
+                <div className="px-5 py-3">
+                  <button type="button" onClick={() => addCustomFinish(activeBrandId)} className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-bold text-blue-600 hover:bg-blue-50">
+                    <FiPlus className="w-3.5 h-3.5" /> Add finish
+                  </button>
+                </div>
+              </div>
             </>
           )}
           <div className="px-5 py-3"><SaveButton saving={saving} label="Save brand rates" onClick={save} /></div>

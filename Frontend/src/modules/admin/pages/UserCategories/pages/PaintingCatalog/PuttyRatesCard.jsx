@@ -91,6 +91,7 @@ const PuttyRatesCard = () => {
   const [labourIn, setLabourIn] = useState({ seepage: '', crack: '' }); // labour inside those prices, per sq ft
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false); // briefly shown next to a save button so the admin can see it went through
+  const [saveError, setSaveError] = useState('');
   const [brands, setBrands] = useState([]); // real brands from the Brands tab
   const [activeBrandId, setActiveBrandId] = useState('');
   // 'flat' = the brand's one rate (used when a wall has no Fresh/Regular rate of its own, or that
@@ -148,6 +149,7 @@ const PuttyRatesCard = () => {
   const crackPerSqft = Number(crack.coverage) > 0 ? Math.round(((Number(crack.price) || 0) / Number(crack.coverage)) * 100) / 100 : 0;
 
   const save = async () => {
+    setSaveError('');
     const brandEntries = Object.entries(brandFinishes);
     const namedCustom = brandEntries.flatMap(([, v]) => (v.customFinishes || []).filter((f) => f.name.trim()));
     // Fresh / Regular rates are optional — left blank, they just fall back to the flat rate above —
@@ -158,10 +160,11 @@ const PuttyRatesCard = () => {
       .flatMap((r) => [r.single, r.double, r.triple]).concat(seepage, crack.price, crack.coverage, labourIn.seepage, labourIn.crack);
     const optional = [...brandEntries.flatMap(([, v]) => [v.fresh?.putty, v.fresh?.primer, v.regular?.putty, v.regular?.primer]), ...namedCustom.flatMap((f) => [f.fresh, f.regular])]
       .filter(Boolean).flatMap((r) => [r.single, r.double, r.triple]);
-    if (all.some((v) => v === '' || Number.isNaN(Number(v)) || Number(v) < 0)) { toast.error('Enter every rate (0 or more)'); return false; }
-    if (optional.some((v) => v !== '' && (Number.isNaN(Number(v)) || Number(v) < 0))) { toast.error('A Fresh/Regular rate must be 0 or more'); return false; }
-    if (Number(labourIn.seepage) > Number(seepage)) { toast.error('Seepage labour cannot be more than the seepage price'); return false; }
-    if (Number(labourIn.crack) > crackPerSqft) { toast.error(`Crack seal labour cannot be more than its price per sq ft (₹${crackPerSqft})`); return false; }
+    const failMsg = (msg) => { setSaveError(msg); toast.error(msg); return false; };
+    if (all.some((v) => v === '' || Number.isNaN(Number(v)) || Number(v) < 0)) return failMsg('Enter every rate (0 or more)');
+    if (optional.some((v) => v !== '' && (Number.isNaN(Number(v)) || Number(v) < 0))) return failMsg('A Fresh/Regular rate must be 0 or more');
+    if (Number(labourIn.seepage) > Number(seepage)) return failMsg('Seepage labour cannot be more than the seepage price');
+    if (Number(labourIn.crack) > crackPerSqft) return failMsg(`Crack seal labour cannot be more than its price per sq ft (₹${crackPerSqft})`);
     try {
       setSaving(true);
       const res = await paintingService.updateRateCard({
@@ -268,9 +271,9 @@ const PuttyRatesCard = () => {
                       <div className="flex items-center gap-2">
                         <Input aria-label="Finish name" value={f.name} onChange={(e) => setCustomFinish(activeBrandId, idx, { name: e.target.value })} placeholder="e.g. Sealer" />
                         <button type="button" onClick={save} disabled={saving} title="Save this finish"
-                          className={`shrink-0 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-white transition-colors disabled:opacity-80 ${justSaved ? 'bg-emerald-600' : 'bg-blue-600 hover:bg-blue-700'}`}>
-                          {saving ? <FiLoader className="w-3.5 h-3.5 animate-spin" /> : justSaved ? <FiCheck className="w-3.5 h-3.5" /> : <FiSave className="w-3.5 h-3.5" />}
-                          {saving ? 'Saving…' : justSaved ? 'Saved' : 'Save'}
+                          className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold text-white transition-all duration-200 active:scale-95 cursor-pointer disabled:opacity-80 disabled:active:scale-100 ${justSaved ? 'bg-emerald-600 shadow-md shadow-emerald-600/25 scale-105' : 'bg-blue-600 hover:bg-blue-700'}`}>
+                          {saving ? <FiLoader className="w-3.5 h-3.5 animate-spin" /> : justSaved ? <FiCheck className="w-3.5 h-3.5 animate-bounce" /> : <FiSave className="w-3.5 h-3.5" />}
+                          {saving ? 'Saving…' : justSaved ? 'Saved!' : 'Save'}
                         </button>
                         <button type="button" onClick={() => removeCustomFinish(activeBrandId, idx)} className="shrink-0 rounded-lg p-2 text-red-400 hover:bg-red-50" title="Remove this finish">
                           <FiTrash2 className="w-4 h-4" />
@@ -291,16 +294,17 @@ const PuttyRatesCard = () => {
               </div>
             </>
           )}
-          <div className="px-5 py-3 flex items-center gap-3">
-            <SaveButton saving={saving} label="Save brand rates" onClick={save} />
-            {justSaved && <span className="inline-flex items-center gap-1 text-[12px] font-bold text-emerald-600"><FiCheck className="w-3.5 h-3.5" /> Saved</span>}
+          <div className="px-5 py-3 flex flex-wrap items-center gap-3">
+            <SaveButton saving={saving} saved={justSaved} label="Save brand rates" onClick={save} />
+            {justSaved && <span className="inline-flex items-center gap-1 text-[12px] font-bold text-emerald-600 animate-pulse"><FiCheck className="w-3.5 h-3.5" /> Changes saved</span>}
+            {saveError && <span className="text-[12px] font-semibold text-red-600">{saveError}</span>}
           </div>
         </Section>
       )}
 
       <Section title="Seepage & crack seal"
         description="Charged when the vendor marks seepage on a wall and enters the damp patch and the crack-seal area."
-        footer={<SaveButton saving={saving} label="Save rates" onClick={save} />}>
+        footer={<SaveButton saving={saving} saved={justSaved} label="Save rates" onClick={save} />}>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Field label="Seepage treatment (price)">
             <Input type="number" min="0" step="0.5" prefix="₹" suffix="/ sq ft" value={seepage} onChange={(e) => setSeepage(e.target.value)} />

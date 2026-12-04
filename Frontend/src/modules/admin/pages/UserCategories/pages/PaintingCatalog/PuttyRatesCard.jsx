@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
-import { FiPlus, FiTrash2, FiCheck } from 'react-icons/fi';
+import { FiPlus, FiTrash2, FiCheck, FiSave } from 'react-icons/fi';
 import * as paintingService from '../../../../services/paintingService';
 import PacksEditor, { packsToForm, packsForSave } from './PacksEditor';
 import { Section, SaveButton, Input, Field, CoverageButton } from './ratesUi';
@@ -150,11 +150,16 @@ const PuttyRatesCard = () => {
   const save = async () => {
     const brandEntries = Object.entries(brandFinishes);
     const namedCustom = brandEntries.flatMap(([, v]) => (v.customFinishes || []).filter((f) => f.name.trim()));
+    // Fresh / Regular rates are optional — left blank, they just fall back to the flat rate above —
+    // so only the flat/default rates (and a blank there is 0, same as a brand never touched) are required.
     const all = [putty, primer, ...extras.filter((x) => x.name.trim()),
-      ...brandEntries.flatMap(([, v]) => [v.putty, v.primer, v.fresh?.putty || blank, v.fresh?.primer || blank, v.regular?.putty || blank, v.regular?.primer || blank]),
-      ...namedCustom.flatMap((f) => [f.rate, f.fresh, f.regular])]
+      ...brandEntries.flatMap(([, v]) => [v.putty, v.primer]),
+      ...namedCustom.map((f) => f.rate)]
       .flatMap((r) => [r.single, r.double, r.triple]).concat(seepage, crack.price, crack.coverage, labourIn.seepage, labourIn.crack);
+    const optional = [...brandEntries.flatMap(([, v]) => [v.fresh?.putty, v.fresh?.primer, v.regular?.putty, v.regular?.primer]), ...namedCustom.flatMap((f) => [f.fresh, f.regular])]
+      .filter(Boolean).flatMap((r) => [r.single, r.double, r.triple]);
     if (all.some((v) => v === '' || Number.isNaN(Number(v)) || Number(v) < 0)) { toast.error('Enter every rate (0 or more)'); return false; }
+    if (optional.some((v) => v !== '' && (Number.isNaN(Number(v)) || Number(v) < 0))) { toast.error('A Fresh/Regular rate must be 0 or more'); return false; }
     if (Number(labourIn.seepage) > Number(seepage)) { toast.error('Seepage labour cannot be more than the seepage price'); return false; }
     if (Number(labourIn.crack) > crackPerSqft) { toast.error(`Crack seal labour cannot be more than its price per sq ft (₹${crackPerSqft})`); return false; }
     try {
@@ -262,10 +267,17 @@ const PuttyRatesCard = () => {
                     <div key={f._id || f.localId} className="px-5 py-3">
                       <div className="flex items-center gap-2">
                         <Input aria-label="Finish name" value={f.name} onChange={(e) => setCustomFinish(activeBrandId, idx, { name: e.target.value })} placeholder="e.g. Sealer" />
+                        <button type="button" onClick={save} disabled={saving} title="Save this finish"
+                          className="shrink-0 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-white disabled:opacity-60 bg-blue-600 hover:bg-blue-700">
+                          <FiSave className="w-3.5 h-3.5" /> {saving ? '…' : 'Save'}
+                        </button>
                         <button type="button" onClick={() => removeCustomFinish(activeBrandId, idx)} className="shrink-0 rounded-lg p-2 text-red-400 hover:bg-red-50" title="Remove this finish">
                           <FiTrash2 className="w-4 h-4" />
                         </button>
                       </div>
+                      {justSaved && (
+                        <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600"><FiCheck className="w-3 h-3" /> Saved</span>
+                      )}
                       <div className="-mx-5 mt-1">
                         <FinishRow title={f.name.trim() || 'New finish'} rates={f[rateKey]} onChange={(r) => setCustomFinish(activeBrandId, idx, { [rateKey]: r })}
                           packs={f[rateKey]?.packs} onPacks={(p) => setCustomFinish(activeBrandId, idx, { [rateKey]: { ...f[rateKey], packs: p } })} onSavePacks={() => save()} />
@@ -273,12 +285,10 @@ const PuttyRatesCard = () => {
                     </div>
                   );
                 })}
-                <div className="flex flex-wrap items-center gap-3 px-5 py-3">
+                <div className="px-5 py-3">
                   <button type="button" onClick={() => addCustomFinish(activeBrandId)} className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-bold text-blue-600 hover:bg-blue-50">
                     <FiPlus className="w-3.5 h-3.5" /> Add finish
                   </button>
-                  <SaveButton saving={saving} label="Save brand rates" onClick={save} />
-                  {justSaved && <span className="inline-flex items-center gap-1 text-[12px] font-bold text-emerald-600"><FiCheck className="w-3.5 h-3.5" /> Saved</span>}
                 </div>
               </div>
             </>

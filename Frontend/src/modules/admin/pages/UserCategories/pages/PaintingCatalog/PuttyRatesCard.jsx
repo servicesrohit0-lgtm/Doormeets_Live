@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
-import { FiPlus, FiTrash2 } from 'react-icons/fi';
+import { FiPlus, FiTrash2, FiCheck } from 'react-icons/fi';
 import * as paintingService from '../../../../services/paintingService';
 import PacksEditor, { packsToForm, packsForSave } from './PacksEditor';
 import { Section, SaveButton, Input, Field, CoverageButton } from './ratesUi';
@@ -90,6 +90,7 @@ const PuttyRatesCard = () => {
   const [crack, setCrack] = useState({ price: '', coverage: '' }); // crack seal: ₹ per pack, and the sq ft one pack covers
   const [labourIn, setLabourIn] = useState({ seepage: '', crack: '' }); // labour inside those prices, per sq ft
   const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false); // briefly shown next to a save button so the admin can see it went through
   const [brands, setBrands] = useState([]); // real brands from the Brands tab
   const [activeBrandId, setActiveBrandId] = useState('');
   // 'flat' = the brand's one rate (used when a wall has no Fresh/Regular rate of its own, or that
@@ -192,6 +193,8 @@ const PuttyRatesCard = () => {
         setExtras((res.data?.extraFinishes || []).map((f) => ({ _id: f._id, name: f.name, single: String(f.singleRate), double: String(f.doubleRate), triple: String(f.tripleRate), packs: packsToForm(f.packs), isActive: f.isActive !== false })));
         setBrandFinishes(brandFinishesFromCard(res.data || {}));
         toast.success('Rates and coverage saved');
+        setJustSaved(true);
+        setTimeout(() => setJustSaved(false), 2500);
         return true;
       }
       toast.error(res.message || 'Could not save');
@@ -270,15 +273,20 @@ const PuttyRatesCard = () => {
                     </div>
                   );
                 })}
-                <div className="px-5 py-3">
+                <div className="flex flex-wrap items-center gap-3 px-5 py-3">
                   <button type="button" onClick={() => addCustomFinish(activeBrandId)} className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-bold text-blue-600 hover:bg-blue-50">
                     <FiPlus className="w-3.5 h-3.5" /> Add finish
                   </button>
+                  <SaveButton saving={saving} label="Save brand rates" onClick={save} />
+                  {justSaved && <span className="inline-flex items-center gap-1 text-[12px] font-bold text-emerald-600"><FiCheck className="w-3.5 h-3.5" /> Saved</span>}
                 </div>
               </div>
             </>
           )}
-          <div className="px-5 py-3"><SaveButton saving={saving} label="Save brand rates" onClick={save} /></div>
+          <div className="px-5 py-3 flex items-center gap-3">
+            <SaveButton saving={saving} label="Save brand rates" onClick={save} />
+            {justSaved && <span className="inline-flex items-center gap-1 text-[12px] font-bold text-emerald-600"><FiCheck className="w-3.5 h-3.5" /> Saved</span>}
+          </div>
         </Section>
       )}
 

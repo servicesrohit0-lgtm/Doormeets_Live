@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
-import { FiPlus, FiTrash2, FiCheck, FiSave } from 'react-icons/fi';
+import { FiPlus, FiTrash2, FiCheck, FiSave, FiLoader } from 'react-icons/fi';
 import * as paintingService from '../../../../services/paintingService';
 import PacksEditor, { packsToForm, packsForSave } from './PacksEditor';
 import { Section, SaveButton, Input, Field, CoverageButton } from './ratesUi';
@@ -268,16 +268,14 @@ const PuttyRatesCard = () => {
                       <div className="flex items-center gap-2">
                         <Input aria-label="Finish name" value={f.name} onChange={(e) => setCustomFinish(activeBrandId, idx, { name: e.target.value })} placeholder="e.g. Sealer" />
                         <button type="button" onClick={save} disabled={saving} title="Save this finish"
-                          className="shrink-0 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-white disabled:opacity-60 bg-blue-600 hover:bg-blue-700">
-                          <FiSave className="w-3.5 h-3.5" /> {saving ? '…' : 'Save'}
+                          className={`shrink-0 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-white transition-colors disabled:opacity-80 ${justSaved ? 'bg-emerald-600' : 'bg-blue-600 hover:bg-blue-700'}`}>
+                          {saving ? <FiLoader className="w-3.5 h-3.5 animate-spin" /> : justSaved ? <FiCheck className="w-3.5 h-3.5" /> : <FiSave className="w-3.5 h-3.5" />}
+                          {saving ? 'Saving…' : justSaved ? 'Saved' : 'Save'}
                         </button>
                         <button type="button" onClick={() => removeCustomFinish(activeBrandId, idx)} className="shrink-0 rounded-lg p-2 text-red-400 hover:bg-red-50" title="Remove this finish">
                           <FiTrash2 className="w-4 h-4" />
                         </button>
                       </div>
-                      {justSaved && (
-                        <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600"><FiCheck className="w-3 h-3" /> Saved</span>
-                      )}
                       <div className="-mx-5 mt-1">
                         <FinishRow title={f.name.trim() || 'New finish'} rates={f[rateKey]} onChange={(r) => setCustomFinish(activeBrandId, idx, { [rateKey]: r })}
                           packs={f[rateKey]?.packs} onPacks={(p) => setCustomFinish(activeBrandId, idx, { [rateKey]: { ...f[rateKey], packs: p } })} onSavePacks={() => save()} />

@@ -34,6 +34,8 @@ const rateCardSchema = new mongoose.Schema({
   brandFinishes: [{
     _id: false,
     brandId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaintBrand', required: true },
+    // Legacy flat rates: used when the wall's condition is not FRESH/REGULAR, or when the
+    // condition-specific set below is blank (further fallback).
     putty: {
       singleRate: { type: Number, default: 0, min: 0 },
       doubleRate: { type: Number, default: 0, min: 0 },
@@ -45,6 +47,37 @@ const rateCardSchema = new mongoose.Schema({
       doubleRate: { type: Number, default: 0, min: 0 },
       tripleRate: { type: Number, default: 0, min: 0 },
       packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] }
+    },
+    // FRESH (new wall, never painted) and REGULAR (repaint) each have their own putty/primer rate set.
+    // A wall carries its own condition (wallCondition); a blank rate here falls back to the flat
+    // putty/primer above.
+    fresh: {
+      putty: {
+        singleRate: { type: Number, default: 0, min: 0 },
+        doubleRate: { type: Number, default: 0, min: 0 },
+        tripleRate: { type: Number, default: 0, min: 0 },
+        packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] }
+      },
+      primer: {
+        singleRate: { type: Number, default: 0, min: 0 },
+        doubleRate: { type: Number, default: 0, min: 0 },
+        tripleRate: { type: Number, default: 0, min: 0 },
+        packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] }
+      }
+    },
+    regular: {
+      putty: {
+        singleRate: { type: Number, default: 0, min: 0 },
+        doubleRate: { type: Number, default: 0, min: 0 },
+        tripleRate: { type: Number, default: 0, min: 0 },
+        packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] }
+      },
+      primer: {
+        singleRate: { type: Number, default: 0, min: 0 },
+        doubleRate: { type: Number, default: 0, min: 0 },
+        tripleRate: { type: Number, default: 0, min: 0 },
+        packs: { type: [{ _id: false, size: { type: Number, min: 0 }, unit: { type: String, enum: ['L', 'ml', 'kg', 'g'] }, coverageSqft: { type: Number, min: 0 } }], default: [] }
+      }
     }
   }],
   // Any other finish the admin adds (Sealer, Texture base ...): the vendor picks its hath per wall like putty.

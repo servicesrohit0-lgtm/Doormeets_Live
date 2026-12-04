@@ -66,7 +66,10 @@ const PuttyRatesCard = () => {
   const [saving, setSaving] = useState(false);
   const [brands, setBrands] = useState([]); // real brands from the Brands tab
   const [activeBrandId, setActiveBrandId] = useState('');
-  const [brandFinishes, setBrandFinishes] = useState({}); // brandId -> { putty: {single,double,triple}, primer: {...}, puttyPacks: [], primerPacks: [] }
+  // 'flat' = the brand's one rate (used when a wall has no Fresh/Regular rate of its own, or that
+  // condition's rate is blank); 'fresh' / 'regular' = the condition-specific rate the vendor picks per wall.
+  const [activeCondition, setActiveCondition] = useState('flat');
+  const [brandFinishes, setBrandFinishes] = useState({}); // brandId -> { putty, primer, puttyPacks, primerPacks, fresh: {putty, primer, puttyPacks, primerPacks}, regular: {...} }
 
   useEffect(() => {
     paintingService.getBrands({ limit: 100 }).then((r) => {
@@ -91,26 +94,36 @@ const PuttyRatesCard = () => {
       setCrack({ price: s(d.crackSealPrice), coverage: s(d.crackSealCoverageSqft) });
       setLabourIn({ seepage: s(d.seepageLabourRatePerSqft), crack: s(d.crackSealLabourRatePerSqft) });
       const bf = {};
+      const condEntry = (c) => ({
+        putty: { single: s(c?.putty?.singleRate), double: s(c?.putty?.doubleRate), triple: s(c?.putty?.tripleRate) },
+        primer: { single: s(c?.primer?.singleRate), double: s(c?.primer?.doubleRate), triple: s(c?.primer?.tripleRate) },
+        puttyPacks: packsToForm(c?.putty?.packs), primerPacks: packsToForm(c?.primer?.packs)
+      });
       (d.brandFinishes || []).forEach((b) => {
         bf[String(b.brandId)] = {
           putty: { single: s(b.putty?.singleRate), double: s(b.putty?.doubleRate), triple: s(b.putty?.tripleRate) },
           primer: { single: s(b.primer?.singleRate), double: s(b.primer?.doubleRate), triple: s(b.primer?.tripleRate) },
-          puttyPacks: packsToForm(b.putty?.packs), primerPacks: packsToForm(b.primer?.packs)
+          puttyPacks: packsToForm(b.putty?.packs), primerPacks: packsToForm(b.primer?.packs),
+          fresh: condEntry(b.fresh), regular: condEntry(b.regular)
         };
       });
       setBrandFinishes(bf);
     }).catch(() => {});
   }, []);
 
-  const blankBrandEntry = { putty: blank, primer: blank, puttyPacks: [], primerPacks: [] };
+  const blankCondEntry = { putty: blank, primer: blank, puttyPacks: [], primerPacks: [] };
+  const blankBrandEntry = { putty: blank, primer: blank, puttyPacks: [], primerPacks: [], fresh: blankCondEntry, regular: blankCondEntry };
   const brandEntry = (id) => brandFinishes[id] || blankBrandEntry;
   const setBrandEntry = (id, patch) => setBrandFinishes((m) => ({ ...m, [id]: { ...brandEntry(id), ...patch } }));
+  // Patch a field of the brand's Fresh or Regular rate set (leaves the flat rate above untouched).
+  const setBrandCondEntry = (id, cond, patch) => setBrandEntry(id, { [cond]: { ...(brandEntry(id)[cond] || blankCondEntry), ...patch } });
 
   const crackPerSqft = Number(crack.coverage) > 0 ? Math.round(((Number(crack.price) || 0) / Number(crack.coverage)) * 100) / 100 : 0;
 
   const save = async () => {
     const brandEntries = Object.entries(brandFinishes);
-    const all = [putty, primer, ...extras.filter((x) => x.name.trim()), ...brandEntries.flatMap(([, v]) => [v.putty, v.primer])]
+    const all = [putty, primer, ...extras.filter((x) => x.name.trim()),
+      ...brandEntries.flatMap(([, v]) => [v.putty, v.primer, v.fresh?.putty || blank, v.fresh?.primer || blank, v.regular?.putty || blank, v.regular?.primer || blank])]
       .flatMap((r) => [r.single, r.double, r.triple]).concat(seepage, crack.price, crack.coverage, labourIn.seepage, labourIn.crack);
     if (all.some((v) => v === '' || Number.isNaN(Number(v)) || Number(v) < 0)) { toast.error('Enter every rate (0 or more)'); return false; }
     if (Number(labourIn.seepage) > Number(seepage)) { toast.error('Seepage labour cannot be more than the seepage price'); return false; }
@@ -127,11 +140,19 @@ const PuttyRatesCard = () => {
         extraFinishes: extras.filter((x) => x.name.trim()).map((x) => ({
           ...(x._id ? { _id: x._id } : {}), name: x.name.trim(), singleRate: Number(x.single), doubleRate: Number(x.double), tripleRate: Number(x.triple), packs: packsForSave(x.packs), isActive: x.isActive !== false
         })),
-        brandFinishes: brandEntries.map(([brandId, v]) => ({
-          brandId,
-          putty: { singleRate: Number(v.putty.single) || 0, doubleRate: Number(v.putty.double) || 0, tripleRate: Number(v.putty.triple) || 0, packs: packsForSave(v.puttyPacks) },
-          primer: { singleRate: Number(v.primer.single) || 0, doubleRate: Number(v.primer.double) || 0, tripleRate: Number(v.primer.triple) || 0, packs: packsForSave(v.primerPacks) }
-        }))
+        brandFinishes: brandEntries.map(([brandId, v]) => {
+          const condPayload = (c) => ({
+            putty: { singleRate: Number(c?.putty?.single) || 0, doubleRate: Number(c?.putty?.double) || 0, tripleRate: Number(c?.putty?.triple) || 0, packs: packsForSave(c?.puttyPacks) },
+            primer: { singleRate: Number(c?.primer?.single) || 0, doubleRate: Number(c?.primer?.double) || 0, tripleRate: Number(c?.primer?.triple) || 0, packs: packsForSave(c?.primerPacks) }
+          });
+          return {
+            brandId,
+            putty: { singleRate: Number(v.putty.single) || 0, doubleRate: Number(v.putty.double) || 0, tripleRate: Number(v.putty.triple) || 0, packs: packsForSave(v.puttyPacks) },
+            primer: { singleRate: Number(v.primer.single) || 0, doubleRate: Number(v.primer.double) || 0, tripleRate: Number(v.primer.triple) || 0, packs: packsForSave(v.primerPacks) },
+            fresh: condPayload(v.fresh),
+            regular: condPayload(v.regular)
+          };
+        })
       });
       if (res.success) {
         setExtras((res.data?.extraFinishes || []).map((f) => ({ _id: f._id, name: f.name, single: String(f.singleRate), double: String(f.doubleRate), triple: String(f.tripleRate), packs: packsToForm(f.packs), isActive: f.isActive !== false })));
@@ -165,12 +186,36 @@ const PuttyRatesCard = () => {
             ))}
           </div>
           {activeBrandId && (
-            <div className="divide-y divide-gray-100">
-              <FinishRow title="Putty" rates={active.putty} onChange={(r) => setBrandEntry(activeBrandId, { putty: r })}
-                packs={active.puttyPacks} onPacks={(p) => setBrandEntry(activeBrandId, { puttyPacks: p })} onSavePacks={() => save()} unit="kg" />
-              <FinishRow title="Primer" rates={active.primer} onChange={(r) => setBrandEntry(activeBrandId, { primer: r })}
-                packs={active.primerPacks} onPacks={(p) => setBrandEntry(activeBrandId, { primerPacks: p })} onSavePacks={() => save()} />
-            </div>
+            <>
+              <div className="flex flex-wrap gap-1.5 px-5 pt-3">
+                {[['flat', 'Default'], ['fresh', 'Fresh'], ['regular', 'Regular']].map(([key, label]) => (
+                  <button key={key} type="button" onClick={() => setActiveCondition(key)}
+                    className={`rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${activeCondition === key ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="px-5 pt-1.5 text-[11px] text-gray-400">
+                {activeCondition === 'flat' ? 'Used when the vendor has not marked a wall Fresh or Regular, or that rate below is blank.'
+                  : activeCondition === 'fresh' ? "The vendor's \"Fresh\" wall rate — a blank field here falls back to Default above."
+                  : "The vendor's \"Regular\" wall rate — a blank field here falls back to Default above."}
+              </p>
+              {activeCondition === 'flat' ? (
+                <div className="divide-y divide-gray-100">
+                  <FinishRow title="Putty" rates={active.putty} onChange={(r) => setBrandEntry(activeBrandId, { putty: r })}
+                    packs={active.puttyPacks} onPacks={(p) => setBrandEntry(activeBrandId, { puttyPacks: p })} onSavePacks={() => save()} unit="kg" />
+                  <FinishRow title="Primer" rates={active.primer} onChange={(r) => setBrandEntry(activeBrandId, { primer: r })}
+                    packs={active.primerPacks} onPacks={(p) => setBrandEntry(activeBrandId, { primerPacks: p })} onSavePacks={() => save()} />
+                </div>
+              ) : (
+                <div className="divide-y divide-gray-100">
+                  <FinishRow title="Putty" rates={active[activeCondition].putty} onChange={(r) => setBrandCondEntry(activeBrandId, activeCondition, { putty: r })}
+                    packs={active[activeCondition].puttyPacks} onPacks={(p) => setBrandCondEntry(activeBrandId, activeCondition, { puttyPacks: p })} onSavePacks={() => save()} unit="kg" />
+                  <FinishRow title="Primer" rates={active[activeCondition].primer} onChange={(r) => setBrandCondEntry(activeBrandId, activeCondition, { primer: r })}
+                    packs={active[activeCondition].primerPacks} onPacks={(p) => setBrandCondEntry(activeBrandId, activeCondition, { primerPacks: p })} onSavePacks={() => save()} />
+                </div>
+              )}
+            </>
           )}
           <div className="px-5 py-3"><SaveButton saving={saving} label="Save brand rates" onClick={save} /></div>
         </Section>

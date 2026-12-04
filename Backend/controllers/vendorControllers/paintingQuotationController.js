@@ -81,6 +81,19 @@ exports.getColors = async (req, res) => {
     const bf = req.query.brandId ? (card.brandFinishes || []).find((b) => String(b.brandId) === String(req.query.brandId)) : null;
     const puttySingle = bf?.putty?.singleRate || card.puttySingleRate || 0;
     const primerSingle = bf?.primer?.singleRate || card.primerSingleRate || card.primerRate || 0;
+    // FRESH / REGULAR condition-specific rate sets: a blank rate falls back to the brand's flat
+    // rate above, then the global one — same fallback chain the pricing engine uses.
+    const conditionSet = (kind, cond) => {
+      const cf = bf?.[cond]?.[kind];
+      const flat = kind === 'putty' ? { single: puttySingle, double: bf?.putty?.doubleRate || card.puttyDoubleRate || 0, triple: bf?.putty?.tripleRate || card.puttyTripleRate || 0 }
+        : { single: primerSingle, double: bf?.primer?.doubleRate || card.primerDoubleRate || primerSingle * 2, triple: bf?.primer?.tripleRate || card.primerTripleRate || primerSingle * 3 };
+      const single = cf?.singleRate || flat.single;
+      return {
+        single,
+        double: cf?.doubleRate || (cf?.singleRate ? single * 2 : flat.double),
+        triple: cf?.tripleRate || (cf?.singleRate ? single * 3 : flat.triple)
+      };
+    };
     res.json({
       success: true, data: colors,
       putty: {
@@ -94,6 +107,8 @@ exports.getColors = async (req, res) => {
         double: bf?.primer?.doubleRate || card.primerDoubleRate || primerSingle * 2,
         triple: bf?.primer?.tripleRate || card.primerTripleRate || primerSingle * 3
       },
+      fresh: { putty: conditionSet('putty', 'fresh'), primer: conditionSet('primer', 'fresh') },
+      regular: { putty: conditionSet('putty', 'regular'), primer: conditionSet('primer', 'regular') },
       extraFinishes: (card.extraFinishes || []).filter((f) => f.isActive !== false)
         .map((f) => ({ _id: f._id, name: f.name, single: f.singleRate || 0, double: f.doubleRate || 0, triple: f.tripleRate || 0 }))
     });

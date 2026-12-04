@@ -87,8 +87,8 @@ const Swatch = ({ color, size = 'w-9 h-9' }) => (
 // Putty / primer / finishes: 1, 2 and 3 coats have their own rate; 4 or more = the 3-coat rate + the 1-coat rate for each coat beyond 3.
 // which coats are done: 1 -> "1st coat", 2 -> "1st + 2nd coat"
 const coatWords = (n) => (n === 1 ? '1st coat' : n === 2 ? '1st + 2nd coat' : n === 3 ? '1st, 2nd & 3rd coat' : `${n} coats`);
-const FINISH_KEYS = ['puttyCoats', 'primerCoats', 'extraCoats', 'paintCoats', 'colorId'];
-const pickFinish = (x) => ({ puttyCoats: x?.puttyCoats || 0, primerCoats: x?.primerCoats || 0, extraCoats: x?.extraCoats || {}, paintCoats: x?.paintCoats || 2, colorId: x?.colorId || null });
+const FINISH_KEYS = ['puttyCoats', 'primerCoats', 'extraCoats', 'paintCoats', 'colorId', 'wallCondition'];
+const pickFinish = (x) => ({ puttyCoats: x?.puttyCoats || 0, primerCoats: x?.primerCoats || 0, extraCoats: x?.extraCoats || {}, paintCoats: x?.paintCoats || 2, colorId: x?.colorId || null, wallCondition: x?.wallCondition === 'FRESH' ? 'FRESH' : 'REGULAR' });
 const coatRateFor = (n, p = {}) => {
   const r1 = Number(p.single) || 0; const r2 = Number(p.double) || 0; const r3 = Number(p.triple) || 0;
   if (!n || n < 1) return 0;
@@ -420,14 +420,24 @@ const ColorPicker = ({ colors, value, onPick, onClose }) => {
   return createPortal(sheet, document.body);
 };
 
-const FinishRow = ({ title, areaSqft, item, onChange, colors, putty, primer, extraFinishes, readOnly, canToggle, noColor }) => {
+// A condition (Fresh/Regular)'s rate set, field by field, falls back to the brand's flat rate when blank.
+const condRateSet = (flat, cond) => ({
+  single: Number(cond?.single) > 0 ? cond.single : flat.single,
+  double: Number(cond?.double) > 0 ? cond.double : flat.double,
+  triple: Number(cond?.triple) > 0 ? cond.triple : flat.triple
+});
+
+const FinishRow = ({ title, areaSqft, item, onChange, colors, putty, primer, fresh, regular, extraFinishes, readOnly, canToggle, noColor }) => {
   const [picking, setPicking] = useState(false);
   const color = colors.find((c) => String(c._id) === String(item.colorId || ''));
   const painted = item.paintingRequired !== false;
-  const puttyRate = puttyRateFor(Number(item.puttyCoats) || 0, putty);
+  const wallCondition = item.wallCondition === 'FRESH' ? 'FRESH' : 'REGULAR';
+  const effPutty = wallCondition === 'FRESH' ? condRateSet(putty, fresh?.putty) : condRateSet(putty, regular?.putty);
+  const effPrimer = wallCondition === 'FRESH' ? condRateSet(primer, fresh?.primer) : condRateSet(primer, regular?.primer);
+  const puttyRate = puttyRateFor(Number(item.puttyCoats) || 0, effPutty);
   const puttyCoats = Number(item.puttyCoats) || 0;
   const primerCoats = Number(item.primerCoats) || 0;
-  const primerRate = coatRateFor(primerCoats, primer);
+  const primerRate = coatRateFor(primerCoats, effPrimer);
   return (
     <div className={`rounded-xl border p-3 ${painted ? 'border-gray-100 bg-gray-50/60' : 'border-dashed border-gray-200 bg-white opacity-70'}`}>
       <div className="flex items-center justify-between gap-2">
@@ -444,7 +454,11 @@ const FinishRow = ({ title, areaSqft, item, onChange, colors, putty, primer, ext
 
       {painted && (
         <div className="mt-2 divide-y divide-gray-100">
-          <FinishLine label="Putty" note={puttyCoats > 0 ? `${coatWords(puttyCoats)} of putty · ₹${puttyRate}/sq ft${puttyCoats > 3 ? ` (3 coats ₹${putty.triple || 0} + ${puttyCoats - 3} × 1 coat ₹${putty.single || 0})` : ''}` : 'Not needed'}>
+          <FinishLine label="Wall condition" note="Picks which putty/primer rate applies to this wall">
+            <Segmented value={wallCondition} options={[{ value: 'FRESH', label: 'Fresh' }, { value: 'REGULAR', label: 'Regular' }]}
+              disabled={readOnly} onChange={(v) => onChange({ ...item, wallCondition: v })} />
+          </FinishLine>
+          <FinishLine label="Putty" note={puttyCoats > 0 ? `${coatWords(puttyCoats)} of putty · ₹${puttyRate}/sq ft${puttyCoats > 3 ? ` (3 coats ₹${effPutty.triple || 0} + ${puttyCoats - 3} × 1 coat ₹${effPutty.single || 0})` : ''}` : 'Not needed'}>
             <Stepper disabled={readOnly} value={puttyCoats} max={10} onChange={(n) => onChange({ ...item, puttyCoats: n })} />
           </FinishLine>
           <FinishLine label="Primer" note={primerCoats > 0 ? `${coatWords(primerCoats)} of primer · ₹${primerRate}/sq ft` : 'Not needed'}>
@@ -482,7 +496,7 @@ const FinishRow = ({ title, areaSqft, item, onChange, colors, putty, primer, ext
   );
 };
 
-const FinishRoom = ({ room, onChange, colors, putty, primer, extraFinishes, readOnly }) => {
+const FinishRoom = ({ room, onChange, colors, putty, primer, fresh, regular, extraFinishes, readOnly }) => {
   const [open, setOpen] = useState(true);
   const walls = room.walls.filter(isMeasured);
   const ceiling = room.ceiling || {};
@@ -524,14 +538,14 @@ const FinishRoom = ({ room, onChange, colors, putty, primer, extraFinishes, read
 
           {roomWise ? (
             <FinishRow title={`${room.name} — all walls${hasCeiling ? ' + ceiling' : ''}`} areaSqft={roomArea(room)} item={room.finish || pickFinish(walls[0])}
-              colors={colors} putty={putty} primer={primer} extraFinishes={extraFinishes} readOnly={readOnly} onChange={(next) => onChange(applyRoomFinish(next))} />
+              colors={colors} putty={putty} primer={primer} fresh={fresh} regular={regular} extraFinishes={extraFinishes} readOnly={readOnly} onChange={(next) => onChange(applyRoomFinish(next))} />
           ) : (
             <>
               {walls.map((w) => (
-                <FinishRow key={w._localId} title={w.name} areaSqft={wallNet(w)} item={w} colors={colors} putty={putty} primer={primer} extraFinishes={extraFinishes} readOnly={readOnly} canToggle onChange={(next) => setWall(w._localId, next)} />
+                <FinishRow key={w._localId} title={w.name} areaSqft={wallNet(w)} item={w} colors={colors} putty={putty} primer={primer} fresh={fresh} regular={regular} extraFinishes={extraFinishes} readOnly={readOnly} canToggle onChange={(next) => setWall(w._localId, next)} />
               ))}
               {hasCeiling && (
-                <FinishRow title="Ceiling" areaSqft={ceilingGross(room)} item={ceiling} colors={colors} putty={putty} primer={primer} extraFinishes={extraFinishes} readOnly={readOnly} canToggle onChange={setCeiling} />
+                <FinishRow title="Ceiling" areaSqft={ceilingGross(room)} item={ceiling} colors={colors} putty={putty} primer={primer} fresh={fresh} regular={regular} extraFinishes={extraFinishes} readOnly={readOnly} canToggle onChange={setCeiling} />
               )}
             </>
           )}
@@ -691,7 +705,7 @@ const SectionTitle = ({ children, hint }) => (
  * Back / sides, and any more the vendor adds) and its putty / primer / paint coats. The paint AND the
  * labour come from that exterior paint; putty and primer cost the same as inside.
  */
-const ExteriorSection = ({ block, paints, putty, primer, extras, readOnly, onChange, onRemove, priced }) => {
+const ExteriorSection = ({ block, paints, putty, primer, fresh, regular, extras, readOnly, onChange, onRemove, priced }) => {
   const faces = block.walls || [];
   const totalArea = roomArea(block);
   const setFace = (id, next) => onChange({ ...block, walls: faces.map((w) => (w._localId === id ? next : w)) });
@@ -749,7 +763,7 @@ const ExteriorSection = ({ block, paints, putty, primer, extras, readOnly, onCha
           {faces.filter(isMeasured).length === 0 ? (
             <p className="text-xs text-gray-400 bg-white rounded-2xl border border-gray-200 px-4 py-6 text-center">Enter a size above first.</p>
           ) : faces.filter(isMeasured).map((w) => (
-            <FinishRow key={w._localId} title={w.name} areaSqft={wallNet(w)} item={w} colors={colors} putty={putty} primer={primer} extraFinishes={[]}
+            <FinishRow key={w._localId} title={w.name} areaSqft={wallNet(w)} item={w} colors={colors} putty={putty} primer={primer} fresh={fresh} regular={regular} extraFinishes={[]}
               readOnly={readOnly} canToggle noColor={!colors.length} onChange={(next) => setFace(w._localId, next)} />
           ))}
         </div>
@@ -815,6 +829,9 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
   const [colors, setColors] = useState([]);
   const [putty, setPutty] = useState({ single: 0, double: 0, triple: 0 });
   const [primer, setPrimer] = useState({ single: 0, double: 0, triple: 0 });
+  // Fresh (new wall) / Regular (repaint) rate sets for this brand — a blank one falls back to putty/primer above.
+  const [fresh, setFresh] = useState({ putty: { single: 0, double: 0, triple: 0 }, primer: { single: 0, double: 0, triple: 0 } });
+  const [regular, setRegular] = useState({ putty: { single: 0, double: 0, triple: 0 }, primer: { single: 0, double: 0, triple: 0 } });
   const [extraFinishes, setExtraFinishes] = useState([]);
   const [extras, setExtras] = useState({ seepageRatePerSqft: 0, addOns: [] });
   const [pickedAddOns, setPickedAddOns] = useState([]);
@@ -921,7 +938,15 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
   // the colours of the chosen brand (+ the putty rates)
   useEffect(() => {
     let alive = true;
-    getPaintColors(brandId).then((r) => { if (alive && r?.success) { setColors(r.data || []); setPutty(r.putty || { single: 0, double: 0, triple: 0 }); setPrimer(r.primer || { single: 0, double: 0, triple: 0 }); setExtraFinishes(r.extraFinishes || []); } }).catch(() => {});
+    getPaintColors(brandId).then((r) => {
+      if (!alive || !r?.success) return;
+      setColors(r.data || []);
+      setPutty(r.putty || { single: 0, double: 0, triple: 0 });
+      setPrimer(r.primer || { single: 0, double: 0, triple: 0 });
+      setFresh(r.fresh || { putty: { single: 0, double: 0, triple: 0 }, primer: { single: 0, double: 0, triple: 0 } });
+      setRegular(r.regular || { putty: { single: 0, double: 0, triple: 0 }, primer: { single: 0, double: 0, triple: 0 } });
+      setExtraFinishes(r.extraFinishes || []);
+    }).catch(() => {});
     return () => { alive = false; };
   }, [brandId]);
 
@@ -1282,7 +1307,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
 
         {/* ─── STEP 1: exterior ─── */}
         {step === 1 && section === 'exterior' && extBlock && (
-          <ExteriorSection block={extBlock} paints={exteriorPaints} putty={putty} primer={primer} extras={extras} readOnly={readOnly}
+          <ExteriorSection block={extBlock} paints={exteriorPaints} putty={putty} primer={primer} fresh={fresh} regular={regular} extras={extras} readOnly={readOnly}
             onChange={(next) => updateRoom(extBlock._localId, next)} onRemove={removeExterior}
             priced={sentRooms.find((r) => r.blockType === 'EXTERIOR') || null} />
         )}
@@ -1353,7 +1378,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
                 <p className="text-xs text-gray-400 bg-white rounded-2xl border border-gray-200 px-4 py-6 text-center">Choose the brand and tier above to set each wall's finish.</p>
               ) : (
                 <div className="space-y-3">
-                  {measuredRooms.map((r) => <FinishRoom key={r._localId} room={r} colors={colors} putty={putty} primer={primer} extraFinishes={extraFinishes} readOnly={readOnly} onChange={(next) => updateRoom(r._localId, next)} />)}
+                  {measuredRooms.map((r) => <FinishRoom key={r._localId} room={r} colors={colors} putty={putty} primer={primer} fresh={fresh} regular={regular} extraFinishes={extraFinishes} readOnly={readOnly} onChange={(next) => updateRoom(r._localId, next)} />)}
                   {needsBrand && <OpeningsPaint rooms={measuredRooms} paints={paints} readOnly={readOnly} onChange={updateRoom} />}
                   <ExtrasSection extras={extras} picked={pickedAddOns} setPicked={setPickedAddOns} readOnly={readOnly} />
                 </div>

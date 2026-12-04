@@ -82,6 +82,9 @@ const wallSchema = new mongoose.Schema({
   // NONE = repaint only, PUTTY = fresh-paint prep, PRIMER = repaint with a primer coat first.
   repairType: { type: String, enum: ['NONE', 'PUTTY', 'PRIMER'], default: 'NONE' },
   paintingRequired: { type: Boolean, default: true },
+  // FRESH (new wall, never painted) vs REGULAR (repaint): picks which of the brand's two
+  // putty/primer rate sets applies to this wall (falls back to the brand's flat rate if blank).
+  wallCondition: { type: String, enum: ['FRESH', 'REGULAR'], default: 'REGULAR' },
   // ── Finish chosen in step 2 (putty hath, paint hath, colour) — priced server-side ──────────
   puttyCoats: { type: Number, min: 0, max: 10, default: 0 },
   primerCoats: { type: Number, min: 0, max: 10, default: 0 },
@@ -134,6 +137,7 @@ const roomQuoteSchema = new mongoose.Schema({
     shade: { type: String, enum: ['LIGHT', 'DARK'], default: 'LIGHT' },
     repairType: { type: String, enum: ['NONE', 'PUTTY', 'PRIMER'], default: 'NONE' },
     paintingRequired: { type: Boolean, default: true },
+    wallCondition: { type: String, enum: ['FRESH', 'REGULAR'], default: 'REGULAR' },
     // ── Finish chosen in step 2 (putty hath, paint hath, colour), priced server-side ──
     puttyCoats: { type: Number, min: 0, max: 10, default: 0 },
   primerCoats: { type: Number, min: 0, max: 10, default: 0 },

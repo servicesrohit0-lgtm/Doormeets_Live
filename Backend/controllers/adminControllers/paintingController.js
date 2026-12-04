@@ -1369,21 +1369,27 @@ exports.updateRateCard = async (req, res) => {
         }));
     }
     if (Array.isArray(brandFinishes)) {
+      // Fresh (new wall) and Regular (repaint) each get their own putty/primer rate set; a blank
+      // rate in either falls back to the flat putty/primer above (see paintingSimpleCalculator.js).
+      const finishSet = (x, label) => ({
+        singleRate: num(x?.singleRate || 0, `${label} (single coat) rate`),
+        doubleRate: num(x?.doubleRate || 0, `${label} (double coat) rate`),
+        tripleRate: num(x?.tripleRate || 0, `${label} (triple coat) rate`),
+        packs: normalizePacks(x?.packs)
+      });
       card.brandFinishes = brandFinishes
         .filter((b) => b && b.brandId)
         .map((b) => ({
           brandId: b.brandId,
-          putty: {
-            singleRate: num(b.putty?.singleRate || 0, 'Brand putty (single coat) rate'),
-            doubleRate: num(b.putty?.doubleRate || 0, 'Brand putty (double coat) rate'),
-            tripleRate: num(b.putty?.tripleRate || 0, 'Brand putty (triple coat) rate'),
-            packs: normalizePacks(b.putty?.packs)
+          putty: finishSet(b.putty, 'Brand putty'),
+          primer: finishSet(b.primer, 'Brand primer'),
+          fresh: {
+            putty: finishSet(b.fresh?.putty, 'Brand Fresh putty'),
+            primer: finishSet(b.fresh?.primer, 'Brand Fresh primer')
           },
-          primer: {
-            singleRate: num(b.primer?.singleRate || 0, 'Brand primer (single coat) rate'),
-            doubleRate: num(b.primer?.doubleRate || 0, 'Brand primer (double coat) rate'),
-            tripleRate: num(b.primer?.tripleRate || 0, 'Brand primer (triple coat) rate'),
-            packs: normalizePacks(b.primer?.packs)
+          regular: {
+            putty: finishSet(b.regular?.putty, 'Brand Regular putty'),
+            primer: finishSet(b.regular?.primer, 'Brand Regular primer')
           }
         }));
     }

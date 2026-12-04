@@ -142,10 +142,34 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
   // A brand can have its own putty / primer rate (Admin > Quote Rates > Putty, primer & seepage);
   // a brand with none, or a blank rate, falls back to the plain rate above.
   const brandFinishMap = new Map((rateCard?.brandFinishes || []).map((b) => [String(b.brandId), b]));
-  const puttyRateFor = (n, bf) => hathRate(n, Number(bf?.putty?.singleRate) || r1, Number(bf?.putty?.doubleRate) || r2, Number(bf?.putty?.tripleRate) || r3);
-  const primerRateFor = (n, bf) => {
-    const s = Number(bf?.primer?.singleRate) || p1;
-    return hathRate(n, s, Number(bf?.primer?.doubleRate) || s * 2, Number(bf?.primer?.tripleRate) || s * 3);
+  // FRESH / REGULAR each have their own putty/primer rate set on the brand (Admin > Quote Rates >
+  // Putty, primer & seepage); a blank rate there falls back to the brand's flat rate, then the global one.
+  const conditionFinish = (bf, condition, kind) => (condition === 'FRESH' ? bf?.fresh?.[kind] : condition === 'REGULAR' ? bf?.regular?.[kind] : null);
+  const puttyRateFor = (n, bf, condition) => {
+    const cf = conditionFinish(bf, condition, 'putty');
+    const single = Number(cf?.singleRate) || Number(bf?.putty?.singleRate) || r1;
+    const double = Number(cf?.doubleRate) || Number(bf?.putty?.doubleRate) || r2;
+    const triple = Number(cf?.tripleRate) || Number(bf?.putty?.tripleRate) || r3;
+    return hathRate(n, single, double, triple);
+  };
+  const primerRateFor = (n, bf, condition) => {
+    const cf = conditionFinish(bf, condition, 'primer');
+    const s = Number(cf?.singleRate) || Number(bf?.primer?.singleRate) || p1;
+    const d = Number(cf?.doubleRate) || Number(bf?.primer?.doubleRate) || s * 2;
+    const t = Number(cf?.tripleRate) || Number(bf?.primer?.tripleRate) || s * 3;
+    return hathRate(n, s, d, t);
+  };
+  const puttyPacksFor = (bf, condition) => {
+    const cf = conditionFinish(bf, condition, 'putty');
+    if (cf?.packs?.length) return cf.packs;
+    if (bf?.putty?.packs?.length) return bf.putty.packs;
+    return rateCard?.puttyPacks;
+  };
+  const primerPacksFor = (bf, condition) => {
+    const cf = conditionFinish(bf, condition, 'primer');
+    if (cf?.packs?.length) return cf.packs;
+    if (bf?.primer?.packs?.length) return bf.primer.packs;
+    return rateCard?.primerPacks;
   };
   const primerBuckets = new Map(); // coats -> { area, cost, rate }
   // Material list: the area (x coats) each material has to cover
@@ -193,6 +217,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     // the quotation's default brand's putty / primer rate, same as its labour rate above.
     const finishBrandId = extPaint ? defaultBrandId : brandId;
     const bf = finishBrandId ? brandFinishMap.get(String(finishBrandId)) : null;
+    const wallCondition = item.wallCondition === 'FRESH' ? 'FRESH' : 'REGULAR';
 
     // ── the painter's labour on this surface: area x coats x the admin's rate ──
     if (extPaint) {
@@ -231,11 +256,11 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     // ... putty, primer and the admin's other finishes (area x their hath)
     const brandDocEff = finishBrandId ? brandMap.get(String(finishBrandId)) : null;
     if (coats) {
-      const packs = bf?.putty?.packs?.length ? bf.putty.packs : rateCard?.puttyPacks;
+      const packs = puttyPacksFor(bf, wallCondition);
       addMaterial(`putty:${finishBrandId || 'default'}`, 'putty', brandDocEff ? `${brandDocEff.name} Putty` : 'Putty', 'Wall putty', area * coats, packs, 'kg');
     }
     if (primerCoats) {
-      const packs = bf?.primer?.packs?.length ? bf.primer.packs : rateCard?.primerPacks;
+      const packs = primerPacksFor(bf, wallCondition);
       addMaterial(`primer:${finishBrandId || 'default'}`, 'primer', brandDocEff ? `${brandDocEff.name} Primer` : 'Primer', 'Wall primer', area * primerCoats, packs, 'L');
     }
     for (const [fid, def] of extraDefs.entries()) {
@@ -244,7 +269,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     }
 
     if (coats) {
-      const rate = puttyRateFor(coats, bf);
+      const rate = puttyRateFor(coats, bf, wallCondition);
       const cost = round2(area * rate);
       out.puttyRate = rate; out.puttyCost = cost; finishTotal += cost; if (cur) cur.cost.putty += cost;
       const b = puttyBuckets.get(coats) || { area: 0, cost: 0, rate };
@@ -252,7 +277,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
       puttyBuckets.set(coats, b);
     }
     if (primerCoats) {
-      const rate = primerRateFor(primerCoats, bf);
+      const rate = primerRateFor(primerCoats, bf, wallCondition);
       const cost = round2(area * rate);
       out.primerRate = rate; out.primerCost = cost; finishTotal += cost; if (cur) cur.cost.primer += cost;
       const b = primerBuckets.get(primerCoats) || { area: 0, cost: 0, rate };
@@ -297,7 +322,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
   const unpricedRooms = [];
 
   // The fields that make up a "finish" (what the vendor picks per wall, or once for a whole room)
-  const FINISH_FIELDS = ['puttyCoats', 'primerCoats', 'extraCoats', 'paintCoats', 'colorId'];
+  const FINISH_FIELDS = ['puttyCoats', 'primerCoats', 'extraCoats', 'paintCoats', 'colorId', 'wallCondition'];
   const pickFinish = (x) => Object.fromEntries(FINISH_FIELDS.map((k) => [k, x?.[k]]));
 
   const computedRooms = (roomsInput || []).map((room) => {

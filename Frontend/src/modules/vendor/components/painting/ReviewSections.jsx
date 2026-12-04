@@ -61,7 +61,7 @@ const RoomCard = ({ room, extraFinishes }) => {
       <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-3 py-2.5">
         <div className="min-w-0">
           <p className="truncate text-[13px] font-bold text-gray-900">{room.name}</p>
-          <p className="text-[11px] text-gray-500">{r2(room.pricing?.area || room.sqft)} sq ft{room.pricing?.brandName ? ` · ${room.pricing.brandName}${room.blockType === 'EXTERIOR' ? '' : ` ${room.pricing.tierName}`} @ ₹${room.pricing.ratePerSqft}` : ''}</p>
+          <p className="text-[11px] text-gray-500">{r2(room.pricing?.area || room.sqft)} sq ft{room.pricing?.brandName ? ` · ${room.pricing.brandName}${room.blockType === 'EXTERIOR' ? '' : ` ${room.pricing.tierName}`} @ ₹${room.pricing.ratePerSqft}${room.pricing.coats && room.pricing.coats !== 1 ? ` × ${room.pricing.coats} coat${room.pricing.coats === 1 ? '' : 's'}` : ''}` : ''}</p>
         </div>
         <span className="shrink-0 text-sm font-bold text-gray-900 tabular-nums">{money(room.cost?.total)}</span>
       </div>

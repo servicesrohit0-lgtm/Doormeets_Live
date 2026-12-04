@@ -133,7 +133,7 @@ const RoomCard = ({ room, defaultOpen }) => {
             <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-100 bg-emerald-50/60 px-3 py-2">
               <div className="min-w-0">
                 <p className="truncate text-xs font-bold text-emerald-900">{room.pricing.brandName}{room.pricing.tierName ? ` · ${room.pricing.tierName}` : ''}</p>
-                <p className="text-[11px] text-emerald-700">₹{room.pricing.ratePerSqft}/sq ft × {room.pricing.area} sq ft</p>
+                <p className="text-[11px] text-emerald-700">₹{room.pricing.ratePerSqft}/sq ft × {room.pricing.area} sq ft{room.pricing.coats && room.pricing.coats !== 1 ? ` × ${room.pricing.coats} coat${room.pricing.coats === 1 ? '' : 's'}` : ''}</p>
               </div>
               <span className="text-sm font-bold tabular-nums text-emerald-900">{inr(room.pricing.cost)}</span>
             </div>

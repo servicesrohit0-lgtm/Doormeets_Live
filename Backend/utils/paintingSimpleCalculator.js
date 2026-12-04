@@ -271,13 +271,15 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
       extraBuckets.set(key, b);
     }
     if (color) {
+      // A special shade's extra ₹/sq ft is charged the same way the brand's own paint rate now is —
+      // once per coat, so it scales with coats exactly like the paint and labour above it.
       const rate = Number(color.ratePerSqft) || 0;
-      const cost = round2(area * rate);
+      const cost = round2(area * paintCoats * rate);
       Object.assign(out, { colorId: color._id, colorName: color.name, colorCode: color.code, colorHex: color.hex || '', colorImage: color.image || '', colorRate: rate, colorCost: cost });
       finishTotal += cost; if (cur) cur.cost.colour += cost;
       if (cost > 0 || rate > 0) {
         const b = colorBuckets.get(String(color._id)) || { name: color.name, code: color.code, area: 0, cost: 0, rate };
-        b.area = round2(b.area + area); b.cost = round2(b.cost + cost);
+        b.area = round2(b.area + area * paintCoats); b.cost = round2(b.cost + cost);
         colorBuckets.set(String(color._id), b);
       }
     }
@@ -409,30 +411,36 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
 
     const wallsPainted = round2(walls.reduce((s, w) => s + (w.paintingRequired ? w.netArea : 0), 0));
     const roomPainted = round2(wallsPainted + roomCeilingArea);
+    // Same area, but x each wall/ceiling's own paint coats — so 2 coats costs twice what 1 coat does,
+    // same as labour and material already do. (Almost every room has one coat count throughout; a
+    // mixed room is priced exactly per wall, the "x N coats" shown to the vendor is just the typical one.)
+    const wallsPaintWeighted = round2(walls.reduce((s, w) => s + (w.paintingRequired ? w.netArea * (Number(w.paintCoats) || 1) : 0), 0));
+    const roomPaintWeighted = round2(wallsPaintWeighted + roomCeilingArea * (Number(ceiling.paintCoats) || 1));
+    const paintCoatsShown = roomPainted > 0 ? Math.round((roomPaintWeighted / roomPainted) * 10) / 10 : 2;
 
-    // Price this room: its painted area (walls + ceiling) x the picked rate — the brand tier's rate
-    // for a room, or the chosen exterior paint's rate for an "Add exterior" block.
+    // Price this room: its painted area (walls + ceiling) x coats x the picked rate — the brand tier's
+    // rate for a room, or the chosen exterior paint's rate for an "Add exterior" block.
     const brand = room.brandId ? brandMap.get(String(room.brandId)) : null;
     const tier = brand && room.tierId ? (brand.tiers || []).find((t) => String(t._id) === String(room.tierId)) : null;
     let pricing = null;
     if (extPaint && roomPainted > 0) {
       const rate = Number(extPaint.ratePerSqft) || 0;
-      const cost = round2(roomPainted * rate);
-      pricing = { brandName: extPaint.name, brandDescription: extPaint.description || '', tierName: 'Exterior', ratePerSqft: rate, area: roomPainted, cost };
+      const cost = round2(roomPaintWeighted * rate);
+      pricing = { brandName: extPaint.name, brandDescription: extPaint.description || '', tierName: 'Exterior', ratePerSqft: rate, area: roomPainted, coats: paintCoatsShown, cost };
       cur.cost.paint += cost;
       const key = `ext:${extPaint._id}`;
       const b = lineBuckets.get(key) || { brand: extPaint.name, tier: 'Exterior', scope: 'EXTERIOR', rate, area: 0, cost: 0 };
-      b.area = round2(b.area + roomPainted);
+      b.area = round2(b.area + roomPaintWeighted);
       b.cost = round2(b.cost + cost);
       lineBuckets.set(key, b);
     } else if (tier && roomPainted > 0) {
       const rate = Number(tier.ratePerSqft) || 0;
-      const cost = round2(roomPainted * rate);
-      pricing = { brandName: brand.name, brandDescription: brand.description || '', tierName: tier.name, ratePerSqft: rate, area: roomPainted, cost };
+      const cost = round2(roomPaintWeighted * rate);
+      pricing = { brandName: brand.name, brandDescription: brand.description || '', tierName: tier.name, ratePerSqft: rate, area: roomPainted, coats: paintCoatsShown, cost };
       cur.cost.paint += cost;
       const key = `${brand._id}:${tier._id}:${scope}`;
       const b = lineBuckets.get(key) || { brand: brand.name, tier: tier.name, scope, rate, area: 0, cost: 0 };
-      b.area = round2(b.area + roomPainted);
+      b.area = round2(b.area + roomPaintWeighted);
       b.cost = round2(b.cost + cost);
       lineBuckets.set(key, b);
     } else if (roomPainted > 0) {
@@ -459,7 +467,7 @@ const buildSimpleQuoteInputs = async (roomsInput = [], rateCard = {}, extrasInpu
     additionalChargesInput.push({
       title: b.tier === 'Exterior' ? `${b.brand} – Exterior paint` : `${b.brand} ${b.tier} – ${b.scope === 'EXTERIOR' ? 'Exterior' : 'Interior'}`,
       amount: b.cost,
-      remarks: `${b.area} sqft @ ₹${b.rate}/sqft`
+      remarks: `${b.area} sqft (area × coats) @ ₹${b.rate}/sqft`
     });
     if (b.scope === 'EXTERIOR') exteriorCost += b.cost; else interiorCost += b.cost;
   }

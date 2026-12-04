@@ -33,6 +33,15 @@ const PacksEditor = ({ value = [], onChange, onSave, defaultUnit = 'L', disabled
   const set = (i, patch) => change(rows.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
   const presets = (PRESETS[defaultUnit] || PRESETS.L).filter((p) => !rows.some((r) => r.size === p.size && r.unit === p.unit));
 
+  // A shop price per pack is just a calculator here — never saved — so the admin can see what ₹/sq
+  // ft that works out to, across every pack size, before typing the rate itself above.
+  const perSqft = rows
+    .map((r) => (Number(r.price) > 0 && Number(r.coverageSqft) > 0 ? Number(r.price) / Number(r.coverageSqft) : null))
+    .filter((n) => n !== null);
+  const suggestLow = perSqft.length ? Math.min(...perSqft) : null;
+  const suggestHigh = perSqft.length ? Math.max(...perSqft) : null;
+  const round2 = (n) => Math.round(n * 100) / 100;
+
   const save = async () => {
     if (saving || !onSave) return;
     if (incomplete(rows)) return toast.error('Fill the size and the area for every pack, or remove the empty row.');
@@ -75,10 +84,27 @@ const PacksEditor = ({ value = [], onChange, onSave, defaultUnit = 'L', disabled
             <input type="number" min="0" step="any" value={r.coverageSqft} disabled={disabled} onChange={(e) => set(i, { coverageSqft: e.target.value })} placeholder="Area"
               className="h-8 w-24 rounded-md border border-gray-300 bg-white px-2.5 text-[13px] outline-none focus:border-blue-600" />
             <span className="text-xs text-gray-400">sq ft</span>
+            {!disabled && (
+              <>
+                <span className="text-xs text-gray-300">·</span>
+                <span className="text-xs text-gray-400">₹</span>
+                <input type="number" min="0" step="any" value={r.price || ''} onChange={(e) => set(i, { price: e.target.value })} placeholder="Price (optional)"
+                  title="What this pack costs — only used to suggest a ₹/sq ft rate below, never saved"
+                  className="h-8 w-28 rounded-md border border-gray-300 bg-white px-2.5 text-[13px] outline-none focus:border-blue-600" />
+                {Number(r.price) > 0 && Number(r.coverageSqft) > 0 && (
+                  <span className="text-[11px] font-semibold text-emerald-700">= ₹{round2(Number(r.price) / Number(r.coverageSqft))}/sq ft</span>
+                )}
+              </>
+            )}
             {!disabled && <button type="button" onClick={() => change(rows.filter((_, idx) => idx !== i))} className="p-1.5 rounded-lg text-red-400 hover:bg-red-50" title="Remove"><FiTrash2 className="w-3.5 h-3.5" /></button>}
           </div>
         ))}
       </div>
+      {suggestLow !== null && (
+        <p className="mt-2 text-[11px] font-semibold text-emerald-700">
+          Suggested rate, from the pack prices above: {suggestLow === suggestHigh ? `₹${round2(suggestLow)}/sq ft` : `₹${round2(suggestLow)} – ₹${round2(suggestHigh)}/sq ft`}
+        </p>
+      )}
       {!disabled && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {presets.map((p) => (
